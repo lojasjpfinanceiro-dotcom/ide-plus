@@ -4,6 +4,12 @@ const db = require('../db');
 const { gerarToken, autenticar } = require('../auth');
 const { limparCpf, mascararCpf } = require('../cpf');
 
+// Limites específicos da autenticação, sem afetar relatórios ou migrações.
+async function consultaLogin(sql, params) {
+  return db.query({ text: sql, values: params, query_timeout: 12000 });
+}
+
+
 // Login: CPF (quem está no Brasil) ou e-mail (Pastor Presidente e quem mora fora do país)
 router.post('/login', async (req, res) => {
   const ident = String(req.body.login || req.body.email || '').trim();
@@ -11,7 +17,7 @@ router.post('/login', async (req, res) => {
   if (!ident || !senha) return res.status(400).json({ erro: 'Informe o CPF (ou e-mail) e a senha.' });
   const porEmail = ident.includes('@');
   const valor = porEmail ? ident.toLowerCase() : limparCpf(ident);
-  const { rows } = await db.query(
+  const { rows } = await consultaLogin(
     porEmail ? 'SELECT * FROM usuarios WHERE LOWER(email) = $1' : 'SELECT * FROM usuarios WHERE cpf = $1', [valor]);
   const u = rows[0];
   const errado = () => res.status(401).json({ erro: porEmail ? 'E-mail ou senha incorretos.' : 'CPF ou senha incorretos.' });
@@ -23,26 +29,26 @@ router.post('/login', async (req, res) => {
   }
   if (!(await bcrypt.compare(senha, u.senha_hash))) {
     const t = (u.tentativas_login || 0) + 1;
-    await db.query(
+    await consultaLogin(
       `UPDATE usuarios SET tentativas_login = $1::smallint,
               bloqueado_ate = CASE WHEN $3::boolean THEN NOW() + INTERVAL '10 minutes' END WHERE id = $2`,
       [t >= 5 ? 0 : t, u.id, t >= 5]);
     if (t >= 5) return res.status(429).json({ erro: 'Muitas tentativas erradas. O acesso ficou bloqueado por 10 minutos.' });
     return errado();
   }
-  await db.query('UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
+  await consultaLogin('UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
   res.json({ token: gerarToken(u), trocar_senha: u.trocar_senha });
 });
 
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
-  const extra = u.denominacao_id ? (await db.query(
+  const extra = u.denominacao_id ? (await consultaLogin(
     `SELECT d.nome AS denominacao, d.logo, c.nome AS cidade, c.estado, c.is_sede, cg.nome AS cargo
        FROM denominacoes d
        LEFT JOIN cidades c ON c.id = $2
        LEFT JOIN cargos cg ON cg.id = $3
       WHERE d.id = $1`, [u.denominacao_id, u.cidade_id, u.cargo_id])).rows[0] : {};
-  const cpf = (await db.query('SELECT cpf FROM usuarios WHERE id = $1', [u.id])).rows[0].cpf;
+  const cpf = (await consultaLogin('SELECT cpf FROM usuarios WHERE id = $1', [u.id])).rows[0].cpf;
   res.json({ ...u, ...extra, cpf: mascararCpf(cpf) });
 });
 
@@ -67,6 +73,15 @@ router.put('/me', autenticar, async (req, res) => {
   await db.query('UPDATE usuarios SET foto = COALESCE($1, foto), telefone = COALESCE($2, telefone) WHERE id = $3',
     [foto ?? null, telefone ?? null, req.usuario.id]);
   res.json({ ok: true });
+});
+
+router.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (['57014', '55P03', '53300', '57P01', '57P03', '08000', '08003', '08006', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(err.code) || /timeout|connection terminated|connection closed/i.test(err.message || '')) {
+    console.error('[AUTH] Banco indisponível ou lento:', err.code || err.name);
+    return res.status(503).json({ erro: 'O banco de dados está temporariamente indisponível ou demorou para responder. Tente novamente.' });
+  }
+  next(err);
 });
 
 module.exports = router;
