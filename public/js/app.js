@@ -32,22 +32,36 @@
   }
 
   async function api(caminho, { metodo = 'GET', corpo } = {}) {
-    const pedir = () => fetch('/api' + caminho, {
-      method: metodo,
-      headers: { 'Content-Type': 'application/json', 'X-IDE-Cliente': VERSAO_PAGINA || 'sem-versao', ...(localToken() ? { Authorization: 'Bearer ' + localToken() } : {}) },
-      body: corpo ? JSON.stringify(corpo) : undefined
-    });
-    let r;
-    try { r = await pedir(); }
-    catch {
-      if (metodo !== 'GET') throw new Error('A conexão caiu durante o envio. Confira se o registro foi salvo antes de tentar novamente.');
-      // Falha de rede (ex.: "Load failed" no iPhone): tenta mais uma vez antes de avisar
+    const pedir = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 18000);
+      try {
+        const r = await fetch('/api' + caminho, {
+          method: metodo,
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-IDE-Cliente': VERSAO_PAGINA || 'sem-versao', ...(localToken() ? { Authorization: 'Bearer ' + localToken() } : {}) },
+          body: corpo ? JSON.stringify(corpo) : undefined
+        });
+        let dados = null;
+        try { dados = await r.json(); } catch (e) { if (controller.signal.aborted) throw e; }
+        return { r, dados };
+      } catch (e) {
+        if (controller.signal.aborted) throw new Error('O servidor demorou para responder. Tente novamente.');
+        throw e;
+      } finally { clearTimeout(timer); }
+    };
+    let resposta;
+    try { resposta = await pedir(); }
+    catch (e) {
+      if (caminho === '/auth/login' || caminho === '/auth/me') {
+        throw new Error(e.message === 'O servidor demorou para responder. Tente novamente.' ? e.message : 'Sem conexão com o servidor. Verifique a internet e tente novamente.');
+      }
+      if (metodo !== 'GET') throw new Error('Não foi possível confirmar o envio. Confira se o registro foi salvo antes de tentar novamente.');
       await new Promise((ok) => setTimeout(ok, 1200));
-      try { r = await pedir(); }
+      try { resposta = await pedir(); }
       catch { throw new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.'); }
     }
-    let dados = null;
-    try { dados = await r.json(); } catch { /* sem corpo */ }
+    const { r, dados } = resposta;
     verificarVersao(r.headers.get('X-IDE-Versao'));
     if (r.status === 401 && caminho !== '/auth/login') { sair(); throw new Error(dados?.erro || 'Sessão expirada.'); }
     if (r.status === 403 && dados?.trocar_senha) { trocarSenhaObrigatoria(); throw new Error(dados.erro); }
