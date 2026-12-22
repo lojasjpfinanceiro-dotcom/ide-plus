@@ -28,6 +28,8 @@ router.get('/resumo', async (req, res) => {
             COUNT(*) FILTER (WHERE p.data_afastamento >= date_trunc('month', CURRENT_DATE))::int AS afastados_mes
        FROM pessoas p WHERE ${filtro}`, params)).rows[0];
 
+  if(req.query.compacto==='1') return res.json({escopo:geral?'geral':'cidade',funil});
+
   const porCidade = geral ? (await db.query(
     `SELECT c.id, c.nome, c.estado, c.is_sede,
             (SELECT COUNT(*) FROM congregacoes g WHERE g.cidade_id = c.id)::int AS congregacoes,
@@ -39,13 +41,23 @@ router.get('/resumo', async (req, res) => {
       WHERE c.denominacao_id = $1
       GROUP BY c.id ORDER BY c.is_sede DESC, convertidos DESC, c.nome`, [u.denominacao_id])).rows : [];
 
+  // Agregar uma vez os eventos do período em vez de 36 subconsultas correlacionadas.
   const mensal = (await db.query(
-    `SELECT to_char(m, 'YYYY-MM') AS mes,
-            (SELECT COUNT(*) FROM pessoas p WHERE ${filtro} AND date_trunc('month', p.data_conversao) = m)::int AS convertidos,
-            (SELECT COUNT(*) FROM pessoas p WHERE ${filtro} AND date_trunc('month', p.data_batismo) = m)::int AS batizados,
-            (SELECT COUNT(*) FROM pessoas p WHERE ${filtro} AND date_trunc('month', p.data_afastamento) = m)::int AS afastados
-       FROM generate_series(date_trunc('month', CURRENT_DATE) - INTERVAL '11 months', date_trunc('month', CURRENT_DATE), INTERVAL '1 month') m
-      ORDER BY m`, params)).rows;
+    `WITH limites AS (
+       SELECT date_trunc('month',CURRENT_DATE)-INTERVAL '11 months' AS inicio,
+              date_trunc('month',CURRENT_DATE)+INTERVAL '1 month' AS fim
+     ), eventos AS (
+       SELECT date_trunc('month',v.dia) AS mes,v.tipo,COUNT(*)::int AS total
+       FROM pessoas p CROSS JOIN limites b
+       CROSS JOIN LATERAL (VALUES(p.data_conversao,'convertidos'),(p.data_batismo,'batizados'),(p.data_afastamento,'afastados')) v(dia,tipo)
+       WHERE ${filtro} AND v.dia>=b.inicio AND v.dia<b.fim GROUP BY 1,2
+     )
+     SELECT to_char(m,'YYYY-MM') AS mes,
+       COALESCE(SUM(e.total) FILTER(WHERE e.tipo='convertidos'),0)::int AS convertidos,
+       COALESCE(SUM(e.total) FILTER(WHERE e.tipo='batizados'),0)::int AS batizados,
+       COALESCE(SUM(e.total) FILTER(WHERE e.tipo='afastados'),0)::int AS afastados
+     FROM limites b CROSS JOIN LATERAL generate_series(b.inicio,b.fim-INTERVAL '1 month',INTERVAL '1 month') m
+     LEFT JOIN eventos e ON e.mes=m GROUP BY m ORDER BY m`,params)).rows;
 
   const estrutura = (await db.query(
     `SELECT (SELECT COUNT(*) FROM cidades WHERE denominacao_id = $1 AND ($2::bigint IS NULL OR id = $2))::int AS cidades,
