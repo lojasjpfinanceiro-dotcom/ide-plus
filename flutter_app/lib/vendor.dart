@@ -62,7 +62,7 @@ class _VendorPageState extends State<VendorPage>{
     finally{if(mounted){setState(()=>busy=false);}}
   }
   Future<void> generate()async{
-    final day=await showDialog<int>(context:context,builder:(_)=>DueDayForm());
+    final day=await showDialog<int>(context:context,builder:(_)=>const DueDayForm());
     if(!mounted||day==null)return;
     await mutate('/fornecedor/cobrancas/gerar','POST',{'dia_vencimento':day},'Cobranças geradas.');
   }
@@ -104,7 +104,7 @@ class _VendorPageState extends State<VendorPage>{
           details:['${p['max_congregacoes']??'Sem limite de'} congregações · ${p['clientes']} cliente(s)'],
           actions:[OutlinedButton(onPressed:busy?null:()=>edit('plano',p),child:const Text('Alterar'))]),
         if(tab==2)for(final b in selectedBills)card(title:b['cliente'].toString(),subtitle:'${vendorMoney(b['valor'])} · ${b['atrasada']==true?'Atrasada':billStates[b['status']]??b['status']}',
-          details:['Competência: ${vendorDate(b['competencia']).substring(3)} · Vencimento: ${vendorDate(b['vencimento'])}',if(b['pago_em']!=null)'Recebida em ${vendorDate(b['pago_em'])}'],
+          details:['Competência: ${vendorDate(b['competencia'])} · Vencimento: ${vendorDate(b['vencimento'])}',if(b['pago_em']!=null)'Recebida em ${vendorDate(b['pago_em'])}'],
           actions:[
             if(b['status']=='ABERTA')FilledButton(onPressed:busy?null:()=>changeBill(b,'PAGA'),child:const Text('Receber')),
             if(b['status']!='ABERTA')OutlinedButton(onPressed:busy?null:()=>changeBill(b,'ABERTA'),child:const Text('Reabrir')),
