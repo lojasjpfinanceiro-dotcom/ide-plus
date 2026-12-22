@@ -13,7 +13,7 @@ acesso direto ao banco.
 - Cadastros, discipulado e demais módulos ainda não migrados.
 
 ## Compilar e testar no Windows
-Instale o Flutter SDK estável: https://docs.flutter.dev/install
+Use Flutter SDK 3.38.9 (a versão fixada para o piloto): https://docs.flutter.dev/install
 
 Na raiz deste repositório, faça checkout de flutter-piloto e execute em PowerShell:
 ```powershell
@@ -21,7 +21,7 @@ cd flutter_app
 flutter create --platforms=web --project-name ide_plus_flutter --no-pub .
 flutter pub get
 flutter analyze
-flutter test
+flutter test --dart-define=IDE_API_URL=https://example.com
 flutter build web --release --base-href /flutter/
 cd ..
 New-Item -ItemType Directory -Force public/flutter
@@ -36,7 +36,7 @@ Não copie o build para a branch main nem publique na produção antes da valida
 ## Render
 Primeiro aprove o piloto em ambiente de teste. Compile o Flutter Web e copie
 build/web para public/flutter/ no processo de build do serviço Node.
-O SDK Flutter precisa estar disponível no ambiente de compilação.
+O script opcional `bash flutter_app/build-render.sh` instala a versão fixada do SDK, executa os testes, compila e prepara os arquivos estáticos e dependências Node. Use-o como Build Command apenas depois de validar a branch e revisar o deploy; mantenha `npm start` como Start Command. O ambiente precisa ter Git, Bash e os requisitos Linux do SDK. Não altere o serviço atual sem aprovar o piloto.
 A versão original continuará em / e o piloto em /flutter/index.html.
 Não crie um segundo serviço apontado ao banco de produção sem revisar
 as migrações automáticas do servidor. Não use dados reais em ambientes não autorizados.
