@@ -51,6 +51,11 @@ async function autenticar(req, res, next) {
     return res.status(403).json({ erro: 'Crie a sua senha para continuar.', trocar_senha: true });
   }
 
+  // Um usuário local sem cidade jamais deve cair no escopo geral por cidade NULL.
+  if (u.nivel >= 2 && !u.cidade_id && !/^\/api\/auth\/me\/?$/.test(req.originalUrl.split('?')[0])) {
+    return res.status(409).json({ erro: 'Sua cidade de atuação ainda não está definida. Fale com o administrador.' });
+  }
+
   if (u.nivel <= 1) {
     u.permissoes = null; // acesso total
   } else {
