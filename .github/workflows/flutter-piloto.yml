@@ -4,6 +4,8 @@ on:
     branches: [flutter-piloto]
     paths:
       - 'flutter_app/**'
+      - 'src/**'
+      - 'test/**'
       - '.github/workflows/flutter-piloto.yml'
   workflow_dispatch:
 permissions:
@@ -16,6 +18,11 @@ jobs:
         working-directory: flutter_app
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check src/routes/nivel4.js && node --test test/avaliacoes.test.js
+        working-directory: .
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
