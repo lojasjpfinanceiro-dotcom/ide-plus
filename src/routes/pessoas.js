@@ -2,7 +2,7 @@
 const router = require('express').Router();
 const db = require('../db');
 const { autenticar, exigirNivel, pode } = require('../auth');
-const { escopoPessoa, pessoa, id, erro, transacao } = require('../acompanhamento');
+const { escopoPessoa, pessoa, id, erro, transacao, data, texto } = require('../acompanhamento');
 
 router.use(autenticar, exigirNivel(1, 2, 3, 4), (req, res, next) => {
   if (!req.usuario.cidade_id && req.usuario.nivel !== 1) {
@@ -116,11 +116,11 @@ router.post('/:id/status', async (req, res) => {
   const u = req.usuario;
   const resultado = await transacao(async client => {
   const p = await pessoa(u, req.params.id, client);
-  await client.query('SELECT id FROM pessoas WHERE id = $1 FOR UPDATE', [p.id]);
-  const registrar = async destino => client.query(
+  // pessoa() já bloqueia a linha dentro da transação.
+  const hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
+  const registrar = async (destino,detalhes='') => client.query(
     `INSERT INTO pessoa_acompanhamentos (pessoa_id,usuario_id,tipo,observacao) VALUES ($1,$2,'ETAPA',$3)`,
-    [p.id,u.id, 'Etapa atualizada: ' + p.status + ' → ' + destino]);
-  if (!p) throw erro(404,'Pessoa não encontrada.');
+    [p.id,u.id, 'Etapa atualizada: ' + p.status + ' → ' + destino + detalhes]);
   const { status, data_batismo, data_afastamento, motivo } = req.body;
 
   if (status === 'VOLTOU') {
@@ -133,23 +133,34 @@ router.post('/:id/status', async (req, res) => {
   }
   if (!['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO'].includes(status)) throw erro(400,'Etapa inválida.');
 
+  if(p.status==='AFASTADO'&&status!=='AFASTADO')throw erro(400,'Registre o retorno antes de alterar a etapa.');
   if (status === 'AFASTADO') {
     if (!pode(u, 'pessoas.editar')) throw erro(403,'Você não tem permissão para alterar pessoas.');
     if (p.status === 'AFASTADO') throw erro(400,'Esta pessoa já está como afastada.');
+    const quando=data(data_afastamento,'Data do afastamento')||hoje;
+    if(quando>hoje||quando<p.data_conversao||(p.data_batismo&&quando<p.data_batismo))throw erro(400,'Data do afastamento fora do período válido.');
+    const razao=texto(motivo,1000,'Motivo do afastamento');
     await client.query(`UPDATE pessoas SET status = 'AFASTADO', etapa_antes_afastar = $1,
                            data_afastamento = COALESCE($2::date, CURRENT_DATE), motivo_afastamento = $3 WHERE id = $4`,
-      [p.status, data_afastamento || null, motivo || null, p.id]);
-    await registrar(status === 'VOLTOU' ? (p.etapa_antes_afastar || 'CONVERTIDO') : status);
+      [p.status, quando, razao, p.id]);
+    await registrar(status,' em '+quando+(razao?'. Motivo: '+razao:'.'));
     return { ok: true };
   }
 
   const limparAfastamento = 'etapa_antes_afastar = NULL, data_afastamento = NULL, motivo_afastamento = NULL';
   if (status === 'BATIZADO') {
     if (!pode(u, 'batismo.registrar')) throw erro(403,'O batismo é registrado pelo Pastor Local.');
+    const quando=data(data_batismo,'Data do batismo')||hoje;
+    if(quando>hoje||quando<p.data_conversao)throw erro(400,'Data do batismo fora do período válido.');
+    if(p.status==='BATIZADO'&&p.data_batismo===quando)return {ok:true};
     await client.query(`UPDATE pessoas SET status = 'BATIZADO', data_batismo = COALESCE($1::date, CURRENT_DATE), batizado_por = $2, ${limparAfastamento} WHERE id = $3`,
-      [data_batismo || null, u.id, p.id]);
+      [quando, u.id, p.id]);
+    await registrar(status,' em '+quando+'.');
+    return {ok:true};
   } else {
     if (!pode(u, 'pessoas.editar')) throw erro(403,'Você não tem permissão para alterar pessoas.');
+    if(p.status===status)return {ok:true};
+    if(p.status==='BATIZADO'&&!pode(u,'batismo.registrar'))throw erro(403,'Somente quem registra batismo pode corrigir essa etapa.');
     await client.query(`UPDATE pessoas SET status = $1, data_batismo = NULL, batizado_por = NULL, ${limparAfastamento} WHERE id = $2`, [status, p.id]);
   }
   await registrar(status);
