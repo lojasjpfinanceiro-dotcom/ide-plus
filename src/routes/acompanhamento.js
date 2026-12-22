@@ -52,6 +52,27 @@ router.get('/', async (req,res) => {
     [...e.valores,busca ? '%'+busca+'%' : null,filtro,cidade,congregacao,responsavel])).rows;
   res.json(rows[0]);
 });
+router.get('/responsaveis', async(req,res)=>{
+  const e=escopoPessoa(req.usuario);
+  const cidade=id(req.query.cidade_id,'Cidade',true),cong=id(req.query.congregacao_id,'Congregação',true);
+  const {rows}=await db.query(`SELECT DISTINCT u.id,u.nome FROM pessoas p JOIN usuarios u ON u.id=p.responsavel_id
+    WHERE ${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)
+    ORDER BY u.nome,u.id`,[...e.valores,cidade,cong]);
+  res.json({responsaveis:rows});
+});
+router.put('/pessoas/:id/responsavel',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>3||!pode(u,'discipulado.gerenciar'))throw erro(403,'Somente a gestão pode encaminhar pessoas.');
+  if(!Object.hasOwn(req.body,'responsavel_id'))throw erro(400,'Informe o responsável ou escolha sem responsável.');
+  await transacao(async client=>{
+    const p=await pessoa(u,req.params.id,client);
+    const responsavel=await usuarioDaCidade(u,req.body.responsavel_id,p.cidade_id,client);
+    if(String(responsavel||'')===String(p.responsavel_id||''))return;
+    await client.query('UPDATE pessoas SET responsavel_id=$1 WHERE id=$2',[responsavel,p.id]);
+    await client.query("INSERT INTO pessoa_acompanhamentos(pessoa_id,usuario_id,tipo,observacao) VALUES($1,$2,'ENCAMINHAMENTO',$3)",[p.id,u.id,responsavel?'Responsável atualizado.':'Responsável removido.']);
+  });
+  res.json({ok:true});
+});
 router.get('/pessoas/:id/responsaveis', async(req,res)=>{
   const u=req.usuario,p=await pessoa(u,req.params.id);
   if(u.nivel>3||!pode(u,'discipulado.gerenciar'))throw erro(403,'Somente a gestão pode encaminhar pessoas.');
