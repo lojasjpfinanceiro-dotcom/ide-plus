@@ -14,7 +14,12 @@ Uint8List? photoBytes(dynamic value) {
 
 String compactPhoto(Uint8List bytes){
   if(bytes.length>20*1024*1024)throw const FormatException('Escolha uma imagem de até 20 MB.');
-  final decoded=img.decodeImage(bytes);
+  img.Image? decoded;
+  try {
+    decoded=img.decodeImage(bytes);
+  } catch (_) {
+    throw const FormatException('Imagem inválida ou corrompida.');
+  }
   if(decoded==null)throw const FormatException('Formato não reconhecido. Use uma foto JPG ou PNG.');
   var picture=img.bakeOrientation(decoded);
   if(picture.width>800 || picture.height>800){
