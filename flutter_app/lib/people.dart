@@ -4,6 +4,7 @@ typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
 typedef SavePerson = Future<void> Function(Map<String, dynamic> data);
 typedef ReadDetail = Future<Map<String, dynamic>> Function(String path);
 typedef EditPerson = Future<void> Function(String id, Map<String, dynamic> data);
+typedef PersonAction = Future<void> Function(String id, String action, Map<String,dynamic> data);
 
 const personStatuses = {
   '': 'Todos',
@@ -15,7 +16,7 @@ const personStatuses = {
 
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.read, required this.save, required this.profile,
-    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false});
+    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action});
   final ReadList read;
   final SavePerson save;
   final Map<String, dynamic> profile;
@@ -23,6 +24,7 @@ class PeoplePage extends StatefulWidget {
   final bool canEdit;
   final ReadDetail? readDetail;
   final EditPerson? edit;
+  final PersonAction? action;
   final VoidCallback onChanged;
   @override
   State<PeoplePage> createState() => _PeoplePageState();
@@ -67,6 +69,7 @@ class _PeoplePageState extends State<PeoplePage> {
     if (read == null) return;
     final edited = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => PersonDetail(
       load: () => read('/acompanhamento/pessoas/$id'),
+      action: widget.action == null ? null : (kind, data) => widget.action!(id, kind, data),
       edit: widget.canEdit && widget.edit != null ? () async {
         final record = await read('/pessoas/$id');
         if (!mounted) return false;
@@ -236,9 +239,10 @@ class _PersonFormState extends State<PersonForm> {
 }
 
 class PersonDetail extends StatefulWidget {
-  const PersonDetail({super.key, required this.load, this.edit});
+  const PersonDetail({super.key, required this.load, this.edit, this.action});
   final Future<Map<String,dynamic>> Function() load;
   final Future<bool> Function()? edit;
+  final Future<void> Function(String kind, Map<String,dynamic> data)? action;
   @override
   State<PersonDetail> createState() => _PersonDetailState();
 }
@@ -265,6 +269,17 @@ class _PersonDetailState extends State<PersonDetail> {
     } catch(e) { if (mounted) setState(() { error = e.toString(); }); }
     finally { if (mounted) setState(() { editing = false; }); }
   }
+  Future<void> followUp(bool plan) async {
+    final action = widget.action;
+    if (action == null || data?['pode_registrar'] != true) return;
+    final raw = data?['pessoa'];
+    final p = raw is Map ? Map<String,dynamic>.from(raw) : <String,dynamic>{};
+    final saved = await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (_) => FollowUpForm(plan: plan, person: p, save: (body) => action(plan ? 'plano' : 'registros', body)));
+    if (!mounted || saved != true) return;
+    changed = true;
+    await reload();
+  }
   @override
   Widget build(BuildContext context) {
     final raw = data?['pessoa'];
@@ -285,6 +300,12 @@ class _PersonDetailState extends State<PersonDetail> {
             Text('Telefone: ${p['telefone'] ?? '—'}'),
             Text('Responsável: ${p['responsavel_nome'] ?? '—'}'),
             Text('Próxima ação: ${p['proxima_acao'] ?? '—'}'),
+            Text('Data prevista: ${p['proxima_acao_data']?.toString().split('T').first ?? '—'}'),
+            if (data?['pode_registrar'] == true && widget.action != null) Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.icon(onPressed: loading || editing ? null : () => followUp(false), icon: const Icon(Icons.add_comment_outlined), label: const Text('Registrar atividade')),
+                OutlinedButton.icon(onPressed: loading || editing ? null : () => followUp(true), icon: const Icon(Icons.event_outlined), label: const Text('Planejar próxima ação')),
+              ])),
             const Divider(),
             Text('Histórico de acompanhamento', style: Theme.of(context).textTheme.titleMedium),
             if (history is! List || history.isEmpty) const Text('Nenhum registro.'),
@@ -309,4 +330,102 @@ class _PersonDetailState extends State<PersonDetail> {
       ],
     ));
   }
+}
+
+class FollowUpForm extends StatefulWidget {
+  const FollowUpForm({super.key, required this.plan, required this.person, required this.save});
+  final bool plan;
+  final Map<String,dynamic> person;
+  final SavePerson save;
+  @override
+  State<FollowUpForm> createState() => _FollowUpFormState();
+}
+class _FollowUpFormState extends State<FollowUpForm> {
+  final key = GlobalKey<FormState>();
+  final note = TextEditingController();
+  final next = TextEditingController();
+  static const types = {'CONTATO':'Contato','VISITA':'Visita','AULA':'Aula','OBSERVACAO':'Observação'};
+  String type = 'CONTATO';
+  DateTime performed = DateTime.now();
+  DateTime? nextDate;
+  bool completed = false, saving = false;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.plan) {
+      next.text = widget.person['proxima_acao']?.toString() ?? '';
+      nextDate = DateTime.tryParse(widget.person['proxima_acao_data']?.toString().split('T').first ?? '');
+    }
+  }
+  @override
+  void dispose() { note.dispose(); next.dispose(); super.dispose(); }
+  String iso(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  String br(DateTime d) => '${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
+  Future<void> pick(bool future) async {
+    final now = DateTime.now();
+    final first = future ? (widget.plan ? DateTime(1900) : DateUtils.dateOnly(performed)) : DateTime(1900);
+    final last = future ? DateTime(now.year + 10, 12, 31) : now;
+    final candidate = future ? nextDate ?? now : performed;
+    final initial = candidate.isBefore(first) ? first : candidate.isAfter(last) ? last : candidate;
+    final d = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
+    if (!mounted || d == null) return;
+    setState(() { if (future) { nextDate = d; } else { performed = d; } });
+  }
+  Future<void> submit() async {
+    if (saving || !(key.currentState?.validate() ?? false)) return;
+    if (next.text.trim().isEmpty != (nextDate == null)) {
+      setState(() { error = 'Informe a próxima ação e a data juntas, ou deixe ambas vazias.'; });
+      return;
+    }
+    if (!widget.plan && nextDate != null && nextDate!.isBefore(DateUtils.dateOnly(performed))) {
+      setState(() { error = 'A próxima data não pode anteceder a atividade.'; }); return;
+    }
+    if (widget.plan && next.text.trim().isEmpty && widget.person['proxima_acao'] != null) {
+      final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Remover ação agendada?'), content: const Text('A próxima ação atual será retirada do plano.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('Confirmar'))]));
+      if (!mounted || ok != true) return;
+    }
+    setState(() { saving = true; error = null; });
+    try {
+      await widget.save({
+        if (!widget.plan) ...{'tipo':type, 'data':iso(performed), 'observacao':note.text.trim(), 'concluir_acao':completed},
+        'proxima_acao':next.text.trim().isEmpty ? null : next.text.trim(),
+        'proxima_acao_data':nextDate == null ? null : iso(nextDate!),
+      });
+      if (mounted) Navigator.pop(context,true);
+    } catch(e) {
+      if (mounted) setState(() { saving = false; error = e.toString(); });
+    }
+  }
+  @override
+  Widget build(BuildContext context) => PopScope(canPop: !saving, child: AlertDialog(
+    title: Text(widget.plan ? 'Planejar próxima ação' : 'Registrar atividade'),
+    content: SizedBox(width: 460, child: SingleChildScrollView(child: Form(key: key, child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!widget.plan) ...[
+          DropdownButtonFormField<String>(initialValue:type, decoration: const InputDecoration(labelText:'Tipo de atividade'),
+            items: types.entries.map((e) => DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
+            onChanged:saving ? null : (v) { if(v != null) setState(() { type = v; }); }),
+          const SizedBox(height:12),
+          OutlinedButton.icon(onPressed:saving ? null : () => pick(false), icon: const Icon(Icons.calendar_today), label: Text('Realizada em ${br(performed)}')),
+          const SizedBox(height:12),
+          TextFormField(controller:note, enabled:!saving, maxLength:4000, minLines:3, maxLines:6,
+            decoration: const InputDecoration(labelText:'Descrição da atividade *', alignLabelWithHint:true),
+            validator:(v) => (v ?? '').trim().isEmpty ? 'Informe a descrição.' : null),
+          CheckboxListTile(contentPadding:EdgeInsets.zero, value:completed, onChanged:saving ? null : (v) => setState(() { completed = v ?? false; }),
+            title:const Text('Concluir a ação anteriormente agendada')),
+          const Divider(),
+        ],
+        TextFormField(controller:next, enabled:!saving, maxLength:200, decoration:const InputDecoration(labelText:'Próxima ação (opcional)')),
+        OutlinedButton.icon(onPressed:saving ? null : () => pick(true), icon:const Icon(Icons.event), label:Text(nextDate == null ? 'Selecionar data prevista' : br(nextDate!))),
+        if(nextDate != null || widget.plan) TextButton(onPressed:saving ? null : () => setState(() { nextDate = null; next.clear(); }), child:const Text('Limpar próxima ação')),
+        if(error != null) Text(error!, style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ],
+    )))),
+    actions:[TextButton(onPressed:saving ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
+      FilledButton(onPressed:saving ? null : submit,child:Text(saving ? 'Salvando…' : 'Salvar'))],
+  ));
 }
