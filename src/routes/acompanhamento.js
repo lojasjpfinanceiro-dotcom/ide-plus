@@ -107,7 +107,8 @@ router.get('/pessoas/:id', async (req,res) => {
       LEFT JOIN congregacoes g ON g.id=p.congregacao_id WHERE p.id=$1`,[p.id])
   ]);
   res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,
-    pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar')});
+    pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar'),
+    pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:pode(u,'batismo.registrar')});
 });
 router.put('/pessoas/:id/plano', async (req,res) => {
   const u = req.usuario;
