@@ -11,11 +11,12 @@ String followDate(dynamic v){
 }
 
 class FollowUpPage extends StatefulWidget{
-  const FollowUpPage({super.key,required this.read,required this.request,required this.profile,required this.onChanged});
+  const FollowUpPage({super.key,required this.read,required this.request,required this.profile,required this.onChanged,this.initialFilter='PENDENTES'});
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
   final VoidCallback onChanged;
+  final String initialFilter;
   @override
   State<FollowUpPage> createState()=>_FollowUpPageState();
 }
@@ -31,7 +32,7 @@ class _FollowUpPageState extends State<FollowUpPage>{
   bool get manage=>level==1||level<=3&&(widget.profile['permissoes'] is List&&(widget.profile['permissoes'] as List).contains('discipulado.gerenciar'));
   bool get configure=>level==1||level==2&&(widget.profile['permissoes'] is List&&(widget.profile['permissoes'] as List).contains('config.gerenciar'));
   @override
-  void initState(){super.initState();if(level!=1)city=userId(widget.profile['cidade_id']);loadCities();load();}
+  void initState(){super.initState();filter=followFilters.containsKey(widget.initialFilter)?widget.initialFilter:'PENDENTES';if(level!=1)city=userId(widget.profile['cidade_id']);loadCities();load();}
   @override
   void dispose(){search.dispose();super.dispose();}
   Future<void> loadCities()async{
