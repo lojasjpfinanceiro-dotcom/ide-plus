@@ -60,6 +60,50 @@ router.get('/resumo', async (req, res) => {
   res.json({ escopo: geral ? 'geral' : 'cidade', funil, porCidade, mensal, estrutura });
 });
 
+// Relatório filtrado: eventos do período e situação atual são métricas distintas.
+router.get('/relatorio', async (req,res) => {
+  const u=req.usuario;
+  if(u.nivel!==1 && !u.cidade_id) return res.status(403).json({erro:'Cidade de atuação não definida.'});
+  const {id,data,erro}=require('../acompanhamento');
+  const inicio=data(req.query.inicio,'Data inicial',true), fim=data(req.query.fim,'Data final',true);
+  if(fim<inicio || (Date.parse(fim)-Date.parse(inicio))/86400000>730) throw erro(400,'Selecione um período de até 731 dias.');
+  const cidade=id(req.query.cidade_id,'Cidade',true), cong=id(req.query.congregacao_id,'Congregação',true);
+  const e=escopoPessoa(u);
+  if(cidade && u.nivel!==1 && String(cidade)!==String(u.cidade_id)) throw erro(403,'Cidade fora da área de acesso.');
+  if(cidade && !(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidade,u.denominacao_id])).rowCount) throw erro(400,'Cidade inválida.');
+  if(cong && !(await db.query(`SELECT 1 FROM congregacoes WHERE id=$1 AND denominacao_id=$2
+    AND ($3::bigint IS NULL OR cidade_id=$3) AND ($4::bigint IS NULL OR cidade_id=$4)`,
+    [cong,u.denominacao_id,e.valores[1],cidade])).rowCount) throw erro(400,'Congregação inválida.');
+  const params=[...e.valores,cidade,cong,inicio,fim];
+  const where=`${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4)
+    AND ($5::bigint IS NULL OR p.congregacao_id=$5)`;
+  const alc=`CASE WHEN p.status='AFASTADO' THEN COALESCE(p.etapa_antes_afastar,'CONVERTIDO') ELSE p.status END`;
+  const counts=`COUNT(*)::int AS convertidos,
+    COUNT(*) FILTER (WHERE ${alc} IN ('DISCIPULADO','BATIZADO'))::int AS discipulados,
+    COUNT(*) FILTER (WHERE ${alc}='BATIZADO')::int AS batizados,
+    COUNT(*) FILTER (WHERE p.status='AFASTADO')::int AS afastados,
+    COUNT(*) FILTER (WHERE p.data_conversao BETWEEN $6::date AND $7::date)::int AS conversoes_periodo,
+    COUNT(*) FILTER (WHERE p.data_batismo BETWEEN $6::date AND $7::date)::int AS batismos_periodo,
+    COUNT(*) FILTER (WHERE p.data_afastamento BETWEEN $6::date AND $7::date)::int AS afastamentos_periodo`;
+  const [totais,mensal,grupos]=await Promise.all([
+    db.query(`SELECT ${counts} FROM pessoas p WHERE ${where}`,params),
+    db.query(`WITH eventos AS (
+      SELECT date_trunc('month',v.dia)::date AS mes,v.tipo,COUNT(*)::int AS total
+      FROM pessoas p CROSS JOIN LATERAL (VALUES (p.data_conversao,'convertidos'),(p.data_batismo,'batizados'),(p.data_afastamento,'afastados')) v(dia,tipo)
+      WHERE ${where} AND v.dia BETWEEN $6::date AND $7::date GROUP BY 1,2
+    ) SELECT to_char(m,'YYYY-MM') AS mes,
+      COALESCE(SUM(e.total) FILTER (WHERE e.tipo='convertidos'),0)::int AS convertidos,
+      COALESCE(SUM(e.total) FILTER (WHERE e.tipo='batizados'),0)::int AS batizados,
+      COALESCE(SUM(e.total) FILTER (WHERE e.tipo='afastados'),0)::int AS afastados
+    FROM generate_series(date_trunc('month',$6::date),date_trunc('month',$7::date),INTERVAL '1 month') m
+    LEFT JOIN eventos e ON e.mes=m::date GROUP BY m ORDER BY m`,params),
+    db.query(`SELECT p.cidade_id,p.congregacao_id,c.nome AS cidade,COALESCE(g.nome,'Sem congregação') AS congregacao,${counts}
+      FROM pessoas p JOIN cidades c ON c.id=p.cidade_id LEFT JOIN congregacoes g ON g.id=p.congregacao_id
+      WHERE ${where} GROUP BY p.cidade_id,p.congregacao_id,c.nome,g.nome ORDER BY c.nome,g.nome`,params)
+  ]);
+  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows});
+});
+
 // Primeiros passos: a ordem certa de configuração, conforme o que já foi feito
 router.get('/passos', async (req, res) => {
   const u = req.usuario;
