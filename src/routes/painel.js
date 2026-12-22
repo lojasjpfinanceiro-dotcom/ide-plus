@@ -72,6 +72,57 @@ router.get('/resumo', async (req, res) => {
   res.json({ escopo: geral ? 'geral' : 'cidade', funil, porCidade, mensal, estrutura });
 });
 
+// Painel pastoral: escopo da denominação/cidade e métricas explícitas do mês atual.
+router.get('/estrategico',async(req,res)=>{
+ const u=req.usuario;
+ if(u.nivel>2)return res.status(403).json({erro:'Painel reservado aos pastores.'});
+ const {id,erro}=require('../acompanhamento');
+ const cidade=id(req.query.cidade_id,'Cidade',true);
+ if(cidade&&u.nivel!==1&&String(cidade)!==String(u.cidade_id))throw erro(403,'Cidade fora da área de acesso.');
+ if(cidade&&!(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidade,u.denominacao_id])).rowCount)throw erro(404,'Cidade não encontrada.');
+ const params=[u.denominacao_id,u.nivel===1?null:u.cidade_id,cidade];
+ const {rows}=await db.query(`WITH limites AS (
+ SELECT (NOW() AT TIME ZONE 'America/Recife')::date AS hoje,date_trunc('month',NOW() AT TIME ZONE 'America/Recife')::date AS inicio
+ ), base AS (
+ SELECT p.*,COALESCE(r.ativo,FALSE) AS responsavel_ativo FROM pessoas p LEFT JOIN usuarios r
+ ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id AND r.cidade_id=p.cidade_id
+ WHERE p.denominacao_id=$1 AND ($2::bigint IS NULL OR p.cidade_id=$2) AND ($3::bigint IS NULL OR p.cidade_id=$3)
+ ), pessoas AS (
+ SELECT COUNT(*)::int AS convertidos,
+ COUNT(*) FILTER(WHERE p.status IN ('DISCIPULADO','BATIZADO'))::int AS discipulados_ativos,
+ COUNT(*) FILTER(WHERE p.status='BATIZADO')::int AS batizados_ativos,
+ COUNT(*) FILTER(WHERE p.status='AFASTADO')::int AS afastados,
+ COUNT(*) FILTER(WHERE p.data_conversao BETWEEN l.inicio AND l.hoje)::int AS conversoes_mes,
+ COUNT(*) FILTER(WHERE p.data_batismo BETWEEN l.inicio AND l.hoje)::int AS batismos_mes,
+ COUNT(*) FILTER(WHERE p.data_afastamento BETWEEN l.inicio AND l.hoje)::int AS afastamentos_mes,
+ COUNT(*) FILTER(WHERE p.status NOT IN ('AFASTADO','BATIZADO') AND NOT p.responsavel_ativo)::int AS sem_responsavel,
+ COUNT(*) FILTER(WHERE p.status NOT IN ('AFASTADO','BATIZADO') AND p.proxima_acao_data<l.hoje)::int AS acoes_atrasadas,
+ COUNT(*) FILTER(WHERE p.status NOT IN ('AFASTADO','BATIZADO') AND p.proxima_acao_data IS NULL)::int AS sem_agendamento
+ FROM base p CROSS JOIN limites l
+ ), tarefas AS (
+ SELECT COUNT(*) FILTER(WHERE t.status IN ('PENDENTE','ANDAMENTO') AND t.prazo<l.hoje)::int AS atrasadas,
+ COUNT(*) FILTER(WHERE t.status IN ('PENDENTE','ANDAMENTO') AND t.prazo=l.hoje)::int AS hoje,
+ COUNT(*) FILTER(WHERE t.status='CONCLUIDA' AND (t.concluido_em AT TIME ZONE 'America/Recife')::date BETWEEN l.inicio AND l.hoje)::int AS concluidas_mes,
+ COUNT(*) FILTER(WHERE t.status='CONCLUIDA' AND (t.concluido_em AT TIME ZONE 'America/Recife')::date BETWEEN l.inicio AND l.hoje
+ AND (t.concluido_em AT TIME ZONE 'America/Recife')::date<=t.prazo)::int AS concluidas_no_prazo
+ FROM tarefas_equipes t CROSS JOIN limites l WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2) AND ($3::bigint IS NULL OR t.cidade_id=$3)
+ ), formacao AS (
+ SELECT COUNT(DISTINCT t.id) FILTER(WHERE t.status='ATIVA')::int AS turmas_ativas,
+ COUNT(DISTINCT i.pessoa_id) FILTER(WHERE t.status='ATIVA' AND i.status IN ('ATIVO','INSCRITO'))::int AS alunos_ativos,
+ COUNT(*) FILTER(WHERE i.status='CONCLUIDO' AND i.data_conclusao BETWEEN l.inicio AND l.hoje)::int AS matriculas_concluidas_mes
+ FROM turmas t CROSS JOIN limites l LEFT JOIN inscricoes_turma i ON i.turma_id=t.id
+ WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2) AND ($3::bigint IS NULL OR t.cidade_id=$3)
+ ), visitas_mes AS (
+ SELECT COUNT(*)::int AS visitas FROM visitas v JOIN base p ON p.id=v.pessoa_id CROSS JOIN limites l WHERE v.data BETWEEN l.inicio AND l.hoje
+ ), contatos AS (
+ SELECT COUNT(*) FILTER(WHERE a.tipo='CONTATO')::int AS contatos,COUNT(*) FILTER(WHERE a.tipo='AULA')::int AS aulas
+ FROM pessoa_acompanhamentos a JOIN base p ON p.id=a.pessoa_id CROSS JOIN limites l WHERE a.data BETWEEN l.inicio AND l.hoje
+ ) SELECT l.hoje,l.inicio,(SELECT row_to_json(p) FROM pessoas p) AS pessoas,
+ (SELECT row_to_json(t) FROM tarefas t) AS tarefas,(SELECT row_to_json(f) FROM formacao f) AS formacao,
+ (SELECT row_to_json(a) FROM visitas_mes a) AS atividades,(SELECT row_to_json(c) FROM contatos c) AS contatos FROM limites l`,params);
+ res.json(rows[0]);
+});
+
 // Relatório filtrado: eventos do período e situação atual são métricas distintas.
 router.get('/relatorio', async (req,res) => {
   const u=req.usuario;

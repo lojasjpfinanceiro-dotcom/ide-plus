@@ -486,3 +486,14 @@ test('Tarefas delegadas: escopo, execução, histórico e agenda',async()=>{
  assert.equal((await api('/acompanhamento/tarefas/desempenho?inicio='+today+'&fim='+today,fixture.leader)).status,403);
 
 });
+
+test('Painel pastoral: indicadores reais e escopo por cidade',async()=>{
+ const path='/painel/estrategico';
+ const general=await api(path,fixture.president);assert.equal(general.status,200,JSON.stringify(general.data));
+ const local=await api(path,fixture.pastor);assert.equal(local.status,200,JSON.stringify(local.data));
+ const filtered=await api(path+'?cidade_id='+fixture.city,fixture.president);assert.equal(filtered.status,200);assert.deepEqual(filtered.data,local.data);
+ assert.ok(general.data.pessoas.convertidos>=local.data.pessoas.convertidos);
+ assert.equal((await api(path+'?cidade_id='+fixture.other,fixture.pastor)).status,403);
+ assert.equal((await api(path,fixture.leader)).status,403);
+ const summary=await api('/painel/resumo?compacto=1',fixture.pastor);assert.equal(local.data.pessoas.convertidos,summary.data.funil.convertidos);
+});

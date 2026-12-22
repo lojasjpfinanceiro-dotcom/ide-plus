@@ -18,6 +18,7 @@ import 'vendor.dart';
 import 'setup_guide.dart';
 import 'agenda.dart';
 import 'tasks.dart';
+import 'pastoral_panel.dart';
 import 'avisos.dart';
 import 'device_push.dart';
 
@@ -409,6 +410,13 @@ class _SessionPageState extends State<SessionPage> {
       initialAgendaToday=agendaMode;initialAgendaType=target=='AGENDA_HOJE_AULA'?'AULA':target=='AGENDA_HOJE_CAMPANHA'?'CAMPANHA':'TODOS';
     });
   }
+  Future<void> openPastoral()async{
+    final target=await showDialog<String>(context:context,builder:(ctx)=>PastoralPanel(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!,onOpen:(v)=>Navigator.pop(ctx,v)));
+    if(!mounted||profile==null||target==null)return;
+    if(target=='AVISOS'){await openAvisos();return;}
+    if(target=='TAREFAS'){await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));return;}
+    setState((){peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;settingsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;reportsMode=target=='RELATORIOS';studyMode=target=='DISCIPULADO';});
+  }
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -443,6 +451,7 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { studyMode = true; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Campanhas'), selected: campaignsMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { campaignsMode = true; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+    if(level==1||level==2)ListTile(leading:const Icon(Icons.insights_outlined),title:const Text('Painel estratégico pastoral'),onTap:(){if(!desktop)Navigator.pop(context);openPastoral();}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.bar_chart_outlined), title: const Text('Painel gerencial'), selected: reportsMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('Configurações'), selected: settingsMode,
