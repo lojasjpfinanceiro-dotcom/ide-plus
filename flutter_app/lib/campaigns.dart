@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'people.dart' show PersonForm;
 import 'study.dart' show studyRows, studyDate, isoDate;
 
 const campaignStatuses={'':'Todas','PLANEJADA':'Planejada','EM_ANDAMENTO':'Em andamento','CONCLUIDA':'Concluída','CANCELADA':'Cancelada'};
@@ -112,6 +113,17 @@ class _CampaignDetailState extends State<CampaignDetail>{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>CampaignForm(request:widget.request,profile:widget.profile,initial:data));
     if(mounted&&saved==true)await load();
   }
+  Future<void> registerPerson()async{
+    final city=userId(data['cidade_id']);
+    if(city==null)return;
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonForm(
+      profile:{...widget.profile,'cidade_id':city},read:widget.read,
+      save:(body)async{
+        if(userId(body['cidade_id'])!=city)throw Exception('A pessoa deve pertencer à cidade desta campanha.');
+        await widget.request('/pessoas','POST',{...body,'campanha_id':widget.id});
+      }));
+    if(mounted&&saved==true)await load();
+  }
   Future<void> link()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>CampaignPeoplePicker(
       read:widget.read,city:userId(data['cidade_id']),linked:studyRows(data['pessoas']).map((p)=>p['id'].toString()).toSet(),
@@ -139,7 +151,10 @@ class _CampaignDetailState extends State<CampaignDetail>{
         for(final g in studyRows(data['congregacoes']))ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.church_outlined),title:Text(g['nome']?.toString()??'')),
         const Divider(),
         Text('Pessoas alcançadas',style:Theme.of(context).textTheme.titleMedium),
-        if(data['pode_vincular']==true)OutlinedButton.icon(onPressed:link,icon:const Icon(Icons.person_add_alt),label:const Text('Vincular pessoa existente')),
+        if(data['pode_vincular']==true)Wrap(spacing:8,runSpacing:8,children:[
+          OutlinedButton.icon(onPressed:link,icon:const Icon(Icons.person_search_outlined),label:const Text('Vincular pessoa existente')),
+          FilledButton.icon(onPressed:registerPerson,icon:const Icon(Icons.person_add_alt),label:const Text('Cadastrar convertido')),
+        ]),
         if(studyRows(data['pessoas']).isEmpty)const Text('Nenhuma pessoa vinculada.'),
         for(final p in studyRows(data['pessoas']))ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(p['nome']?.toString()??'Pessoa'),
           subtitle:Text([p['status'],p['congregacao'],'Responsável: ${p['responsavel_nome']??'Não definido'}',if(p['proxima_acao']!=null)'Próxima ação: ${p['proxima_acao']}'].where((v)=>v!=null).join('\n'))),
@@ -215,7 +230,7 @@ class _CampaignFormState extends State<CampaignForm>{
   String status='PLANEJADA',period='UNICA';
   DateTime start=DateTime.now();
   DateTime? end;
-  bool loading=true,saving=false;
+  bool loading=true,saving=false,optionsReady=false;
   int seq=0;
   bool get existing=>widget.initial['id']!=null;
   int get level=>userLevel(widget.profile['nivel']);
@@ -234,7 +249,7 @@ class _CampaignFormState extends State<CampaignForm>{
   void dispose(){name.dispose();place.dispose();description.dispose();super.dispose();}
   Future<void> load(String? v,{bool restore=false})async{
     final n=++seq;
-    setState((){city=v;loading=true;error=null;owner=null;type=null;team={};selectedCongs={};});
+    setState((){city=v;loading=true;optionsReady=false;error=null;owner=null;type=null;team={};selectedCongs={};});
     try{
       final q=Uri(queryParameters:{if(v!=null)'cidade_id':v}).query;
       final r=await widget.request('/campanhas/opcoes?$q','GET',null);
@@ -242,7 +257,7 @@ class _CampaignFormState extends State<CampaignForm>{
       final p=widget.initial;
       setState((){
         cities=studyRows(r['cidades']);people=studyRows(r['equipe']);congs=studyRows(r['congregacoes']);types=studyRows(r['tipos']);
-        city=userId(r['cidade_id']);
+        city=userId(r['cidade_id']);optionsReady=true;
         final old=userId(restore?p['responsavel_id']:null)??userId(widget.profile['id']);
         owner=people.any((x)=>userId(x['id'])==old)?old:null;
         final oldType=userId(restore?p['tipo_trabalho_id']:null);
@@ -258,7 +273,7 @@ class _CampaignFormState extends State<CampaignForm>{
     finally{if(mounted&&n==seq){setState(()=>loading=false);}}
   }
   Widget select(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?>? change,{bool optional=false})=>Padding(
-    padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
+    padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:rows.any((x)=>userId(x['id'])==value)?value:null,isExpanded:true,decoration:InputDecoration(labelText:label),
       items:[if(optional)const DropdownMenuItem(value:'',child:Text('Sem seleção')),...rows.map((x)=>DropdownMenuItem(value:userId(x['id']),child:Text(x['nome']?.toString()??'',overflow:TextOverflow.ellipsis)))],
       onChanged:loading||saving||change==null?null:(v)=>change(userId(v))));
   Future<void> pick(bool isEnd)async{
@@ -266,7 +281,7 @@ class _CampaignFormState extends State<CampaignForm>{
     if(mounted&&d!=null){setState((){if(isEnd){end=d;}else{start=d;}});}
   }
   Future<void> save()async{
-    if(saving||loading||!(form.currentState?.validate()??false))return;
+    if(saving||loading||!optionsReady||!(form.currentState?.validate()??false))return;
     if(city==null||owner==null){setState(()=>error='Selecione cidade e responsável.');return;}
     if(end!=null&&DateUtils.dateOnly(end!).isBefore(DateUtils.dateOnly(start))){setState(()=>error='A data final não pode anteceder o início.');return;}
     if(team.any((id)=>!people.any((p)=>userId(p['id'])==id))||selectedCongs.any((id)=>!congs.any((p)=>userId(p['id'])==id))){
@@ -312,7 +327,8 @@ class _CampaignFormState extends State<CampaignForm>{
         onChanged:saving||loading?null:(v)=>setState((){if(v==true){selectedCongs.add(g['id'].toString());}else{selectedCongs.remove(g['id'].toString());}})),
       for(final id in selectedCongs.where((id)=>!congs.any((g)=>userId(g['id'])==id)).toList())CheckboxListTile(title:Text('Vínculo indisponível (ID $id)'),value:true,onChanged:saving?null:(_)=>setState(()=>selectedCongs.remove(id))),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(!loading&&!optionsReady)OutlinedButton(onPressed:()=>load(city,restore:existing),child:const Text('Recarregar opções')),
     ])))),
-    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading?null:save,child:const Text('Salvar'))],
+    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||!optionsReady?null:save,child:const Text('Salvar'))],
   ));
 }
