@@ -1,0 +1,30 @@
+name: Flutter piloto - validar
+on:
+  push:
+    branches: [flutter-piloto]
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/flutter-piloto.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=web --project-name ide_plus_flutter --no-pub .
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --dart-define=IDE_API_URL=https://example.com
+      - run: flutter build web --release --base-href /flutter/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ide-plus-flutter-web
+          path: flutter_app/build/web
