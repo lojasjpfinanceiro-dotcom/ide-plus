@@ -45,7 +45,7 @@ before(async()=>{
   const outside=await person(d2,foreign,g3,external,'Pessoa D');
   fixture={d,city,other,g,g2,president,pastor,coordinator,leader,missing,external,origin,own,sameCity,another,outside};
   const app=express();app.use(express.json());
-  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4'])app.use('/api/'+route,require('../src/routes/'+route));
+  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento'])app.use('/api/'+route,require('../src/routes/'+route));
   app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500)return res.status(err.status).json({erro:err.message});console.error(err);res.status(500).json({erro:'Erro interno no teste'});});
   await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
   base='http://127.0.0.1:'+server.address().port;
@@ -97,4 +97,34 @@ test('Cadastrar convertido e reutilizar cadastro em campanha sem duplicar víncu
   assert.equal((await api(link,fixture.pastor,'POST',{pessoa_id:p.data.id})).status,201);
   assert.equal((await api(link,fixture.pastor,'POST',{pessoa_id:p.data.id})).status,200);
   assert.notEqual((await api(link,fixture.pastor,'POST',{pessoa_id:fixture.outside})).status,201);
+});
+
+test('Acompanhamento: filtros, atribuição e preservação do plano',async()=>{
+  const p='/acompanhamento/pessoas/'+fixture.own;
+  const base='/acompanhamento';
+  const first=await api(base+'?filtro=PRIMEIRO_CONTATO',fixture.leader);
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(first.data.total,1);
+  assert.equal(first.data.resumo.primeiro_contato,1);
+  assert.equal(first.data.pessoas[0].sem_responsavel,true);
+  const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+  const plan=await api(p+'/plano',fixture.pastor,'PUT',{proxima_acao:'Visita de teste',proxima_acao_data:today});
+  assert.equal(plan.status,200,JSON.stringify(plan.data));
+  const options=await api(p+'/responsaveis',fixture.pastor);
+  assert.equal(options.status,200,JSON.stringify(options.data));
+  assert.ok(options.data.responsaveis.some(u=>String(u.id)===String(fixture.leader)));
+  assert.equal((await api(p+'/responsavel',fixture.leader,'PUT',{responsavel_id:fixture.pastor})).status,403);
+  assert.equal((await api(p+'/responsavel',fixture.pastor,'PUT',{responsavel_id:fixture.external})).status,400);
+  const assign=await api(p+'/responsavel',fixture.pastor,'PUT',{responsavel_id:fixture.leader});
+  assert.equal(assign.status,200,JSON.stringify(assign.data));
+  const detail=await api(p,fixture.leader);
+  assert.equal(detail.status,200,JSON.stringify(detail.data));
+  assert.equal(detail.data.pessoa.proxima_acao,'Visita de teste');
+  const agenda=await api(base+'?filtro=HOJE&responsavel_id='+fixture.leader,fixture.pastor);
+  assert.equal(agenda.status,200,JSON.stringify(agenda.data));assert.equal(agenda.data.total,1);
+  const record=await api(p+'/registros',fixture.leader,'POST',{tipo:'CONTATO',data:today,observacao:'Contato realizado no teste',concluir_acao:true});
+  assert.equal(record.status,201,JSON.stringify(record.data));
+  const done=await api(base+'?filtro=PRIMEIRO_CONTATO',fixture.leader);
+  assert.equal(done.status,200,JSON.stringify(done.data));assert.equal(done.data.total,0);
+  assert.equal((await api(p,fixture.external)).status,404);
 });
