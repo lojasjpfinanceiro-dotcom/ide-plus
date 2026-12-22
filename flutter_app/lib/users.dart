@@ -1,0 +1,269 @@
+import 'package:flutter/material.dart';
+
+typedef UserList = Future<List<Map<String,dynamic>>> Function(String path);
+typedef UserRequest = Future<Map<String,dynamic>> Function(String path, String method, Map<String,dynamic>? body);
+const userRoles = ['Fornecedor','Pastor Presidente','Pastor Local','Coordenador','Líder / Equipe'];
+int userLevel(dynamic v) => int.tryParse(v.toString()) ?? -1;
+String? userId(dynamic v) => v == null || v.toString().isEmpty ? null : v.toString();
+
+class UsersPage extends StatefulWidget {
+  const UsersPage({super.key,required this.read,required this.request,required this.profile});
+  final UserList read;
+  final UserRequest request;
+  final Map<String,dynamic> profile;
+  @override
+  State<UsersPage> createState() => _UsersPageState();
+}
+class _UsersPageState extends State<UsersPage> {
+  List<Map<String,dynamic>> users = [], cities = [], cargos = [];
+  final search = TextEditingController();
+  bool loading = true;
+  String? error;
+  int? filterLevel;
+  int get level => userLevel(widget.profile['nivel']);
+  bool get canManage => level == 1 || (widget.profile['permissoes'] is List && (widget.profile['permissoes'] as List).contains('usuarios.gerenciar'));
+  @override
+  void initState() { super.initState(); reload(); }
+  @override
+  void dispose() { search.dispose(); super.dispose(); }
+  Future<void> reload() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final data = await Future.wait([widget.read('/usuarios'),widget.read('/cargos'),widget.read('/estrutura/cidades')]);
+      if (!mounted) return;
+      setState(() { users = data[0]; cargos = data[1]; cities = data[2]; });
+    } catch(e) { if(mounted) setState(() { error = e.toString(); }); }
+    finally { if(mounted) setState(() { loading = false; }); }
+  }
+  Future<void> openForm(Map<String,dynamic> user) async {
+    if (!canManage) return;
+    final saved = await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => UserForm(
+      initial:user, profile:widget.profile, cities:cities, cargos:cargos, request:widget.request,
+    ));
+    if (!mounted || saved != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Usuário salvo.')));
+    await reload();
+  }
+  Future<void> choosePerson() async {
+    final picked = await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,
+      builder:(_) => ExistingPersonPicker(read:widget.read,request:widget.request,users:users));
+    if (mounted && picked != null) await openForm(picked);
+  }
+  @override
+  Widget build(BuildContext context) {
+    final q = search.text.trim().toLowerCase();
+    final results = users.where((u) => (filterLevel == null || userLevel(u['nivel']) == filterLevel) &&
+      [u['nome'],u['cidade'],u['cargo'],u['telefone'],u['cpf'],u['cpf_mascarado'],u['email']].any((v) => v != null && v.toString().toLowerCase().contains(q))).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
+        Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
+        if(canManage) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:const Text('Novo usuário')),
+      ]),
+      const SizedBox(height:12),
+      const Text('Gerencie o cadastro único de acesso de cada pessoa.'),
+      const SizedBox(height:16),
+      TextField(controller:search,onChanged:(_) => setState(() {}),decoration:const InputDecoration(labelText:'Pesquisar nome, cargo, cidade ou documento',prefixIcon:Icon(Icons.search))),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        ChoiceChip(label:const Text('Todos'),selected:filterLevel == null,onSelected:(_) => setState(() { filterLevel = null; })),
+        for(final n in [1,2,3,4].where((n) => level == 1 || n > level))
+          ChoiceChip(label:Text(userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
+      ]),
+      const SizedBox(height:12),
+      if(loading) const LinearProgressIndicator(),
+      if(error != null) ...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
+      if(!loading && error == null) ...[
+        Text('${results.length} usuário(s)'),
+        const SizedBox(height:8),
+        if(results.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.'))),
+        ...results.map((u) {
+          final n = userLevel(u['nivel']);
+          return Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
+            leading:CircleAvatar(child:Icon(u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline)),
+            title:Text(u['nome']?.toString() ?? 'Usuário'),
+            subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
+            trailing:canManage ? const Icon(Icons.edit_outlined) : null,
+            onTap:canManage ? () => openForm(u) : null,
+          )));
+        }),
+      ],
+    ]);
+  }
+}
+
+class ExistingPersonPicker extends StatefulWidget {
+  const ExistingPersonPicker({super.key,required this.read,required this.request,required this.users});
+  final UserList read;
+  final UserRequest request;
+  final List<Map<String,dynamic>> users;
+  @override
+  State<ExistingPersonPicker> createState() => _ExistingPersonPickerState();
+}
+class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
+  final search = TextEditingController();
+  List<Map<String,dynamic>> results = [];
+  bool loading = true, choosing = false;
+  String? error;
+  int seq = 0;
+  @override
+  void initState() { super.initState(); load(); }
+  @override
+  void dispose() { search.dispose(); super.dispose(); }
+  Future<void> load() async {
+    final current = ++seq;
+    setState(() { loading = true; error = null; });
+    try {
+      final q = Uri(queryParameters:{'busca':search.text.trim()}).query;
+      final rows = await widget.read('/usuarios/pessoas-existentes?$q');
+      if(mounted && current == seq) setState(() { results = rows; });
+    } catch(e) { if(mounted && current == seq) setState(() { error = e.toString(); results = []; }); }
+    finally { if(mounted && current == seq) setState(() { loading = false; }); }
+  }
+  Future<void> choose(Map<String,dynamic> row) async {
+    if(choosing) return;
+    setState(() { choosing = true; error = null; });
+    try {
+      final p = await widget.request('/usuarios/pessoas-existentes/${row['id']}','GET',null);
+      if(!mounted) return;
+      if(p['tem_usuario'] == true) {
+        final account = widget.users.where((u) => userId(u['id']) == userId(p['usuario_id'])).firstOrNull;
+        if(account == null) throw Exception('Esta pessoa já possui usuário fora da sua área de gestão.');
+        Navigator.pop(context,account);
+      } else {
+        Navigator.pop(context,{for(final k in ['nome','cpf','telefone','foto','cidade_id']) k:p[k]});
+      }
+    } catch(e) { if(mounted) setState(() { error = e.toString(); choosing = false; }); }
+  }
+  @override
+  Widget build(BuildContext context) => PopScope(canPop:!choosing,child:AlertDialog(
+    title:const Text('Aproveitar cadastro existente'),
+    content:SizedBox(width:540,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:search,enabled:!choosing,onSubmitted:(_) => load(),decoration:InputDecoration(labelText:'Nome, CPF ou telefone',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:choosing ? null : load,icon:const Icon(Icons.arrow_forward)))),
+      const SizedBox(height:8),
+      if(loading || choosing) const LinearProgressIndicator(),
+      if(error != null) Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      Flexible(child:SizedBox(height:320,child:ListView(children:[
+        if(!loading && results.isEmpty) const Padding(padding:EdgeInsets.all(12),child:Text('Nenhuma pessoa encontrada.')),
+        ...results.map((p) => ListTile(title:Text(p['nome']?.toString() ?? 'Pessoa'),
+          subtitle:Text([p['cidade'],p['telefone'],if(p['tem_usuario'] == true) 'Já possui usuário'].where((x) => x != null).join(' · ')),
+          trailing:const Icon(Icons.chevron_right),onTap:choosing ? null : () => choose(p))),
+      ]))),
+    ])),
+    actions:[TextButton(onPressed:choosing ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
+      FilledButton(onPressed:choosing ? null : () => Navigator.pop(context,<String,dynamic>{}),child:const Text('Cadastro manual'))],
+  ));
+}
+
+class UserForm extends StatefulWidget {
+  const UserForm({super.key,required this.initial,required this.profile,required this.cities,required this.cargos,required this.request});
+  final Map<String,dynamic> initial,profile;
+  final List<Map<String,dynamic>> cities,cargos;
+  final UserRequest request;
+  @override
+  State<UserForm> createState() => _UserFormState();
+}
+class _UserFormState extends State<UserForm> {
+  final form = GlobalKey<FormState>();
+  final fields = {for(final k in ['nome','cpf','email','telefone','senha']) k:TextEditingController()};
+  late Map<String,dynamic> account;
+  late int selectedLevel;
+  String? city,cargo,error,notice;
+  bool outside = false,active = true,saving = false,checking = false,obscure = true;
+  int get manager => userLevel(widget.profile['nivel']);
+  bool get editing => account['id'] != null;
+  bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
+  List<int> get levels => [1,2,3,4].where((n) => manager == 1 || n > manager).toList();
+  List<Map<String,dynamic>> get availableCargos => widget.cargos.where((c) =>
+    (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
+    (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&
+      selectedLevel == userLevel(account['nivel']) && city == userId(account['cidade_id']))).toList();
+  @override
+  void initState() { super.initState(); fill(widget.initial); }
+  void fill(Map<String,dynamic> value) {
+    account = Map<String,dynamic>.from(value);
+    for(final k in fields.keys) { fields[k]!.text = k == 'senha' ? '' : value[k]?.toString() ?? ''; }
+    final n = userLevel(value['nivel']);
+    selectedLevel = levels.contains(n) ? n : manager == 1 ? 2 : manager+1;
+    city = manager == 1 ? userId(value['cidade_id'] ?? widget.profile['cidade_id']) : userId(widget.profile['cidade_id']);
+    if(!widget.cities.any((c) => userId(c['id']) == city)) city = null;
+    cargo = userId(value['cargo_id']);
+    if(!availableCargos.any((c) => userId(c['id']) == cargo)) cargo = null;
+    outside = value['fora_do_brasil'] == true;
+    active = value['ativo'] != false;
+    error = null;
+  }
+  @override
+  void dispose() { for(final c in fields.values) { c.dispose(); } super.dispose(); }
+  Future<bool> checkCpf() async {
+    final cpf = fields['cpf']!.text.trim();
+    if(editing || cpf.isEmpty) return true;
+    final r = await widget.request('/usuarios/localizar-cpf','POST',{'cpf':cpf});
+    if(!mounted) return false;
+    if(r['indisponivel'] == true) throw Exception('Este CPF pertence a uma conta fora da sua área de gestão.');
+    if(r['encontrado'] == true && r['usuario'] is Map) {
+      setState(() { fill(Map<String,dynamic>.from(r['usuario'] as Map)); notice = 'Conta existente localizada. Confira os dados e o cargo antes de salvar a alteração.'; });
+      return false;
+    }
+    setState(() { notice = 'Não foi encontrada uma conta com este CPF.'; });
+    return true;
+  }
+  Future<void> lookup() async {
+    if(checking || saving) return;
+    setState(() { checking = true; error = null; notice = null; });
+    try { await checkCpf(); } catch(e) { if(mounted) setState(() { error = e.toString(); }); }
+    finally { if(mounted) setState(() { checking = false; }); }
+  }
+  Future<void> submit() async {
+    if(saving || checking) return;
+    setState(() { saving = true; error = null; });
+    try {
+      if(!await checkCpf() || !mounted) return;
+      if(!(form.currentState?.validate() ?? false)) return;
+      if(selectedLevel >= 2 && city == null) throw Exception('Selecione a cidade de atuação.');
+      final body = <String,dynamic>{
+        for(final e in fields.entries) if(e.key != 'senha' || e.value.text.isNotEmpty) e.key:e.value.text.trim(),
+        'nivel':selectedLevel,'cidade_id':city,'cargo_id':cargo,'foto':account['foto'],'fora_do_brasil':outside,'ativo':active,
+      };
+      await widget.request(editing ? '/usuarios/${account['id']}' : '/usuarios',editing ? 'PUT' : 'POST',body);
+      if(mounted) Navigator.pop(context,true);
+    } catch(e) {
+      if(mounted) setState(() { error = e.toString(); });
+    } finally { if(mounted) setState(() { saving = false; }); }
+  }
+  Widget field(String k,String label,{String? Function(String?)? validate}) => Padding(padding:const EdgeInsets.only(bottom:12),
+    child:TextFormField(controller:fields[k],enabled:!saving && !checking,decoration:InputDecoration(labelText:label),validator:validate));
+  Widget select(String label,String? value,List<Map<String,dynamic>> options,ValueChanged<String?> change) => Padding(
+    padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(
+      key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
+      items:[const DropdownMenuItem(value:'',child:Text('Sem seleção')), ...options.map((o) => DropdownMenuItem(value:userId(o['id']),child:Text(o['nome']?.toString() ?? '',overflow:TextOverflow.ellipsis)))],
+      onChanged:saving || checking ? null : (v) => change(userId(v)),
+    ));
+  @override
+  Widget build(BuildContext context) => PopScope(canPop:!saving && !checking,child:AlertDialog(
+    title:Text(editing ? 'Alterar usuário' : 'Novo usuário'),
+    content:SizedBox(width:540,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(notice != null) Padding(padding:const EdgeInsets.only(bottom:12),child:Text(notice!)),
+      field('nome','Nome completo *',validate:(v) => (v ?? '').trim().isEmpty ? 'Informe o nome.' : null),
+      field('cpf',editing && account['tem_cpf'] == true && account['cpf'] == null ? 'CPF (em branco mantém o atual)' : 'CPF (login)'),
+      if(!editing) OutlinedButton.icon(onPressed:saving || checking ? null : lookup,icon:const Icon(Icons.manage_search),label:const Text('Localizar cadastro pelo CPF')),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,value:outside,onChanged:saving || checking ? null : (v) => setState(() { outside = v ?? false; }),title:const Text('Mora fora do Brasil')),
+      field('email','E-mail',validate:(v) => (selectedLevel == 1 || outside) && (v ?? '').trim().isEmpty ? 'Informe o e-mail.' : null),
+      field('telefone','Telefone / WhatsApp'),
+      DropdownButtonFormField<int>(key:ValueKey('level-$selectedLevel'),initialValue:selectedLevel,decoration:const InputDecoration(labelText:'Nível de acesso'),
+        items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
+        onChanged:saving || checking || own ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
+      const SizedBox(height:12),
+      if(manager == 1) select('Cidade de atuação',city,widget.cities,(v) => setState(() { city=v; cargo=null; })),
+      select('Cargo / função',cargo,availableCargos,(v) => setState(() { cargo=v; })),
+      TextFormField(controller:fields['senha'],enabled:!saving && !checking,obscureText:obscure,decoration:InputDecoration(
+        labelText:editing ? 'Nova senha (opcional)' : 'Senha provisória *',
+        suffixIcon:IconButton(onPressed:() => setState(() { obscure=!obscure; }),icon:Icon(obscure ? Icons.visibility : Icons.visibility_off))),
+        validator:(v) => (!editing || (v ?? '').isNotEmpty) && (v ?? '').length < 6 ? 'Mínimo de 6 caracteres.' : null),
+      if(editing && !own) CheckboxListTile(contentPadding:EdgeInsets.zero,value:active,onChanged:saving || checking ? null : (v) => setState(() { active=v ?? true; }),title:const Text('Usuário ativo')),
+      if(error != null) Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      if(saving || checking) const LinearProgressIndicator(),
+    ])))),
+    actions:[TextButton(onPressed:saving || checking ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
+      FilledButton(onPressed:saving || checking ? null : submit,child:Text(saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'))],
+  ));
+}
