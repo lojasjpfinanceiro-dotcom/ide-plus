@@ -1,0 +1,69 @@
+name: IDE+ - preparar TestFlight
+on:
+  workflow_dispatch:
+  push:
+    branches: [flutter-piloto]
+    paths:
+      - '.github/workflows/ios-testflight.yml'
+      - 'flutter_app/sign_ios.sh'
+      - 'flutter_app/ios-testflight-request.txt'
+permissions:
+  contents: read
+concurrency:
+  group: ide-ios-signing
+  cancel-in-progress: false
+jobs:
+  ios:
+    if: github.ref == 'refs/heads/flutter-piloto'
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Selecionar Xcode 26 e conferir SDK
+        run: |
+          XCODE="$(python3 - <<'PY'
+          import glob,re
+          paths=glob.glob('/Applications/Xcode_26*.app')
+          if not paths: raise SystemExit('Xcode 26 não instalado')
+          def version(path):
+              return tuple(int(v) for v in re.findall(r'\d+',path))
+          print(max(paths,key=version))
+          PY
+          )"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          bash -n sign_ios.sh
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.9'
+          cache: true
+      - run: flutter create --platforms=ios --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
+      - run: python3 configure_mobile.py ios && python3 brand_icons.py ios
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --dart-define=IDE_API_URL=https://example.com
+      - name: Validar compilação sem assinatura
+        if: vars.IDE_IOS_SIGNING_ENABLED != 'true'
+        run: flutter build ios --release --no-codesign --dart-define=IDE_API_URL=https://ide-plus.onrender.com
+      - name: Gerar IPA assinado (somente após habilitação explícita)
+        if: vars.IDE_IOS_SIGNING_ENABLED == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_BUNDLE_ID: ${{ vars.APPLE_BUNDLE_ID }}
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+          BUILD_NUMBER: 1.${{ github.run_number }}.${{ github.run_attempt }}
+        run: bash sign_ios.sh
+      - uses: actions/upload-artifact@v4
+        if: vars.IDE_IOS_SIGNING_ENABLED == 'true'
+        with:
+          name: IDE-plus-IPA-assinado
+          path: flutter_app/build/ios/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 7
