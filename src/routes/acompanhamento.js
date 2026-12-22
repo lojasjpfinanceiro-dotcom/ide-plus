@@ -52,6 +52,43 @@ router.get('/', async (req,res) => {
     [...e.valores,busca ? '%'+busca+'%' : null,filtro,cidade,congregacao,responsavel])).rows;
   res.json(rows[0]);
 });
+// Agenda unificada: compromissos já registrados, sem replicar dados nem gerar recorrências fictícias.
+router.get('/agenda',async(req,res)=>{
+  const u=req.usuario,e=escopoPessoa(u);
+  const inicio=data(req.query.inicio,'Início',true),fim=data(req.query.fim,'Fim',true);
+  const dias=(Date.parse(fim)-Date.parse(inicio))/86400000;
+  if(dias<0||dias>62)throw erro(400,'Escolha um período de até 63 dias.');
+  const cidade=id(req.query.cidade_id,'Cidade',true);
+  const {rows}=await db.query(`WITH agenda AS (
+    SELECT 'ACAO'::text AS tipo,p.id AS referencia,p.proxima_acao AS titulo,p.nome AS detalhe,
+      p.proxima_acao_data AS inicio,p.proxima_acao_data AS fim,NULL::time AS hora_inicio,NULL::time AS hora_fim,
+      p.cidade_id,ci.nome AS cidade,g.nome AS congregacao,r.nome AS responsavel,
+      p.status::text AS situacao,NULL::text AS local
+    FROM pessoas p JOIN cidades ci ON ci.id=p.cidade_id LEFT JOIN congregacoes g ON g.id=p.congregacao_id
+      LEFT JOIN usuarios r ON r.id=p.responsavel_id
+    WHERE ${e.sql} AND p.proxima_acao IS NOT NULL AND p.proxima_acao_data BETWEEN $4 AND $5
+    UNION ALL
+    SELECT 'CAMPANHA',c.id,c.nome,NULL::text,c.inicio,GREATEST(c.inicio,COALESCE(c.fim,c.inicio)),NULL::time,NULL::time,
+      c.cidade_id,ci.nome,NULL::text,r.nome,c.status::text,c.local
+    FROM campanhas c JOIN cidades ci ON ci.id=c.cidade_id LEFT JOIN usuarios r ON r.id=c.responsavel_id
+    WHERE c.denominacao_id=$1 AND ($2::bigint IS NULL OR c.cidade_id=$2)
+      AND ($3::bigint IS NULL OR c.criado_por=$3 OR c.responsavel_id=$3 OR EXISTS(SELECT 1 FROM campanha_colaboradores cc WHERE cc.campanha_id=c.id AND cc.usuario_id=$3))
+      AND c.inicio<=$5 AND GREATEST(c.inicio,COALESCE(c.fim,c.inicio))>=$4
+    UNION ALL
+    SELECT 'AULA',t.id,l.titulo,t.nome,a.data_aula,a.data_aula,a.hora_inicio,a.hora_fim,
+      t.cidade_id,ci.nome,g.nome,r.nome,
+      CASE WHEN t.status='CANCELADA' THEN 'CANCELADA' WHEN a.professora_confirmou THEN 'REALIZADA' ELSE t.status END,a.local
+    FROM aulas_ministradas a JOIN turmas t ON t.id=a.turma_id JOIN licoes l ON l.id=a.licao_id
+      JOIN cidades ci ON ci.id=t.cidade_id LEFT JOIN congregacoes g ON g.id=t.congregacao_id
+      LEFT JOIN usuarios r ON r.id=t.professor_id
+    WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
+      AND ($3::bigint IS NULL OR t.professor_id=$3 OR t.co_professor_id=$3)
+      AND $7::boolean AND a.data_aula BETWEEN $4 AND $5
+  ) SELECT *,COUNT(*) OVER()::int AS total FROM agenda WHERE ($6::bigint IS NULL OR cidade_id=$6)
+    ORDER BY inicio,hora_inicio NULLS FIRST,tipo,titulo,referencia LIMIT 1000`,
+    [...e.valores,inicio,fim,cidade,u.nivel===4||pode(u,'discipulado.turmas')]);
+  res.json({inicio,fim,total:rows[0]?.total??0,eventos:rows.map(({total,...r})=>r)});
+});
 router.get('/responsaveis', async(req,res)=>{
   const e=escopoPessoa(req.usuario);
   const cidade=id(req.query.cidade_id,'Cidade',true),cong=id(req.query.congregacao_id,'Congregação',true);
