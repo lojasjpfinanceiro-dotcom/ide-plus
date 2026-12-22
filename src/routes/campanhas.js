@@ -71,6 +71,62 @@ router.get('/opcoes', async (req, res) => {
   res.json({ cidades, equipe: equipe.rows, congregacoes: congregacoes.rows, tipos: tipos.rows, cidade_id: cidadeId });
 });
 
+// Indicadores das campanhas selecionadas, pessoas distintas e contatos posteriores ao vínculo.
+router.get('/indicadores',async(req,res)=>{
+ const u=req.usuario,e=escopo(u);
+ const inicio=data(req.query.inicio,'Início',true),fim=data(req.query.fim,'Fim',true);
+ if(fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>366)throw erro(400,'Escolha um período de até 367 dias.');
+ const cidade=id(req.query.cidade_id,'Cidade',true),cong=id(req.query.congregacao_id,'Congregação',true);
+ const {rows}=await db.query(`WITH selecionadas AS (
+ SELECT c.id,c.nome,c.cidade_id,c.denominacao_id,ci.nome AS cidade,c.status,c.inicio,c.fim
+ FROM campanhas c JOIN cidades ci ON ci.id=c.cidade_id WHERE ${e.sql}
+ AND c.inicio<=$5 AND GREATEST(c.inicio,COALESCE(c.fim,c.inicio))>=$4 AND c.status<>'CANCELADA'
+ AND ($6::bigint IS NULL OR c.cidade_id=$6)
+ AND ($7::bigint IS NULL OR EXISTS(SELECT 1 FROM campanha_congregacoes g WHERE g.campanha_id=c.id AND g.congregacao_id=$7))
+ ), vinculos AS (
+ SELECT c.id AS campanha_id,p.id AS pessoa_id,p.cidade_id,p.status,p.etapa_antes_afastar,
+ p.data_conversao,p.data_batismo,p.proxima_acao_data,COALESCE(r.ativo,FALSE) AS responsavel_ativo,
+ COALESCE(NULLIF(TRIM(p.bairro),''),'Não informado') AS bairro,
+ COALESCE(o.nome,'Não informado') AS origem,
+ (EXISTS(SELECT 1 FROM visitas v WHERE v.pessoa_id=p.id AND v.data>=(cp.registrado_em AT TIME ZONE 'America/Recife')::date)
+ OR EXISTS(SELECT 1 FROM pessoa_acompanhamentos a WHERE a.pessoa_id=p.id AND a.tipo IN ('CONTATO','VISITA','AULA') AND a.data>=(cp.registrado_em AT TIME ZONE 'America/Recife')::date)) AS acompanhado
+ FROM selecionadas c JOIN campanha_pessoas cp ON cp.campanha_id=c.id JOIN pessoas p ON p.id=cp.pessoa_id
+ LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id AND r.cidade_id=p.cidade_id
+ LEFT JOIN config_itens o ON o.id=p.como_chegou_id AND o.denominacao_id=p.denominacao_id
+ WHERE p.denominacao_id=c.denominacao_id AND p.cidade_id=c.cidade_id
+ AND ($3::bigint IS NULL OR p.criado_por=$3 OR p.responsavel_id=$3)
+ ), unicas AS (
+ SELECT pessoa_id,cidade_id,status,etapa_antes_afastar,data_conversao,data_batismo,proxima_acao_data,responsavel_ativo,bairro,origem,BOOL_OR(acompanhado) AS acompanhado
+ FROM vinculos GROUP BY pessoa_id,cidade_id,status,etapa_antes_afastar,data_conversao,data_batismo,proxima_acao_data,responsavel_ativo,bairro,origem
+ ), resumo AS (
+ SELECT COUNT(*)::int AS pessoas_vinculadas,COUNT(*) FILTER(WHERE acompanhado)::int AS acompanhadas,
+ COUNT(*) FILTER(WHERE NOT acompanhado)::int AS sem_acompanhamento,
+ COUNT(*) FILTER(WHERE NOT responsavel_ativo)::int AS sem_responsavel,
+ COUNT(*) FILTER(WHERE status IN ('DISCIPULADO','BATIZADO') OR etapa_antes_afastar IN ('DISCIPULADO','BATIZADO'))::int AS discipulados,
+ COUNT(*) FILTER(WHERE data_batismo IS NOT NULL)::int AS batizados,
+ COUNT(*) FILTER(WHERE data_conversao BETWEEN $4 AND $5)::int AS conversoes_periodo
+ FROM unicas
+ ), por_campanha AS (
+ SELECT c.id,c.nome,c.cidade,c.status,COUNT(v.pessoa_id)::int AS vinculadas,
+ COUNT(v.pessoa_id) FILTER(WHERE v.acompanhado)::int AS acompanhadas,
+ COUNT(v.pessoa_id) FILTER(WHERE NOT v.acompanhado)::int AS sem_acompanhamento,
+ COUNT(v.pessoa_id) FILTER(WHERE v.data_conversao BETWEEN $4 AND $5)::int AS conversoes_periodo
+ FROM selecionadas c LEFT JOIN vinculos v ON v.campanha_id=c.id GROUP BY c.id,c.nome,c.cidade,c.status
+ ), bairros AS (
+ SELECT bairro,COUNT(*)::int AS pessoas FROM unicas GROUP BY bairro
+ ), origens AS (
+ SELECT origem,COUNT(*)::int AS pessoas FROM unicas GROUP BY origem
+ ), equipe AS (
+ SELECT COUNT(DISTINCT cc.usuario_id)::int AS colaboradores FROM selecionadas c JOIN campanha_colaboradores cc ON cc.campanha_id=c.id
+ ) SELECT (SELECT row_to_json(r) FROM resumo r) AS resumo,
+ (SELECT COUNT(*)::int FROM selecionadas) AS campanhas,
+ (SELECT colaboradores FROM equipe) AS colaboradores,
+ COALESCE((SELECT json_agg(q) FROM (SELECT * FROM por_campanha ORDER BY vinculadas DESC,nome,id LIMIT 200) q),'[]'::json) AS por_campanha,
+ COALESCE((SELECT json_agg(q) FROM (SELECT * FROM bairros ORDER BY pessoas DESC,bairro LIMIT 100) q),'[]'::json) AS bairros,
+ COALESCE((SELECT json_agg(q) FROM (SELECT * FROM origens ORDER BY pessoas DESC,origem LIMIT 100) q),'[]'::json) AS origens`,[...e.valores,inicio,fim,cidade,cong]);
+ res.json({inicio,fim,...rows[0]});
+});
+
 router.get('/:id', async (req, res) => {
   const u = req.usuario;
   const c = await campanha(u, req.params.id);

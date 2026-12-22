@@ -512,3 +512,15 @@ test('Metas estratégicas: resultado automático e isolamento por cidade',async(
  assert.equal((await api(path,fixture.president)).data.metas.length,0);
  assert.equal((await api(path+'?cidade_id='+fixture.city,fixture.president)).data.metas.length,1);
 });
+
+test('Evangelismo: pessoas distintas e isolamento no consolidado',async()=>{
+ const path='/campanhas/indicadores?inicio=2000-01-01&fim=2000-12-31';
+ const empty=await api(path,fixture.pastor);assert.equal(empty.status,200,JSON.stringify(empty.data));
+ assert.equal(empty.data.resumo.pessoas_vinculadas,0);
+ const now=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+ const query='/campanhas/indicadores?inicio='+now+'&fim='+now;
+ const result=await api(query,fixture.pastor);assert.equal(result.status,200,JSON.stringify(result.data));
+ assert.equal(result.data.resumo.pessoas_vinculadas,result.data.resumo.acompanhadas+result.data.resumo.sem_acompanhamento);
+ const outside=await api(query+'&cidade_id='+fixture.other,fixture.pastor);assert.equal(outside.status,200);assert.equal(outside.data.resumo.pessoas_vinculadas,0);
+ const leader=await api(query,fixture.leader);assert.equal(leader.status,200);assert.ok(leader.data.resumo.pessoas_vinculadas<=result.data.resumo.pessoas_vinculadas);
+});

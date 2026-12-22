@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'evangelism_panel.dart';
 import 'people.dart' show PersonForm;
 import 'study.dart' show studyRows, studyDate, isoDate;
 
@@ -50,6 +51,10 @@ class _CampaignsPageState extends State<CampaignsPage>{
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:10,children:[
       Text('Campanhas de evangelismo',style:Theme.of(context).textTheme.headlineSmall),
+      OutlinedButton.icon(onPressed:()async{
+        final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>EvangelismPanel(request:widget.request,profile:widget.profile,onCampaign:(r)=>Navigator.pop(ctx,r)));
+        if(mounted&&selected!=null)await detail(selected);
+      },icon:const Icon(Icons.insights),label:const Text('Visão do evangelismo')),
       if(canCreate)FilledButton.icon(onPressed:loading?null:create,icon:const Icon(Icons.add),label:const Text('Nova campanha')),
     ]),
     const SizedBox(height:8),
