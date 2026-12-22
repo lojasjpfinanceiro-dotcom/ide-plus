@@ -110,6 +110,26 @@ router.get('/pessoas-existentes/:id', async (req, res) => {
   res.json(p);
 });
 
+// Localiza conta existente sem divulgar dados fora do escopo de gestão.
+router.post('/localizar-cpf', async (req, res) => {
+  if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão.' });
+  const cpf = limparCpf(req.body.cpf);
+  if (!cpf || !cpfValido(cpf)) return res.status(400).json({ erro: 'Informe um CPF válido.' });
+  const e = escopo(req.usuario);
+  const { rows } = await db.query(
+    `SELECT u.id, u.nome, u.email, u.telefone, u.foto, u.nivel, u.cargo_id, u.cidade_id,
+            u.ativo, u.fora_do_brasil, u.cpf, u.criado_por
+       FROM usuarios u WHERE ${e.sql} AND u.cpf = ${e.params.length + 1}`, [...e.params, cpf]);
+  const alvo = rows[0];
+  if (!alvo) {
+    const existe = (await db.query('SELECT 1 FROM usuarios WHERE cpf = $1', [cpf])).rowCount;
+    return res.json({ encontrado: false, indisponivel: !!existe });
+  }
+  const { cpf: documento, criado_por, ...dados } = alvo;
+  res.json({ encontrado: true, usuario: { ...dados, tem_cpf: true, cpf_mascarado: mascararCpf(documento),
+    cpf: req.usuario.nivel === 1 || String(criado_por) === String(req.usuario.id) ? documento : null } });
+});
+
 router.post('/', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para cadastrar usuários.' });
   const b = { ...req.body };
