@@ -18,7 +18,7 @@ router.post('/login', async (req, res) => {
   const porEmail = ident.includes('@');
   const valor = porEmail ? ident.toLowerCase() : limparCpf(ident);
   const { rows } = await consultaLogin(
-    porEmail ? 'SELECT * FROM usuarios WHERE LOWER(email) = $1' : 'SELECT * FROM usuarios WHERE cpf = $1', [valor]);
+    `SELECT id,ativo,senha_hash,bloqueado_ate,tentativas_login,trocar_senha FROM usuarios WHERE ${porEmail?'LOWER(email)':'cpf'} = $1`, [valor]);
   const u = rows[0];
   const errado = () => res.status(401).json({ erro: porEmail ? 'E-mail ou senha incorretos.' : 'CPF ou senha incorretos.' });
   if (!u || !u.ativo) return errado();
@@ -36,20 +36,19 @@ router.post('/login', async (req, res) => {
     if (t >= 5) return res.status(429).json({ erro: 'Muitas tentativas erradas. O acesso ficou bloqueado por 10 minutos.' });
     return errado();
   }
-  await consultaLogin('UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
+  if(u.tentativas_login || u.bloqueado_ate) await consultaLogin('UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
   res.json({ token: gerarToken(u), trocar_senha: u.trocar_senha });
 });
 
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
-  const extra = u.denominacao_id ? (await consultaLogin(
-    `SELECT d.nome AS denominacao, d.logo, c.nome AS cidade, c.estado, c.is_sede, cg.nome AS cargo
-       FROM denominacoes d
-       LEFT JOIN cidades c ON c.id = $2
-       LEFT JOIN cargos cg ON cg.id = $3
-      WHERE d.id = $1`, [u.denominacao_id, u.cidade_id, u.cargo_id])).rows[0] : {};
-  const cpf = (await consultaLogin('SELECT cpf FROM usuarios WHERE id = $1', [u.id])).rows[0].cpf;
-  res.json({ ...u, ...extra, cpf: mascararCpf(cpf) });
+  const extra=(await consultaLogin(
+    `SELECT u.cpf,u.foto,d.nome AS denominacao,d.logo,c.nome AS cidade,c.estado,c.is_sede,cg.nome AS cargo
+       FROM usuarios u LEFT JOIN denominacoes d ON d.id=u.denominacao_id
+       LEFT JOIN cidades c ON c.id=u.cidade_id
+       LEFT JOIN cargos cg ON cg.id=u.cargo_id WHERE u.id=$1`,[u.id])).rows[0];
+  if(!extra)return res.status(401).json({erro:'Usuário não encontrado.'});
+  res.json({...u,...extra,cpf:mascararCpf(extra.cpf)});
 });
 
 router.put('/me', autenticar, async (req, res) => {
