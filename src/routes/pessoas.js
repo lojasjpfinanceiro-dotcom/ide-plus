@@ -47,20 +47,28 @@ router.get('/:id', async (req, res) => {
   res.json(p);
 });
 
-async function limpar(req, b, cidadeId) {
+async function limpar(req, b, cidadeId, atual=null, client=db) {
   const v = {};
-  for (const k of CAMPOS) v[k] = b[k] === '' || b[k] === undefined ? null : b[k];
-  v.autoriza_dados = !!b.autoriza_dados;
+  for (const k of CAMPOS) v[k] = b[k] === undefined ? (atual?.[k]??null) : b[k] === '' ? null : b[k];
+  v.autoriza_dados = v.autoriza_dados === true;
   const OBRIG = { nome: 'Nome completo', data_conversao: 'Data da conversão', congregacao_id: 'Congregação',
     como_chegou_id: 'Como chegou', endereco: 'Endereço', numero: 'Número' };
   const faltando = Object.keys(OBRIG).filter((k) => !v[k] || !String(v[k]).trim());
   if (faltando.length) throw Object.assign(new Error('Preencha os campos obrigatórios: ' + faltando.map((k) => OBRIG[k]).join(', ') + '.'), { status: 400 });
-  if (v.cpf) v.cpf = String(v.cpf).replace(/\D/g, '').slice(0, 11);
+  for(const [campo,max] of Object.entries({nome:160,telefone:30,endereco:200,numero:20,bairro:100,observacao:4000})){
+    v[campo]=texto(v[campo],max,campo,['nome','endereco','numero'].includes(campo));
+  }
+  if(v.cpf){v.cpf=String(v.cpf).replace(/\D/g,'');if(!/^\d{11}$/.test(v.cpf))throw erro(400,'CPF precisa ter 11 dígitos.');}
+  v.data_conversao=data(v.data_conversao,'Data da conversão',true);
+  v.nascimento=data(v.nascimento,'Nascimento');
+  const hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
+  if(v.data_conversao>hoje||v.nascimento>v.data_conversao||atual?.data_batismo&&v.data_conversao>atual.data_batismo||atual?.data_afastamento&&v.data_conversao>atual.data_afastamento)throw erro(400,'Confira as datas do cadastro.');
+  if(v.foto&&(typeof v.foto!=='string'||v.foto.length>2800000||!/^data:image\/(jpeg|png|webp);base64,/i.test(v.foto)))throw erro(400,'Foto inválida.');
   if (v.congregacao_id) {
-    const ok = (await db.query('SELECT 1 FROM congregacoes WHERE id = $1 AND cidade_id = $2 AND denominacao_id = $3', [v.congregacao_id, cidadeId, req.usuario.denominacao_id])).rowCount;
+    const ok = (await client.query('SELECT 1 FROM congregacoes WHERE id = $1 AND cidade_id = $2 AND denominacao_id = $3', [v.congregacao_id, cidadeId, req.usuario.denominacao_id])).rowCount;
     if (!ok) throw Object.assign(new Error('Congregação de outra cidade.'), { status: 400 });
   }
-  if (v.como_chegou_id && !(await db.query(`SELECT 1 FROM config_itens i WHERE i.id = $1 AND i.denominacao_id = $2
+  if (v.como_chegou_id && String(v.como_chegou_id)!==String(atual?.como_chegou_id??'') && !(await client.query(`SELECT 1 FROM config_itens i WHERE i.id = $1 AND i.denominacao_id = $2
     AND i.tipo = 'COMO_CHEGOU' AND i.ativo AND (i.cidade_id IS NULL OR i.cidade_id = $3)
     AND NOT EXISTS (SELECT 1 FROM config_desativados d WHERE d.item_id = i.id AND d.cidade_id = $3)`,
     [v.como_chegou_id, req.usuario.denominacao_id, cidadeId])).rowCount) throw erro(400, 'Origem inválida para esta cidade.');
@@ -102,12 +110,15 @@ router.post('/', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
   if (!pode(req.usuario, 'pessoas.editar')) return res.status(403).json({ erro: 'Você não tem permissão para alterar pessoas.' });
-  const p = await buscar(req);
-  if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
-  const v = await limpar(req, req.body, p.cidade_id);
-  v.data_conversao = v.data_conversao || p.data_conversao;
-  await db.query(`UPDATE pessoas SET ${CAMPOS.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE id = $${CAMPOS.length + 1}`,
-    [...CAMPOS.map(k => v[k]), p.id]);
+  await transacao(async client=>{
+    const p=await pessoa(req.usuario,req.params.id,client);
+    const v=await limpar(req,req.body,p.cidade_id,p,client);
+    if(v.cpf&&v.cpf!==String(p.cpf??'').replace(/\D/g,'')){
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[p.denominacao_id+':'+p.cidade_id+':'+v.cpf]);
+      if((await client.query(`SELECT 1 FROM pessoas WHERE denominacao_id=$1 AND cidade_id=$2 AND regexp_replace(cpf,'[^0-9]','','g')=$3 AND id<>$4`,[p.denominacao_id,p.cidade_id,v.cpf,p.id])).rowCount)throw erro(409,'Já existe uma pessoa com este CPF nesta cidade.');
+    }
+    await client.query(`UPDATE pessoas SET ${CAMPOS.map((k,i)=>k+' = $'+(i+1)).join(', ')} WHERE id=$${CAMPOS.length+1}`,[...CAMPOS.map(k=>v[k]),p.id]);
+  });
   res.json({ ok: true });
 });
 
@@ -171,9 +182,16 @@ router.post('/:id/status', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   if (!pode(req.usuario, 'pessoas.excluir')) return res.status(403).json({ erro: 'Você não tem permissão para excluir pessoas.' });
-  const p = await buscar(req);
-  if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
-  await db.query('DELETE FROM pessoas WHERE id = $1', [p.id]);
+  await transacao(async client=>{
+    const p=await pessoa(req.usuario,req.params.id,client);
+    const linked=(await client.query(`SELECT EXISTS(SELECT 1 FROM inscricoes_turma WHERE pessoa_id=$1)
+      OR EXISTS(SELECT 1 FROM discipulados WHERE pessoa_id=$1)
+      OR EXISTS(SELECT 1 FROM visitas WHERE pessoa_id=$1)
+      OR EXISTS(SELECT 1 FROM pessoa_acompanhamentos WHERE pessoa_id=$1)
+      OR EXISTS(SELECT 1 FROM campanha_pessoas WHERE pessoa_id=$1) AS usado`,[p.id])).rows[0].usado;
+    if(linked||p.status!=='CONVERTIDO'||p.data_batismo)throw erro(409,'Cadastro com histórico. Utilize a alteração de etapa ou solicite uma revisão administrativa.');
+    await client.query('DELETE FROM pessoas WHERE id=$1',[p.id]);
+  });
   res.json({ ok: true });
 });
 
