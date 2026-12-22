@@ -332,6 +332,9 @@ class _SessionPageState extends State<SessionPage> {
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,
+          readDetail: (path) => api.request(path),
+          canEdit: level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.editar')),
+          edit: (id, data) async { await api.request('/pessoas/$id', method: 'PUT', body: data); },
           save: (data) async { await api.request('/pessoas', method: 'POST', body: data); },
           onChanged: () { loadSummary(); },
         ) : Column(
