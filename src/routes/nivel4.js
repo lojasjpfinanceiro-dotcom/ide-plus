@@ -13,8 +13,8 @@ const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 router.use(autenticar, exigirNivel(1,2,3,4));
 
 // Carrega turma com verificação de acesso (professor ou coordenador)
-async function carregarTurma(u, turmaId) {
-  const turma = (await db.query(
+async function carregarTurma(u, turmaId, client=db) {
+  const turma = (await client.query(
     `SELECT t.*, cur.nome AS curriculo_nome, c.nome AS congregacao_nome
        FROM turmas t
        LEFT JOIN congregacoes c ON c.id = t.congregacao_id
@@ -299,7 +299,7 @@ async function contextoAvaliacao(u,inscricaoId,client=db,lock=false){
   const r=(await client.query(`SELECT it.*,p.nome AS aluno_nome FROM inscricoes_turma it
     JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1${lock?' FOR UPDATE OF it':''}`,[id(inscricaoId)])).rows[0];
   if(!r)throw erro(404,'Aluno não encontrado.');
-  const turma=await carregarTurma(u,r.turma_id);
+  const turma=await carregarTurma(u,r.turma_id,client);
   if(!turma)throw erro(404,'Aluno não encontrado.');
   if(u.nivel===4 && !pode(u,'acompanhamento.registrar'))throw erro(403,'Você não tem permissão para aplicar avaliações.');
   const cur=(await client.query('SELECT * FROM curriculos WHERE id=$1 AND denominacao_id=$2',[turma.curriculo_id,u.denominacao_id])).rows[0];
