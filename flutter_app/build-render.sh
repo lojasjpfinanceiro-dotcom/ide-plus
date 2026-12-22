@@ -13,9 +13,11 @@ export CI=true
 flutter --version
 cd "$ROOT/flutter_app"
 flutter create --platforms=web --project-name ide_plus_flutter --no-pub .
+python3 brand_icons.py web
 flutter pub get
 flutter analyze
 flutter test --dart-define=IDE_API_URL=https://example.com
+(cd "$ROOT" && node --check src/routes/nivel4.js && node --test test/avaliacoes.test.js)
 flutter build web --release --base-href /flutter/
 cd "$ROOT"
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
