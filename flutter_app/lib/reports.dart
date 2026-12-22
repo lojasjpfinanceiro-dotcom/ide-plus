@@ -174,7 +174,7 @@ class _MonthlyBarsState extends State<MonthlyBars>{
                 child:Row(crossAxisAlignment:CrossAxisAlignment.end,mainAxisAlignment:MainAxisAlignment.center,children:[
                   for(final k in labels.keys.where(visible.contains))Flexible(child:Padding(padding:const EdgeInsets.symmetric(horizontal:1),child:Tooltip(
                     message:'${rows[i]['mes']} · ${labels[k]}: ${rows[i][k]}',
-                    child:Container(width:18,height:math.max(1,number(rows[i][k])/maxValue*142),decoration:BoxDecoration(color:colors[k],borderRadius:const BorderRadius.vertical(top:Radius.circular(3)))),
+                    child:Container(width:18,height:math.max(1.0,number(rows[i][k])/maxValue*142),decoration:BoxDecoration(color:colors[k],borderRadius:const BorderRadius.vertical(top:Radius.circular(3)))),
                   ))),
                 ])),
               const SizedBox(height:4),
