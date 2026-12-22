@@ -684,12 +684,52 @@
       campos.push({ nome: 'foto', rotulo: 'Foto', tipo: 'imagem' });
       if (u.id) campos.push({ nome: 'ativo', rotulo: 'Usuário ativo', tipo: 'checkbox' });
       const r = await formulario(u.id ? 'Alterar usuário' : 'Novo usuário', campos,
-        u.id ? u : { nivel: niveisPermitidos[eu.nivel === 1 ? 1 : 0] },
+        u.id ? u : { nivel: niveisPermitidos[eu.nivel === 1 ? 1 : 0], ...u },
         { aoSalvar: (d) => api(u.id ? '/usuarios/' + u.id : '/usuarios', { metodo: u.id ? 'PUT' : 'POST', corpo: d }) });
       if (r) { aviso('Usuário salvo.'); rota(); }
     }
 
-    $('#novo').onclick = () => editar();
+    function escolherPessoa() {
+      abrirModal('Novo usuário', `
+        <div class="form">
+          <label class="campo"><span>Buscar pessoa já cadastrada</span><input id="busca-pessoa-usuario" placeholder="Nome, CPF ou telefone" autocomplete="off"></label>
+          <p class="ajuda">Selecione uma pessoa para aproveitar seus dados ou cadastre manualmente.</p>
+          <div id="resultado-pessoa-usuario" aria-live="polite"></div>
+        </div>`,
+        '<button class="botao sec" data-fechar>Cancelar</button><button class="botao" id="novo-manual">Cadastro manual</button>');
+      const busca = $('#busca-pessoa-usuario', modal), resultado = $('#resultado-pessoa-usuario', modal);
+      let seq = 0, timer;
+      async function pesquisar() {
+        const atual = ++seq;
+        resultado.textContent = 'Buscando…';
+        try {
+          const pessoas = await api('/usuarios/pessoas-existentes?busca=' + encodeURIComponent(busca.value.trim()));
+          if (atual !== seq || !resultado.isConnected) return;
+          resultado.innerHTML = pessoas.length ? '<ul class="lista">' + pessoas.map(p =>
+            '<li><div class="info"><strong>' + h(p.nome) + '</strong><small>' + h([p.cidade, p.telefone, p.tem_usuario ? 'Já possui usuário' : ''].filter(Boolean).join(' · ')) + '</small></div><button type="button" class="botao sec p" data-pessoa="' + h(p.id) + '">Selecionar</button></li>').join('') + '</ul>' : '<p class="ajuda">Nenhuma pessoa encontrada. Você pode cadastrar manualmente.</p>';
+        } catch (e) { if (atual === seq) resultado.textContent = e.message; }
+      }
+      busca.oninput = () => { ++seq; clearTimeout(timer); timer = setTimeout(pesquisar, 300); };
+      resultado.onclick = async ev => {
+        const b = ev.target.closest('button[data-pessoa]'); if (!b) return;
+        b.disabled = true;
+        try {
+          const p = await api('/usuarios/pessoas-existentes/' + encodeURIComponent(b.dataset.pessoa));
+          if (!resultado.isConnected || !modal.open) return;
+          if (p.tem_usuario) {
+            const existente = achar(p.usuario_id);
+            if (!existente) { aviso('Esta pessoa já possui usuário fora da sua área de alteração.', true); return; }
+            editar(existente);
+          } else {
+            editar({ nome: p.nome, cpf: p.cpf, telefone: p.telefone, foto: p.foto, cidade_id: p.cidade_id });
+          }
+        } catch (e) { aviso(e.message, true); }
+        finally { b.disabled = false; }
+      };
+      $('#novo-manual', modal).onclick = () => editar();
+      pesquisar();
+    }
+    $('#novo').onclick = escolherPessoa;
     c.onclick = (ev) => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.ed) editar(achar(b.dataset.ed));
