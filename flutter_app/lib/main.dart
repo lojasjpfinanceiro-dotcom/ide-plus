@@ -18,6 +18,7 @@ import 'vendor.dart';
 import 'setup_guide.dart';
 import 'agenda.dart';
 import 'avisos.dart';
+import 'device_push.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
@@ -153,6 +154,8 @@ class SessionPage extends StatefulWidget {
 
 class _SessionPageState extends State<SessionPage> {
   late final IdeApi api = widget.api ?? IdeApi();
+  final devicePush=DevicePush();
+  bool pushBusy=false;
   final login = TextEditingController();
   final password = TextEditingController();
   final newPassword = TextEditingController();
@@ -172,6 +175,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
+    devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
     password.dispose();
@@ -273,7 +277,29 @@ class _SessionPageState extends State<SessionPage> {
     }
   }
 
-  void signOut() {
+  Future<void> togglePush()async{
+    if(pushBusy||api.token==null)return;
+    setState(()=>pushBusy=true);
+    final session=api.token;
+    Future<Map<String,dynamic>> request(String path,String method,Map<String,dynamic>? body){
+      if(api.token!=session)throw const ApiFailure('Sessão alterada.');
+      return api.request(path,method:method,body:body);
+    }
+    try{
+      if(devicePush.enabled){await devicePush.disable(request);}else{await devicePush.enable(request);}
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(devicePush.enabled?'Notificações ativadas neste dispositivo.':'Notificações desativadas.')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>pushBusy=false);}
+  }
+  Future<void> signOut() async {
+    if(pushBusy)return;
+    if(devicePush.enabled){
+      setState(()=>pushBusy=true);
+      try{await devicePush.disable((path,method,body)=>api.request(path,method:method,body:body));}
+      catch(_){if(mounted){setState(()=>pushBusy=false);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Não foi possível desvincular o dispositivo. Confira a conexão e tente sair novamente.')));}return;}
+      if(!mounted)return;
+      setState(()=>pushBusy=false);
+    }
     sessionGeneration++;
     api.token = null;
     password.clear();
@@ -391,6 +417,7 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
+    if(level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
@@ -493,7 +520,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget build(BuildContext context) {
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
-    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
+    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),actions:[if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     return dashboard();
   }
 }

@@ -7,3 +7,7 @@ A API autenticada PUT /api/nivel4/push/dispositivo recebe token e plataforma (io
 O comunicado e sua fila são gravados na mesma transação. O worker envia uma mensagem genérica, sem notas, nomes ou conteúdo privado na tela bloqueada. O estado ENVIADO significa aceito pelo FCM, não entregue ou lido. Há retentativas limitadas. A entrega pode ocorrer mais de uma vez em falhas entre o envio e a gravação do resultado.
 
 Próximos passos: criar projeto Firebase; configurar apps Android/iOS e APNs, adicionar FlutterFire e validar em dispositivos reais. Web requer configuração própria e service worker. Não publicar antes dos testes.
+
+## Fase Flutter nativa
+
+Dependências FlutterFire adicionadas. A opção Ativar notificações aparece apenas em Android/iOS compilados com --dart-define=IDE_PUSH_ENABLED=true. Configure primeiro o projeto com FlutterFire CLI, os arquivos nativos do Firebase, permissões Android e capacidade Push Notifications/APNs no iOS. A inicialização usa a configuração nativa padrão. Não há chaves privadas no aplicativo. O usuário ativa explicitamente a cada sessão; o token é registrado, renovado e removido no logout. Se a desvinculação falhar, o logout solicita nova tentativa. A configuração de notificações web, tratamento de toque e restauração automática da preferência após reiniciar ainda não estão implementados. Validar em aparelhos reais antes de habilitar a flag.
