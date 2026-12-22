@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'photos.dart';
 
 typedef UserList = Future<List<Map<String,dynamic>>> Function(String path);
 typedef UserRequest = Future<Map<String,dynamic>> Function(String path, String method, Map<String,dynamic>? body);
@@ -83,7 +84,7 @@ class _UsersPageState extends State<UsersPage> {
         ...results.map((u) {
           final n = userLevel(u['nivel']);
           return Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
-            leading:CircleAvatar(child:Icon(u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline)),
+            leading:PhotoAvatar(photo:u['foto'],fallback:u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline),
             title:Text(u['nome']?.toString() ?? 'Usuário'),
             subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
             trailing:canManage ? Row(mainAxisSize:MainAxisSize.min,children:[
@@ -175,7 +176,7 @@ class _UserFormState extends State<UserForm> {
   late Map<String,dynamic> account;
   late int selectedLevel;
   String? city,cargo,error,notice;
-  bool outside = false,active = true,saving = false,checking = false,obscure = true;
+  bool outside = false,active = true,saving = false,checking = false,obscure = true,photoBusy = false;
   int get manager => userLevel(widget.profile['nivel']);
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
@@ -215,13 +216,13 @@ class _UserFormState extends State<UserForm> {
     return true;
   }
   Future<void> lookup() async {
-    if(checking || saving) return;
+    if(checking || saving || photoBusy) return;
     setState(() { checking = true; error = null; notice = null; });
     try { await checkCpf(); } catch(e) { if(mounted) setState(() { error = e.toString(); }); }
     finally { if(mounted) setState(() { checking = false; }); }
   }
   Future<void> submit() async {
-    if(saving || checking) return;
+    if(saving || checking || photoBusy) return;
     setState(() { saving = true; error = null; });
     try {
       if(!await checkCpf() || !mounted) return;
@@ -246,13 +247,15 @@ class _UserFormState extends State<UserForm> {
       onChanged:saving || checking ? null : (v) => change(userId(v)),
     ));
   @override
-  Widget build(BuildContext context) => PopScope(canPop:!saving && !checking,child:AlertDialog(
+  Widget build(BuildContext context) => PopScope(canPop:!saving && !checking && !photoBusy,child:AlertDialog(
     title:Text(editing ? 'Alterar usuário' : 'Novo usuário'),
     content:SizedBox(width:540,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(notice != null) Padding(padding:const EdgeInsets.only(bottom:12),child:Text(notice!)),
+      PhotoEditor(key:ValueKey(account['id']?.toString()??'novo'),photo:account['foto']?.toString(),enabled:!saving&&!checking,
+        onChanged:(v)=>setState(()=>account['foto']=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',validate:(v) => (v ?? '').trim().isEmpty ? 'Informe o nome.' : null),
       field('cpf',editing && account['tem_cpf'] == true && account['cpf'] == null ? 'CPF (em branco mantém o atual)' : 'CPF (login)'),
-      if(!editing) OutlinedButton.icon(onPressed:saving || checking ? null : lookup,icon:const Icon(Icons.manage_search),label:const Text('Localizar cadastro pelo CPF')),
+      if(!editing) OutlinedButton.icon(onPressed:saving || checking || photoBusy ? null : lookup,icon:const Icon(Icons.manage_search),label:const Text('Localizar cadastro pelo CPF')),
       CheckboxListTile(contentPadding:EdgeInsets.zero,value:outside,onChanged:saving || checking ? null : (v) => setState(() { outside = v ?? false; }),title:const Text('Mora fora do Brasil')),
       field('email','E-mail',validate:(v) => (selectedLevel == 1 || outside) && (v ?? '').trim().isEmpty ? 'Informe o e-mail.' : null),
       field('telefone','Telefone / WhatsApp'),
@@ -270,8 +273,8 @@ class _UserFormState extends State<UserForm> {
       if(error != null) Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(saving || checking) const LinearProgressIndicator(),
     ])))),
-    actions:[TextButton(onPressed:saving || checking ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
-      FilledButton(onPressed:saving || checking ? null : submit,child:Text(saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'))],
+    actions:[TextButton(onPressed:saving || checking || photoBusy ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
+      FilledButton(onPressed:saving || checking || photoBusy ? null : submit,child:Text(saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'))],
   ));
 }
 
