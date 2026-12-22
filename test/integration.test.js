@@ -202,3 +202,17 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await api(ep+'/diploma',other,'POST',{})).status,404);
   assert.equal((await fetch(base+'/api/nivel4/seed-test',{headers:{Authorization:'Bearer '+gerarToken({id:teacher})}})).status,404);
 });
+
+test('Painel compacto conserva indicadores e série mensal completa',async()=>{
+  for(const user of [fixture.president,fixture.pastor,fixture.coordinator,fixture.leader]){
+    const full=await api('/painel/resumo',user);
+    assert.equal(full.status,200,JSON.stringify(full.data));
+    const small=await api('/painel/resumo?compacto=1',user);
+    assert.equal(small.status,200,JSON.stringify(small.data));
+    assert.deepEqual(small.data.funil,full.data.funil);
+    assert.equal(full.data.mensal.length,12);
+    assert.equal('mensal' in small.data,false);
+    assert.equal('porCidade' in small.data,false);
+    assert.ok(full.data.mensal.every(m=>Number.isInteger(m.convertidos)&&Number.isInteger(m.batizados)&&Number.isInteger(m.afastados)));
+  }
+});
