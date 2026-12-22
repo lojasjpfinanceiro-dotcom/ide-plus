@@ -61,6 +61,24 @@ router.get('/turmas', async (req, res) => {
   res.json({ turmas: rows });
 });
 
+// Opções de docentes restritas à cidade e à autorização de gestão.
+router.get('/turmas/:id/professores',async(req,res)=>{
+  const u=req.usuario,t=await carregarTurma(u,req.params.id);
+  if(!t)throw erro(404,'Turma não encontrada.');
+  if(u.nivel>3||!pode(u,'discipulado.turmas'))throw erro(403,'Sem permissão para substituir professores.');
+  const {rows}=await db.query('SELECT id,nome FROM usuarios WHERE denominacao_id=$1 AND cidade_id=$2 AND ativo AND nivel BETWEEN 1 AND 4 ORDER BY nome',[u.denominacao_id,t.cidade_id]);
+  res.json({professores:rows});
+});
+function minimoTurma(v){
+  const n=Number(v);
+  if(!Number.isInteger(n)||n<1||n>500)throw erro(400,'Informe entre 1 e 500 alunos.');
+  return n;
+}
+async function professorValido(u,city,v){
+  const p=id(v,'Professor');
+  if(!(await db.query('SELECT 1 FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ativo AND nivel BETWEEN 1 AND 4',[p,u.denominacao_id,city])).rowCount)throw erro(400,'Professor inválido para esta cidade.');
+  return p;
+}
 // Criar turma
 router.post('/turmas', async (req, res) => {
   const u = req.usuario;
@@ -73,6 +91,9 @@ router.post('/turmas', async (req, res) => {
   
   // Nível 4: cria turma própria. Nível 3: pode criar para qualquer professor
   const prof_id = u.nivel === 4 ? u.id : (professor_id || u.id);
+  if(co_professor_id&&String(co_professor_id)===String(prof_id))throw erro(400,'Escolha outro professor auxiliar.');
+  const inicio=data(data_inicio,'Início')||new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'}), fim=data(data_fim,'Fim');
+  if(fim&&fim<inicio)throw erro(400,'O término não pode anteceder o início.');
   const valido = await db.query(`SELECT * FROM curriculos c WHERE id=$1 AND denominacao_id=$2 AND ativo
     AND (cidade_id IS NULL OR cidade_id=$3) AND NOT EXISTS(SELECT 1 FROM curriculo_desativados z WHERE z.curriculo_id=c.id AND z.cidade_id=$3)`,[curriculo_id,u.denominacao_id,u.cidade_id]);
   if (!valido.rowCount) throw erro(400,'Currículo de outra cidade ou denominação.');
@@ -90,8 +111,8 @@ router.post('/turmas', async (req, res) => {
       `INSERT INTO turmas (denominacao_id, cidade_id, congregacao_id, curriculo_id, nome, professor_id, co_professor_id, 
                            data_inicio, data_fim, minimo_alunos, criado_por,minimo_presenca,nota_minima_prova)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12,$13) RETURNING *`,
-      [u.denominacao_id, u.cidade_id, congregacao_id || null, curriculo_id, nome, prof_id, co_professor_id || null,
-       data(data_inicio,'Início') || new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'}), data(data_fim,'Fim'), minimo_alunos || 2, u.id,valido.rows[0].frequencia_minima,valido.rows[0].nota_minima]
+      [u.denominacao_id, u.cidade_id, congregacao_id || null, curriculo_id, texto(nome,160,'Turma',true), prof_id, co_professor_id || null,
+       inicio,fim,minimoTurma(minimo_alunos??2), u.id,valido.rows[0].frequencia_minima,valido.rows[0].nota_minima]
     );
     res.status(201).json(rows[0]);
   } catch (e) {
@@ -108,14 +129,20 @@ router.put('/turmas/:id', async (req, res) => {
   if (u.nivel === 4 && String(turma.professor_id) !== String(u.id)) 
     return res.status(403).json({ erro: 'Apenas o professor pode alterar.' });
   
-  const { nome, data_fim, status, minimo_alunos } = req.body;
-  
-  await db.query(
-    `UPDATE turmas SET nome = COALESCE($1, nome), data_fim = COALESCE($2, data_fim), 
-                      status = COALESCE($3, status), minimo_alunos = COALESCE($4, minimo_alunos) 
-     WHERE id = $5`,
-    [nome, data_fim || null, status, minimo_alunos || null, turma.id]
-  );
+  if(!pode(u,'discipulado.turmas'))throw erro(403,'Sem permissão para alterar turma.');
+  const body=req.body;
+  const mudanca=Object.hasOwn(body,'professor_id')||Object.hasOwn(body,'co_professor_id');
+  if(mudanca&&u.nivel>3)throw erro(403,'Somente a gestão pode substituir professores.');
+  const prof=Object.hasOwn(body,'professor_id')?await professorValido(u,turma.cidade_id,body.professor_id):turma.professor_id;
+  const aux=Object.hasOwn(body,'co_professor_id')?(body.co_professor_id?await professorValido(u,turma.cidade_id,body.co_professor_id):null):turma.co_professor_id;
+  if(aux&&String(aux)===String(prof))throw erro(400,'Escolha outro professor auxiliar.');
+  const fim=Object.hasOwn(body,'data_fim')?data(body.data_fim,'Fim'):turma.data_fim;
+  if(fim&&String(fim)<String(turma.data_inicio))throw erro(400,'O término não pode anteceder o início.');
+  const status=body.status??turma.status;
+  if(!['PLANEJAMENTO','ATIVA','CONCLUIDA','PAUSADA','CANCELADA'].includes(status))throw erro(400,'Situação inválida.');
+  if(status==='CONCLUIDA'&&turma.status!==status&&(await db.query("SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 AND status IN ('INSCRITO','ATIVO') LIMIT 1",[turma.id])).rowCount)throw erro(409,'Finalize ou transfira as matrículas abertas antes de concluir a turma.');
+  await db.query(`UPDATE turmas SET nome=$1,data_fim=$2,status=$3,minimo_alunos=$4,professor_id=$5,co_professor_id=$6 WHERE id=$7`,
+    [Object.hasOwn(body,'nome')?texto(body.nome,160,'Turma',true):turma.nome,fim,status,body.minimo_alunos==null?turma.minimo_alunos:minimoTurma(body.minimo_alunos),prof,aux,turma.id]);
   res.json({ ok: true });
 });
 
@@ -126,6 +153,8 @@ router.delete('/turmas/:id', async (req, res) => {
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   if (turma.status !== 'PLANEJAMENTO') return res.status(400).json({ erro: 'Só turmas em planejamento podem ser deletadas.' });
   
+  if(!pode(u,'discipulado.turmas')||u.nivel===4&&String(turma.professor_id)!==String(u.id))throw erro(403,'Sem permissão para excluir turma.');
+  if((await db.query('SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 UNION ALL SELECT 1 FROM aulas_ministradas WHERE turma_id=$1 LIMIT 1',[turma.id])).rowCount)throw erro(409,'Turma com histórico. Cancele ou pause a turma em vez de excluir.');
   await db.query('DELETE FROM turmas WHERE id = $1', [turma.id]);
   res.json({ ok: true });
 });
@@ -161,6 +190,8 @@ router.post('/turmas/:id/alunos', async (req, res) => {
   const turma = await carregarTurma(u, req.params.id);
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
+  if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para matricular.');
+  if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para novas matrículas.');
   const { pessoa_id } = req.body;
   if (!pessoa_id) return res.status(400).json({ erro: 'Informe a pessoa.' });
   if (!(await db.query(`SELECT 1 FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3
@@ -232,14 +263,22 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   if (!licao_id || !modulo_id || !data_aula) 
     return res.status(400).json({ erro: 'Informe lição, módulo e data.' });
   
+  if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para agendamentos.');
+  const dia=data(data_aula,'Data da aula',true);
+  if(dia<turma.data_inicio||turma.data_fim&&dia>turma.data_fim)throw erro(400,'Data fora do período da turma.');
+  const hora=v=>{if(!v)return null;if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(v)))throw erro(400,'Horário inválido.');return String(v).slice(0,5);};
+  const hi=hora(hora_inicio),hf=hora(hora_fim);
+  if((hi&&!hf)||(!hi&&hf)||hi&&hf&&hf<=hi)throw erro(400,'Informe início e término em ordem.');
+  const link=texto(link_live,1000,'Link');
+  if(link){try{const url=new URL(link);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch{throw erro(400,'Informe um link HTTPS válido.');}}
   if(!['PRESENCIAL','ONLINE','HIBRIDA'].includes(tipo_aula||'PRESENCIAL'))throw erro(400,'Tipo de aula inválido.');
   if(!(await db.query('SELECT 1 FROM licoes l JOIN modulos m ON m.id=l.modulo_id WHERE l.id=$1 AND m.id=$2 AND m.curriculo_id=$3',[id(licao_id),id(modulo_id),turma.curriculo_id])).rowCount)throw erro(400,'Lição não pertence ao currículo da turma.');
   const { rows } = await db.query(
     `INSERT INTO aulas_ministradas (turma_id, licao_id, modulo_id, data_aula, hora_inicio, hora_fim, 
                                     tipo_aula, local, link_live, criado_por)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-    [turma.id, licao_id, modulo_id, data(data_aula,'Data da aula',true), hora_inicio || null, hora_fim || null, 
-     tipo_aula || 'PRESENCIAL', local || null, link_live || null, u.id]
+    [turma.id, licao_id, modulo_id, dia,hi,hf,
+     tipo_aula || 'PRESENCIAL', texto(local,200,'Local'),link,u.id]
   );
   
   res.status(201).json(rows[0]);
@@ -444,7 +483,7 @@ router.get('/turmas/:id/resumo', async (req, res) => {
       (SELECT COUNT(*) FROM inscricoes_turma WHERE turma_id = $1 AND status = 'DESISTENTE')::int AS alunos_desistentes,
       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1)::int AS total_aulas_planejadas,
       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1 AND professora_confirmou)::int AS aulas_ministradas,
-      (SELECT ROUND(AVG(CASE WHEN nota_prova IS NOT NULL THEN nota_prova ELSE 0 END), 2))::numeric AS media_notas,
+      (SELECT ROUND(AVG(nota_prova), 2))::numeric AS media_notas,
       (SELECT COUNT(*) FROM inscricoes_turma WHERE turma_id = $1 AND prova_concluida)::int AS alunos_com_prova`,
     [turma.id]
   )).rows[0];
@@ -459,15 +498,14 @@ router.get('/turmas/:id/relatorio/presenca', async (req, res) => {
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
   const { rows } = await db.query(
-    `SELECT p.nome, it.id AS inscricao_id, COUNT(pa.id)::int AS total_presencas,
-            ROUND(COUNT(CASE WHEN pa.presente THEN 1 END)::numeric / 
-                  NULLIF(COUNT(pa.id), 0) * 100, 2)::numeric AS percentual_presenca
-       FROM inscricoes_turma it
-       JOIN pessoas p ON p.id = it.pessoa_id
-       LEFT JOIN presenca_aulas pa ON pa.inscricao_id = it.id
-      WHERE it.turma_id = $1 AND it.status IN ('ATIVO','CONCLUIDO')
-      GROUP BY p.nome, it.id
-      ORDER BY p.nome`,
+    `SELECT p.nome,it.id AS inscricao_id,it.status,
+       COUNT(am.id)::int AS total_aulas,
+       COUNT(am.id) FILTER(WHERE pa.presente)::int AS total_presencas,
+       ROUND(100.0*COUNT(am.id) FILTER(WHERE pa.presente)/NULLIF(COUNT(am.id),0),2) AS percentual_presenca
+       FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
+       LEFT JOIN aulas_ministradas am ON am.turma_id=it.turma_id AND am.professora_confirmou
+       LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=it.id
+       WHERE it.turma_id=$1 GROUP BY p.nome,it.id,it.status ORDER BY p.nome`,
     [turma.id]
   );
   
