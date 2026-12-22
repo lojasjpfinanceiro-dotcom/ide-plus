@@ -254,3 +254,210 @@ class _NewClassFormState extends State<NewClassForm>{
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||teacher==null?null:save,child:const Text('Cadastrar'))],
   ));
 }
+
+class ClassDetail extends StatefulWidget{
+  const ClassDetail({super.key,required this.row,required this.request,required this.read,required this.profile});
+  final Map<String,dynamic> row,profile;
+  final UserRequest request;
+  final UserList read;
+  @override
+  State<ClassDetail> createState()=>_ClassDetailState();
+}
+class _ClassDetailState extends State<ClassDetail>{
+  List<Map<String,dynamic>> students=[],lessons=[];
+  bool loading=true,showStudents=true;
+  String? error;
+  String get path=>'/nivel4/turmas/${widget.row['id']}';
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{
+      final results=await Future.wait([widget.request('$path/alunos','GET',null),widget.request('$path/aulas','GET',null)]);
+      if(mounted){setState((){students=studyRows(results[0]['alunos']);lessons=studyRows(results[1]['aulas']);});}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
+  Future<void> enroll()async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>EnrollmentForm(
+      read:widget.read,city:userId(widget.row['cidade_id']),save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
+    if(mounted&&saved==true)await load();
+  }
+  Future<void> schedule()async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonSchedule(
+      request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
+    if(mounted&&saved==true)await load();
+  }
+  Future<void> attendance(Map<String,dynamic> row)async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AttendanceForm(
+      request:widget.request,lesson:row));
+    if(mounted&&saved==true)await load();
+  }
+  @override
+  Widget build(BuildContext context)=>AlertDialog(
+    title:Text(widget.row['nome']?.toString()??'Turma'),
+    content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}'),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        ChoiceChip(label:Text('Alunos (${students.length})'),selected:showStudents,onSelected:(_)=>setState(()=>showStudents=true)),
+        ChoiceChip(label:Text('Aulas (${lessons.length})'),selected:!showStudents,onSelected:(_)=>setState(()=>showStudents=false)),
+        if(!loading&&error==null)OutlinedButton.icon(onPressed:showStudents?enroll:schedule,icon:const Icon(Icons.add),label:Text(showStudents?'Matricular aluno':'Agendar aula')),
+      ]),
+      if(loading)const LinearProgressIndicator(),
+      if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+      if(!loading&&error==null)...[
+        if(showStudents)...[
+          if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
+          for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
+            subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}')),
+        ]else...[
+          if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
+          for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
+            title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
+            trailing:IconButton(tooltip:'Registrar chamada',onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined))),
+        ],
+      ],
+    ]))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))],
+  );
+}
+class EnrollmentForm extends StatefulWidget{
+  const EnrollmentForm({super.key,required this.read,required this.city,required this.save});
+  final UserList read;
+  final String? city;
+  final Future<void> Function(String) save;
+  @override
+  State<EnrollmentForm> createState()=>_EnrollmentFormState();
+}
+class _EnrollmentFormState extends State<EnrollmentForm>{
+  final search=TextEditingController();
+  List<Map<String,dynamic>> rows=[];
+  bool loading=true,saving=false;
+  int sequence=0;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  @override
+  void dispose(){search.dispose();super.dispose();}
+  Future<void> load()async{
+    final current=++sequence;
+    setState((){loading=true;error=null;});
+    try{
+      final q=Uri(queryParameters:{'busca':search.text.trim(),if(widget.city!=null)'cidade_id':widget.city!}).query;
+      final data=await widget.read('/pessoas?$q');
+      if(mounted&&sequence==current){setState(()=>rows=data);}
+    }catch(e){if(mounted&&sequence==current){setState(()=>error=e.toString());}}
+    finally{if(mounted&&sequence==current){setState(()=>loading=false);}}
+  }
+  Future<void> enroll(Map<String,dynamic> p)async{
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar matrícula'),content:Text('Matricular ${p['nome']} nesta turma?'),actions:[
+      TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Matricular'))]));
+    if(!mounted||ok!=true||saving)return;
+    setState((){saving=true;error=null;});
+    try{await widget.save(p['id'].toString());if(mounted)Navigator.pop(context,true);}
+    catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
+    title:const Text('Matricular pessoa existente'),
+    content:SizedBox(width:500,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(controller:search,enabled:!saving,onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'Nome, CPF ou telefone',suffixIcon:IconButton(onPressed:saving?null:load,icon:const Icon(Icons.search)))),
+      if(loading||saving)const LinearProgressIndicator(),
+      if(error!=null)Text(error!),
+      Flexible(child:SizedBox(height:300,child:ListView(children:[
+        if(!loading&&rows.isEmpty)const Text('Nenhuma pessoa encontrada.'),
+        for(final p in rows)ListTile(title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Text(p['congregacao']?.toString()??''),onTap:saving?null:()=>enroll(p)),
+      ]))),
+    ])),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Fechar'))],
+  ));
+}
+class LessonSchedule extends StatefulWidget{
+  const LessonSchedule({super.key,required this.request,required this.curriculum,required this.path});
+  final UserRequest request;
+  final String curriculum,path;
+  @override
+  State<LessonSchedule> createState()=>_LessonScheduleState();
+}
+class _LessonScheduleState extends State<LessonSchedule>{
+  List<Map<String,dynamic>> options=[];
+  String? selected,error;
+  final local=TextEditingController();
+  DateTime date=DateTime.now();
+  bool loading=true,saving=false;
+  @override
+  void initState(){super.initState();load();}
+  @override
+  void dispose(){local.dispose();super.dispose();}
+  Future<void> load()async{
+    try{
+      final r=await widget.request('/discipulado/curriculos/${widget.curriculum}','GET',null);
+      final list=<Map<String,dynamic>>[for(final m in studyRows(r['modulos']))for(final l in studyRows(m['licoes'])){...l,'modulo_id':m['id'],'label':'${m['nome']} · ${l['titulo']}'}];
+      if(mounted){setState(()=>options=list);}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
+  Future<void> save()async{
+    final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
+    if(l==null||saving)return;
+    setState((){saving=true;error=null;});
+    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':'PRESENCIAL','local':local.text.trim()});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
+    title:const Text('Agendar aula presencial'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      if(loading)const LinearProgressIndicator(),
+      DropdownButtonFormField<String>(initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'Lição'),items:options.map((l)=>DropdownMenuItem(value:userId(l['id']),child:Text(l['label'].toString(),overflow:TextOverflow.ellipsis))).toList(),
+        onChanged:saving||loading?null:(v)=>setState(()=>selected=v)),
+      const SizedBox(height:12),
+      TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
+      OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>date=d);},child:Text('Data: ${isoDate(date)}')),
+      if(error!=null)Text(error!),
+    ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||selected==null?null:save,child:const Text('Salvar'))],
+  ));
+}
+class AttendanceForm extends StatefulWidget{
+  const AttendanceForm({super.key,required this.request,required this.lesson});
+  final UserRequest request;
+  final Map<String,dynamic> lesson;
+  @override
+  State<AttendanceForm> createState()=>_AttendanceFormState();
+}
+class _AttendanceFormState extends State<AttendanceForm>{
+  List<Map<String,dynamic>> students=[];
+  Map<String,bool> present={};
+  bool loading=true,saving=false;
+  String? error;
+  String get path=>'/nivel4/aulas/${widget.lesson['id']}';
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{final r=await widget.request('$path/presencas','GET',null);final rows=studyRows(r['alunos']);
+      if(mounted){setState((){students=rows;present={for(final s in rows)s['inscricao_id'].toString():s['presente']==true};});}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
+  Future<void> save()async{
+    if(saving||loading||students.isEmpty)return;
+    setState((){saving=true;error=null;});
+    try{await widget.request('$path/chamada','POST',{'presencas':[for(final e in present.entries){'inscricao_id':e.key,'presente':e.value}]});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
+    title:Text('Chamada — ${widget.lesson['licao_titulo']??'Aula'}'),
+    content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('${studyDate(widget.lesson['data_aula'])} · ${present.values.where((x)=>x).length} presente(s)'),
+      if(loading||saving)const LinearProgressIndicator(),
+      if(error!=null)...[Text(error!),if(students.isEmpty)TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+      if(!loading&&students.isEmpty)const Text('Nenhum aluno ativo ou inscrito.'),
+      for(final s in students)CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(s['nome']?.toString()??'Aluno'),
+        value:present[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>present[s['inscricao_id'].toString()]=v??false)),
+    ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
+      FilledButton(onPressed:saving||loading||students.isEmpty?null:save,child:const Text('Salvar chamada'))],
+  ));
+}
