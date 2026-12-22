@@ -15,6 +15,7 @@ import 'settings.dart';
 import 'photos.dart';
 import 'followup.dart';
 import 'vendor.dart';
+import 'vendor_reset.dart';
 import 'setup_guide.dart';
 import 'agenda.dart';
 import 'tasks.dart';
@@ -354,7 +355,8 @@ class _SessionPageState extends State<SessionPage> {
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
           message(error), action('Entrar', signIn),
           const SizedBox(height: 16),
-          const Text('Esqueceu a senha? Peça a redefinição a quem cadastrou você.', textAlign: TextAlign.center),
+          TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():'')),child:const Text('Esqueci a senha do fornecedor')),
+          const Text('Demais usuários: solicite redefinição a quem cadastrou você.',textAlign:TextAlign.center),
         ] else ...[
           Text(busy ? 'Sessão iniciada. Carregando seu perfil.' : 'Sessão iniciada. Carregue seu perfil para continuar.', textAlign: TextAlign.center),
           message(error), action('Tentar carregar perfil novamente', loadProfile),

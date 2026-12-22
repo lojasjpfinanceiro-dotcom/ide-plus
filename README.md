@@ -30,3 +30,6 @@ A versão anterior do código está na branch `legado-v1`.
 
 ## Recuperação de acesso do fornecedor (operador autorizado)
 A rotina manual `node scripts/recuperar-fornecedor.js` exige as variáveis privadas FORNECEDOR_EMAIL (e-mail já cadastrado), FORNECEDOR_NOVA_SENHA (senha provisória forte) e CONFIRMAR_RECUPERACAO_FORNECEDOR=SIM. Execute somente no ambiente administrativo, verificando antes o banco de destino. Não inclua valores em commits, logs ou mensagens. Remova a senha provisória e a confirmação do ambiente após executar. O próximo login exige troca de senha. A rotina não cria contas nem altera usuários de outros níveis. JWTs já emitidos não são automaticamente invalidados; durante a troca obrigatória as rotas comerciais ficam bloqueadas.
+
+## Recuperação por e-mail do nível 0
+No Render configure RESEND_API_KEY (chave privada de envio) e RECUPERACAO_EMAIL_DE (remetente de domínio verificado no Resend). JWT_SECRET deve ser forte e já configurado. Use o botão Esqueci a senha do fornecedor no login Flutter. Código de oito dígitos, 15 minutos de validade, cinco tentativas e intervalo de cinco minutos entre envios. A redefinição invalida as sessões anteriores do fornecedor. Não coloque chaves em commits. A rotina manual continua como contingência.

@@ -18,7 +18,7 @@ router.post('/login', async (req, res) => {
   const porEmail = ident.includes('@');
   const valor = porEmail ? ident.toLowerCase() : limparCpf(ident);
   const { rows } = await consultaLogin(
-    `SELECT id,ativo,senha_hash,bloqueado_ate,tentativas_login,trocar_senha FROM usuarios WHERE ${porEmail?'LOWER(email)':'cpf'} = $1`, [valor]);
+    `SELECT id,ativo,senha_hash,bloqueado_ate,tentativas_login,trocar_senha,sessao_versao FROM usuarios WHERE ${porEmail?'LOWER(email)':'cpf'} = $1`, [valor]);
   const u = rows[0];
   const errado = () => res.status(401).json({ erro: porEmail ? 'E-mail ou senha incorretos.' : 'CPF ou senha incorretos.' });
   if (!u || !u.ativo) return errado();
@@ -38,6 +38,51 @@ router.post('/login', async (req, res) => {
   }
   if(u.tentativas_login || u.bloqueado_ate) await consultaLogin('UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
   res.json({ token: gerarToken(u), trocar_senha: u.trocar_senha });
+});
+
+const {randomInt,createHmac,timingSafeEqual}=require('node:crypto');
+const mensagem='Se o e-mail estiver cadastrado como fornecedor, você receberá um código.';
+const emailValido=v=>typeof v==='string'&&v.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim());
+const digest=(id,codigo)=>createHmac('sha256',process.env.JWT_SECRET).update('fornecedor-reset:'+id+':'+codigo).digest('hex');
+const habilitado=()=>!!(process.env.RESEND_API_KEY&&process.env.RECUPERACAO_EMAIL_DE&&process.env.JWT_SECRET);
+async function enviar(email,codigo){
+ const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:process.env.RECUPERACAO_EMAIL_DE,to:[email],subject:'IDE+ | Código de recuperação',text:'Seu código de recuperação do IDE+ é '+codigo+'. Válido por 15 minutos. Se não solicitou, ignore esta mensagem. Nunca compartilhe este código.'}),signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error('Falha no serviço de e-mail');
+}
+router.post('/fornecedor/recuperar',async(req,res)=>{
+ if(!habilitado())return res.status(503).json({erro:'Recuperação por e-mail ainda não configurada.'});
+ if(!emailValido(req.body.email))return res.status(400).json({erro:'Informe um e-mail válido.'});
+ const email=req.body.email.trim().toLowerCase();
+ const codigo=String(randomInt(0,100000000)).padStart(8,'0');
+ const result=await require('../acompanhamento').transacao(async c=>{
+ const u=(await c.query('SELECT id FROM usuarios WHERE nivel=0 AND ativo AND LOWER(email)=$1 FOR UPDATE',[email])).rows[0];
+ if(!u)return null;
+ const r=await c.query(`INSERT INTO fornecedor_recuperacao(usuario_id,codigo_hash,expira_em)
+ VALUES($1,$2,NOW()+INTERVAL '15 minutes') ON CONFLICT(usuario_id) DO UPDATE
+ SET codigo_hash=EXCLUDED.codigo_hash,solicitado_em=NOW(),expira_em=EXCLUDED.expira_em,tentativas=0,usado=FALSE
+ WHERE fornecedor_recuperacao.solicitado_em<NOW()-INTERVAL '5 minutes' RETURNING usuario_id`,[u.id,digest(u.id,codigo)]);
+ return r.rowCount?u.id:null;
+ });
+ if(result){try{await enviar(email,codigo);}catch(_){console.error('[recuperacao] Falha no envio de e-mail');}}
+ res.json({mensagem});
+});
+router.post('/fornecedor/redefinir',async(req,res)=>{
+ if(!habilitado())return res.status(503).json({erro:'Recuperação por e-mail ainda não configurada.'});
+ const {email,codigo,senha}=req.body;
+ if(!emailValido(email)||typeof codigo!=='string'||!/^\d{8}$/.test(codigo)||typeof senha!=='string'||senha.length<12||Buffer.byteLength(senha)>72)return res.status(400).json({erro:'Confira o e-mail, código de 8 dígitos e senha de 12 a 72 bytes.'});
+ const ok=await require('../acompanhamento').transacao(async c=>{
+ const u=(await c.query('SELECT id FROM usuarios WHERE nivel=0 AND ativo AND LOWER(email)=$1 FOR UPDATE',[email.trim().toLowerCase()])).rows[0];
+ if(!u)return false;
+ const r=(await c.query('SELECT codigo_hash FROM fornecedor_recuperacao WHERE usuario_id=$1 AND NOT usado AND expira_em>NOW() AND tentativas<5 FOR UPDATE',[u.id])).rows[0];
+ if(!r)return false;
+ const valid=timingSafeEqual(Buffer.from(r.codigo_hash,'hex'),Buffer.from(digest(u.id,codigo),'hex'));
+ if(!valid){await c.query('UPDATE fornecedor_recuperacao SET tentativas=tentativas+1 WHERE usuario_id=$1',[u.id]);return false;}
+ await c.query('UPDATE usuarios SET senha_hash=$2,trocar_senha=FALSE,tentativas_login=0,bloqueado_ate=NULL,sessao_versao=sessao_versao+1 WHERE id=$1',[u.id,await bcrypt.hash(senha,12)]);
+ await c.query('UPDATE fornecedor_recuperacao SET usado=TRUE WHERE usuario_id=$1',[u.id]);
+ return true;
+ });
+ if(!ok)return res.status(400).json({erro:'Código inválido ou expirado. Solicite outro código.'});
+ res.json({ok:true});
 });
 
 router.get('/me', autenticar, async (req, res) => {

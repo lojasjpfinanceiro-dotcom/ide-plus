@@ -630,3 +630,10 @@ FROM pessoas WHERE status='AFASTADO' AND data_afastamento IS NOT NULL
 ON CONFLICT(pessoa_id) WHERE data_retorno IS NULL DO NOTHING;
 ALTER TABLE metas_estrategicas DROP CONSTRAINT IF EXISTS metas_estrategicas_indicador_check;
 ALTER TABLE metas_estrategicas ADD CONSTRAINT metas_estrategicas_indicador_check CHECK(indicador IN ('CONVERSOES','BATISMOS','DISCIPULADO_CONCLUIDO','VISITAS','CONTATOS','TAREFAS_CONCLUIDAS','REINTEGRACOES'));
+
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS fornecedor_recuperacao (
+ usuario_id BIGINT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+ codigo_hash TEXT NOT NULL, solicitado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ expira_em TIMESTAMPTZ NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, usado BOOLEAN NOT NULL DEFAULT FALSE
+);

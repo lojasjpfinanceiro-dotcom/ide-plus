@@ -562,3 +562,23 @@ test('Supervisão presidencial: níveis e matrículas sem impersonação',async(
  assert.equal((await api('/painel/niveis',u)).status,403);assert.equal((await api('/painel/alunos-supervisao',u)).status,403);
  }
 });
+
+test('Recuperação do fornecedor: código único, tentativas e revogação de sessão',async()=>{
+ const crypto=require('node:crypto');
+ process.env.RESEND_API_KEY='fixture-no-real-email';process.env.RECUPERACAO_EMAIL_DE='fixture@fixture.invalid';
+ try{
+ const email='fornecedor@fixture.invalid';
+ const u=(await db.query('SELECT id FROM usuarios WHERE nivel=0 AND email=$1',[email])).rows[0];
+ const codigo='01234567';
+ const hash=crypto.createHmac('sha256',process.env.JWT_SECRET).update('fornecedor-reset:'+u.id+':'+codigo).digest('hex');
+ await db.query("INSERT INTO fornecedor_recuperacao(usuario_id,codigo_hash,expira_em) VALUES($1,$2,NOW()+INTERVAL '15 minutes')",[u.id,hash]);
+ const old=await api('/auth/login',null,'POST',{login:email,senha:'senha-fixture'});
+ assert.equal(old.status,200);
+ const path='/auth/fornecedor/redefinir',body={email,codigo,senha:'nova-senha-fixture'};
+ assert.equal((await api(path,null,'POST',{...body,codigo:'99999999'})).status,400);
+ assert.equal((await api(path,null,'POST',body)).status,200);
+ assert.equal((await api(path,null,'POST',body)).status,400);
+ assert.equal((await fetch(base+'/api/fornecedor/resumo',{headers:{Authorization:'Bearer '+old.data.token}})).status,401);
+ assert.equal((await api('/auth/login',null,'POST',{login:email,senha:body.senha})).status,200);
+ }finally{delete process.env.RESEND_API_KEY;delete process.env.RECUPERACAO_EMAIL_DE;}
+});

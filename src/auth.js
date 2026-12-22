@@ -25,7 +25,7 @@ const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 const consultaAuth = (text,values) => db.query({text,values,query_timeout:12000});
 
 function gerarToken(usuario) {
-  return jwt.sign({ id: usuario.id }, SEGREDO(), { expiresIn: '12h' });
+  return jwt.sign({ id: usuario.id, sv: usuario.sessao_versao || 0 }, SEGREDO(), { expiresIn: '12h' });
 }
 
 async function autenticar(req, res, next) {
@@ -37,12 +37,13 @@ async function autenticar(req, res, next) {
   catch { return res.status(401).json({ erro: 'Sessão expirada. Entre novamente.' }); }
 
   const { rows } = await consultaAuth(
-    `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha,
+    `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha, u.sessao_versao,
             d.status AS denominacao_status
        FROM usuarios u LEFT JOIN denominacoes d ON d.id = u.denominacao_id
       WHERE u.id = $1`, [dados.id]);
   const u = rows[0];
   if (!u || !u.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
+  if (u.nivel===0 && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
   if (u.nivel > 0 && u.denominacao_status !== 'ATIVO') {
     return res.status(403).json({ erro: 'Acesso suspenso. Fale com o administrador do IDE+.' });
   }
