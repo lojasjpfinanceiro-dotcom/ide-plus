@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'diploma_pdf.dart';
 import 'users.dart';
 
 List<Map<String,dynamic>> _rows(dynamic v)=>v is List?v.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList():[];
@@ -115,6 +117,23 @@ class _StudentAssessmentState extends State<StudentAssessment>{
     final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ExamForm(data:data,save:(body)=>widget.request('$path/avaliacao','POST',body)));
     if(mounted&&done==true){changed=true;await load();}
   }
+  Future<void> diploma()async{
+    if(busy||loading)return;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Emitir certificado de conclusão'),
+      content:const Text('O certificado ficará registrado com um número permanente. Se já foi emitido, será utilizada a mesma identificação.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Emitir PDF'))]));
+    if(!mounted||ok!=true)return;
+    setState((){busy=true;error=null;});
+    try{
+      final d=await widget.request('$path/diploma','POST',{});
+      final bytes=await buildDiplomaPdf(d);
+      if(!mounted)return;
+      await Printing.sharePdf(bytes:bytes,filename:'${d['numero']}.pdf');
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>busy=false);}}
+  }
   Future<void> conclude()async{
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Concluir discipulado?'),
       content:const Text('Confirme a conclusão desta matrícula. Os critérios serão verificados novamente pelo servidor.'),
@@ -144,6 +163,7 @@ class _StudentAssessmentState extends State<StudentAssessment>{
         for(final h in _rows(data['historico']))ListTile(contentPadding:EdgeInsets.zero,title:Text('Tentativa ${h['numero_tentativa']}: ${h['percentual']}%'),
           subtitle:Text(h['aprovado']==true?'Aprovado':'Não aprovado')),
         if(data['pode_aplicar']==true)FilledButton.icon(onPressed:busy||loading?null:apply,icon:const Icon(Icons.quiz_outlined),label:const Text('Aplicar prova')),
+        if(data['status']=='CONCLUIDO')FilledButton.icon(onPressed:busy||loading?null:diploma,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Emitir ou reemitir certificado')),
         if(data['pode_concluir']==true)FilledButton.icon(onPressed:busy||loading?null:conclude,icon:const Icon(Icons.check_circle_outline),label:const Text('Concluir discipulado')),
         if(_rows(data['perguntas']).isEmpty&&data['aprovado']!=true)const Text('Não há questões disponíveis. Confira o banco de perguntas do currículo.'),
       ],
