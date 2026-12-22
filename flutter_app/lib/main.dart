@@ -19,6 +19,7 @@ import 'setup_guide.dart';
 import 'agenda.dart';
 import 'tasks.dart';
 import 'pastoral_panel.dart';
+import 'care.dart';
 import 'avisos.dart';
 import 'device_push.dart';
 
@@ -438,6 +439,7 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.assignment_outlined), title: const Text('Acompanhamento'), selected: followMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialFollowFilter='PENDENTES'; avisosNavigation++; followMode = true; profileMode = false; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.notifications_none), title: const Text('Central de avisos'), onTap: () { if (!desktop) Navigator.pop(context); openAvisos(); }),
+    if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.favorite_border),title:const Text('Central de cuidado pastoral'),onTap:(){if(!desktop)Navigator.pop(context);showDialog<void>(context:context,builder:(_)=>CareDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.task_alt),title:const Text('Tarefas e responsabilidades'),onTap:()async{if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); }),

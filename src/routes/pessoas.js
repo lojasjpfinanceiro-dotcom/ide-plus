@@ -139,6 +139,8 @@ router.post('/:id/status', async (req, res) => {
     if (p.status !== 'AFASTADO') throw erro(400,'Esta pessoa não está afastada.');
     await client.query(`UPDATE pessoas SET status = COALESCE(etapa_antes_afastar, 'CONVERTIDO'), etapa_antes_afastar = NULL,
                            data_afastamento = NULL, motivo_afastamento = NULL WHERE id = $1`, [p.id]);
+    await client.query(`UPDATE pessoa_afastamentos SET data_retorno=$2,retorno_por=$3
+      WHERE pessoa_id=$1 AND data_retorno IS NULL`,[p.id,hoje,u.id]);
     await registrar(status === 'VOLTOU' ? (p.etapa_antes_afastar || 'CONVERTIDO') : status);
     return { ok: true };
   }
@@ -154,6 +156,8 @@ router.post('/:id/status', async (req, res) => {
     await client.query(`UPDATE pessoas SET status = 'AFASTADO', etapa_antes_afastar = $1,
                            data_afastamento = COALESCE($2::date, CURRENT_DATE), motivo_afastamento = $3 WHERE id = $4`,
       [p.status, quando, razao, p.id]);
+    await client.query(`INSERT INTO pessoa_afastamentos(pessoa_id,denominacao_id,cidade_id,etapa_anterior,data_afastamento,registrado_por)
+      VALUES($1,$2,$3,$4,$5,$6)`,[p.id,p.denominacao_id,p.cidade_id,p.status,quando,u.id]);
     await registrar(status,' em '+quando+(razao?'. Motivo: '+razao:'.'));
     return { ok: true };
   }

@@ -610,3 +610,23 @@ CREATE TABLE IF NOT EXISTS metas_estrategicas (
  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS metas_estrategicas_escopo_unq ON metas_estrategicas(denominacao_id,COALESCE(cidade_id,0),indicador,inicio,fim);
+
+-- Episódios de afastamento: histórico estruturado a partir desta versão.
+CREATE TABLE IF NOT EXISTS pessoa_afastamentos (
+ id BIGSERIAL PRIMARY KEY, pessoa_id BIGINT NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+ denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+ cidade_id BIGINT NOT NULL REFERENCES cidades(id) ON DELETE CASCADE,
+ etapa_anterior VARCHAR(20) NOT NULL, data_afastamento DATE NOT NULL,
+ data_retorno DATE CHECK(data_retorno>=data_afastamento),
+ registrado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ retorno_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pessoa_afastamento_aberto_unq ON pessoa_afastamentos(pessoa_id) WHERE data_retorno IS NULL;
+CREATE INDEX IF NOT EXISTS pessoa_afastamento_retorno_idx ON pessoa_afastamentos(denominacao_id,cidade_id,data_retorno);
+-- Recuperar somente afastamentos atuais com data conhecida. Não inferir retornos antigos.
+INSERT INTO pessoa_afastamentos(pessoa_id,denominacao_id,cidade_id,etapa_anterior,data_afastamento)
+SELECT id,denominacao_id,cidade_id,COALESCE(etapa_antes_afastar,'CONVERTIDO'),data_afastamento
+FROM pessoas WHERE status='AFASTADO' AND data_afastamento IS NOT NULL
+ON CONFLICT(pessoa_id) WHERE data_retorno IS NULL DO NOTHING;
+ALTER TABLE metas_estrategicas DROP CONSTRAINT IF EXISTS metas_estrategicas_indicador_check;
+ALTER TABLE metas_estrategicas ADD CONSTRAINT metas_estrategicas_indicador_check CHECK(indicador IN ('CONVERSOES','BATISMOS','DISCIPULADO_CONCLUIDO','VISITAS','CONTATOS','TAREFAS_CONCLUIDAS','REINTEGRACOES'));

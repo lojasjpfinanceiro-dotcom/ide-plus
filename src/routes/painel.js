@@ -124,7 +124,7 @@ router.get('/estrategico',async(req,res)=>{
 });
 
 // Metas: resultados calculados dos registros, não digitados manualmente.
-const indicadoresMeta=['CONVERSOES','BATISMOS','DISCIPULADO_CONCLUIDO','VISITAS','CONTATOS','TAREFAS_CONCLUIDAS'];
+const indicadoresMeta=['CONVERSOES','BATISMOS','DISCIPULADO_CONCLUIDO','VISITAS','CONTATOS','TAREFAS_CONCLUIDAS','REINTEGRACOES'];
 async function escopoMeta(u,raw){
  const {id,erro}=require('../acompanhamento');
  if(u.nivel>2)throw erro(403,'Acesso reservado aos pastores.');
@@ -142,6 +142,7 @@ router.get('/metas',async(req,res)=>{
  WHEN 'DISCIPULADO_CONCLUIDO' THEN (SELECT COUNT(DISTINCT i.pessoa_id) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id WHERE t.denominacao_id=m.denominacao_id AND p.denominacao_id=t.denominacao_id AND p.cidade_id=t.cidade_id AND (m.cidade_id IS NULL OR t.cidade_id=m.cidade_id) AND i.status='CONCLUIDO' AND i.data_conclusao BETWEEN m.inicio AND LEAST(m.fim,(NOW() AT TIME ZONE 'America/Recife')::date))
  WHEN 'VISITAS' THEN (SELECT COUNT(*) FROM visitas v JOIN pessoas p ON p.id=v.pessoa_id WHERE p.denominacao_id=m.denominacao_id AND (m.cidade_id IS NULL OR p.cidade_id=m.cidade_id) AND v.data BETWEEN m.inicio AND LEAST(m.fim,(NOW() AT TIME ZONE 'America/Recife')::date))
  WHEN 'CONTATOS' THEN (SELECT COUNT(*) FROM pessoa_acompanhamentos a JOIN pessoas p ON p.id=a.pessoa_id WHERE p.denominacao_id=m.denominacao_id AND (m.cidade_id IS NULL OR p.cidade_id=m.cidade_id) AND a.tipo='CONTATO' AND a.data BETWEEN m.inicio AND LEAST(m.fim,(NOW() AT TIME ZONE 'America/Recife')::date))
+ WHEN 'REINTEGRACOES' THEN (SELECT COUNT(DISTINCT a.pessoa_id) FROM pessoa_afastamentos a WHERE a.denominacao_id=m.denominacao_id AND (m.cidade_id IS NULL OR a.cidade_id=m.cidade_id) AND a.data_retorno BETWEEN m.inicio AND LEAST(m.fim,(NOW() AT TIME ZONE 'America/Recife')::date))
  WHEN 'TAREFAS_CONCLUIDAS' THEN (SELECT COUNT(*) FROM tarefas_equipes t WHERE t.denominacao_id=m.denominacao_id AND (m.cidade_id IS NULL OR t.cidade_id=m.cidade_id) AND t.status='CONCLUIDA' AND (t.concluido_em AT TIME ZONE 'America/Recife')::date BETWEEN m.inicio AND LEAST(m.fim,(NOW() AT TIME ZONE 'America/Recife')::date))
  END::int AS realizado FROM metas_estrategicas m WHERE m.denominacao_id=$1 AND m.cidade_id IS NOT DISTINCT FROM $2::bigint
  ORDER BY m.inicio DESC,m.fim DESC,m.indicador LIMIT 200`,[u.denominacao_id,cidade]);

@@ -326,9 +326,32 @@ router.put('/prazo', async (req,res) => {
   if (!r.rowCount) throw erro(404,'Cidade não encontrada.');
   res.json({ok:true});
 });
+// Cuidado pastoral: lista de pessoas afastadas dentro do mesmo escopo de acompanhamento.
+router.get('/cuidado',async(req,res)=>{
+ const u=req.usuario,e=escopoPessoa(u),cidade=id(req.query.cidade_id,'Cidade',true);
+ const {rows}=await db.query(`WITH base AS (
+ SELECT p.id,p.nome,p.data_afastamento,p.etapa_antes_afastar,p.proxima_acao,p.proxima_acao_data,
+ p.cidade_id,ci.nome AS cidade,g.nome AS congregacao,r.nome AS responsavel,
+ COALESCE(r.ativo,FALSE) AS responsavel_ativo,
+ GREATEST((SELECT MAX(a.data) FROM pessoa_acompanhamentos a WHERE a.pessoa_id=p.id AND a.tipo IN ('CONTATO','VISITA','AULA') AND a.data>=p.data_afastamento),
+ (SELECT MAX(v.data) FROM visitas v WHERE v.pessoa_id=p.id AND v.data>=p.data_afastamento)) AS ultimo_contato,
+ (NOW() AT TIME ZONE 'America/Recife')::date AS hoje
+ FROM pessoas p JOIN cidades ci ON ci.id=p.cidade_id LEFT JOIN congregacoes g ON g.id=p.congregacao_id
+ LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id AND r.cidade_id=p.cidade_id
+ WHERE ${e.sql} AND p.status='AFASTADO' AND ($4::bigint IS NULL OR p.cidade_id=$4)
+ ), resumo AS (
+ SELECT COUNT(*)::int AS afastados,COUNT(*) FILTER(WHERE NOT responsavel_ativo)::int AS sem_responsavel,
+ COUNT(*) FILTER(WHERE ultimo_contato IS NULL)::int AS sem_contato,
+ COUNT(*) FILTER(WHERE proxima_acao_data<hoje)::int AS atrasados FROM base
+ ) SELECT (SELECT row_to_json(resumo) FROM resumo) AS resumo,
+ COALESCE((SELECT json_agg(q) FROM (SELECT *,hoje-COALESCE(ultimo_contato,data_afastamento) AS dias_sem_contato
+ FROM base ORDER BY responsavel_ativo,ultimo_contato NULLS FIRST,data_afastamento NULLS LAST,id LIMIT 500) q),'[]'::json) AS pessoas`,[...e.valores,cidade]);
+ res.json(rows[0]);
+});
+
 router.get('/pessoas/:id', async (req,res) => {
   const u = req.usuario, p = await pessoa(u,req.params.id);
-  const [historico,campanhas,detalhe,resumo,formacao,aulas] = await Promise.all([
+  const [historico,campanhas,detalhe,resumo,formacao,aulas,afastamentos] = await Promise.all([
     db.query(`SELECT * FROM (
       SELECT a.id::text AS id,a.tipo,a.data,a.observacao,u.nome AS usuario_nome,a.criado_em FROM pessoa_acompanhamentos a
       LEFT JOIN usuarios u ON u.id = a.usuario_id WHERE a.pessoa_id = $1
@@ -357,9 +380,10 @@ router.get('/pessoas/:id', async (req,res) => {
       FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN presenca_aulas pa ON pa.inscricao_id=i.id
       JOIN aulas_ministradas am ON am.id=pa.aula_id AND am.turma_id=t.id JOIN licoes l ON l.id=am.licao_id
       WHERE i.pessoa_id=$1 AND t.denominacao_id=$2 AND t.cidade_id=$3
-      ORDER BY am.data_aula DESC,am.id DESC LIMIT 100`,[p.id,u.denominacao_id,p.cidade_id])
+      ORDER BY am.data_aula DESC,am.id DESC LIMIT 100`,[p.id,u.denominacao_id,p.cidade_id]),
+    db.query('SELECT etapa_anterior,data_afastamento,data_retorno FROM pessoa_afastamentos WHERE pessoa_id=$1 AND denominacao_id=$2 ORDER BY id DESC LIMIT 100',[p.id,u.denominacao_id])
   ]);
-  res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,
+  res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,afastamentos:afastamentos.rows,
     pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar'),
     pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:pode(u,'batismo.registrar')});
 });

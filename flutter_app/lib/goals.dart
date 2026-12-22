@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'users.dart';
 import 'study.dart' show studyRows,studyDate,isoDate;
 
-const goalLabels={'CONVERSOES':'Conversões','BATISMOS':'Batismos','DISCIPULADO_CONCLUIDO':'Pessoas com discipulado concluído','VISITAS':'Visitas','CONTATOS':'Contatos','TAREFAS_CONCLUIDAS':'Tarefas concluídas'};
+const goalLabels={'CONVERSOES':'Conversões','BATISMOS':'Batismos','DISCIPULADO_CONCLUIDO':'Pessoas com discipulado concluído','VISITAS':'Visitas','CONTATOS':'Contatos','TAREFAS_CONCLUIDAS':'Tarefas concluídas','REINTEGRACOES':'Pessoas reintegradas (registros novos)'};
 class GoalsDialog extends StatefulWidget{
  const GoalsDialog({super.key,required this.request,required this.city});
  final UserRequest request;final String? city;

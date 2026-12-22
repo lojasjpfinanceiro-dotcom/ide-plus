@@ -393,6 +393,11 @@ class _PersonDetailState extends State<PersonDetail> {
               ]),
               const Divider(),
             ],
+            if(data?['afastamentos'] is List && (data!['afastamentos'] as List).isNotEmpty)...[
+              Text('Histórico de afastamentos e retornos',style:Theme.of(context).textTheme.titleMedium),
+              for(final a in (data!['afastamentos'] as List).whereType<Map>())ListTile(contentPadding:EdgeInsets.zero,title:Text("Afastamento: ${a['data_afastamento']}"),subtitle:Text("Retorno: ${a['data_retorno']??'Em acompanhamento'}")),
+              const Divider(),
+            ],
             Text('Histórico de acompanhamento', style: Theme.of(context).textTheme.titleMedium),
             const Text('Até 100 registros mais recentes.'),
             if (history is! List || history.isEmpty) const Text('Nenhum registro.'),
