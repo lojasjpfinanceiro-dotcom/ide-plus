@@ -201,6 +201,56 @@ router.get('/aluno/me/certificado/:id',async(req,res)=>{
   res.json({...d.dados_emissao,numero:d.numero_diploma});
 });
 
+// Caixa de entrada pessoal. O destinatário vem da sessão, nunca do cliente.
+router.get('/comunicados',async(req,res)=>{
+  const u=req.usuario;
+  const {rows}=await db.query(`SELECT c.id,c.titulo,c.mensagem,c.criado_em,d.lido_em,COALESCE(a.nome,'Autor indisponível') AS autor
+    FROM comunicado_destinatarios d JOIN comunicados c ON c.id=d.comunicado_id
+    LEFT JOIN usuarios a ON a.id=c.autor_id
+    WHERE d.usuario_id=$1 AND c.denominacao_id=$2 ORDER BY c.id DESC LIMIT 200`,[u.id,u.denominacao_id]);
+  res.json({comunicados:rows});
+});
+router.put('/comunicados/:id/ler',async(req,res)=>{
+  const u=req.usuario;
+  const r=await db.query(`UPDATE comunicado_destinatarios d SET lido_em=COALESCE(d.lido_em,NOW())
+    FROM comunicados c WHERE c.id=d.comunicado_id AND c.id=$1 AND d.usuario_id=$2 AND c.denominacao_id=$3`,
+    [id(req.params.id),u.id,u.denominacao_id]);
+  if(!r.rowCount)throw erro(404,'Comunicado não encontrado.');
+  res.json({ok:true});
+});
+router.post('/comunicados',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel===4&&!pode(u,'acompanhamento.registrar')||u.nivel<=3&&!pode(u,'discipulado.turmas')||u.nivel===5)throw erro(403,'Sem permissão para enviar comunicados.');
+  const tipo=req.body.tipo;
+  if(!['ALUNO','TURMA','CONGREGACAO'].includes(tipo))throw erro(400,'Destino inválido.');
+  const destino=id(req.body.destino_id),titulo=texto(req.body.titulo,160,'Título',true),mensagem=texto(req.body.mensagem,4000,'Mensagem',true);
+  const result=await transacao(async client=>{
+    let ids=[];
+    if(tipo==='CONGREGACAO'){
+      if(u.nivel>3)throw erro(403,'Somente a gestão pode enviar para congregações.');
+      const g=(await client.query('SELECT id FROM congregacoes WHERE id=$1 AND denominacao_id=$2 AND ($3::bigint IS NULL OR cidade_id=$3)',[destino,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rows[0];
+      if(!g)throw erro(404,'Congregação não encontrada.');
+      ids=(await client.query(`SELECT DISTINCT a.id FROM inscricoes_turma i JOIN pessoas p ON p.id=i.pessoa_id
+        JOIN turmas t ON t.id=i.turma_id JOIN usuarios a ON a.id=i.usuario_aluno_id
+        WHERE p.congregacao_id=$1 AND p.denominacao_id=$2 AND t.denominacao_id=$2 AND a.denominacao_id=$2
+        AND p.cidade_id=t.cidade_id AND a.cidade_id=p.cidade_id AND a.ativo AND i.status IN ('INSCRITO','ATIVO')`,[destino,u.denominacao_id])).rows;
+    }else{
+      const i=tipo==='ALUNO'?(await client.query('SELECT id,turma_id FROM inscricoes_turma WHERE id=$1',[destino])).rows[0]:null;
+      if(tipo==='ALUNO'&&!i)throw erro(404,'Matrícula não encontrada.');
+      const t=await carregarTurma(u,i?i.turma_id:destino,client);
+      if(!t)throw erro(404,'Turma não encontrada.');
+      ids=(await client.query(`SELECT DISTINCT a.id FROM inscricoes_turma i JOIN pessoas p ON p.id=i.pessoa_id JOIN usuarios a ON a.id=i.usuario_aluno_id
+        WHERE i.turma_id=$1 AND ($2::bigint IS NULL OR i.id=$2) AND p.denominacao_id=$3 AND a.denominacao_id=$3
+        AND a.cidade_id=$4 AND p.cidade_id=$4 AND a.ativo AND i.status IN ('INSCRITO','ATIVO')`,[t.id,i?i.id:null,u.denominacao_id,t.cidade_id])).rows;
+    }
+    if(!ids.length)throw erro(409,'Nenhum aluno ativo com acesso vinculado neste destino.');
+    const c=(await client.query('INSERT INTO comunicados(denominacao_id,autor_id,titulo,mensagem) VALUES($1,$2,$3,$4) RETURNING id',[u.denominacao_id,u.id,titulo,mensagem])).rows[0];
+    await client.query('INSERT INTO comunicado_destinatarios(comunicado_id,usuario_id) SELECT $1,unnest($2::bigint[])',[c.id,ids.map(a=>a.id)]);
+    return {id:c.id,destinatarios:ids.length};
+  });
+  res.status(201).json(result);
+});
+
 // Opções de docentes restritas à cidade e à autorização de gestão.
 router.get('/turmas/:id/professores',async(req,res)=>{
   const u=req.usuario,t=await carregarTurma(u,req.params.id);

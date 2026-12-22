@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'users.dart';
+import 'communication.dart';
 import 'package:printing/printing.dart';
 import 'diploma_pdf.dart';
 import 'assessments.dart' show ExamForm;
@@ -51,6 +52,7 @@ class _StudentAreaState extends State<StudentArea>{
   Widget build(BuildContext context){
     final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
     final content=SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request)),icon:const Icon(Icons.mail_outline),label:const Text('Comunicados')),
         OutlinedButton.icon(onPressed:loading?null:notices,icon:const Icon(Icons.notifications_outlined),label:const Text('Meus avisos')),
         if(loading)const LinearProgressIndicator(),
         if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],

@@ -210,6 +210,15 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const again=await api(ep+'/diploma',teacher,'POST',{});
   assert.equal(again.status,200,JSON.stringify(again.data));assert.equal(again.data.numero,diploma.data.numero);
   assert.equal((await api(ep+'/diploma',other,'POST',{})).status,404);
+  // Comunicação usa uma matrícula ativa para validar o destinatário.
+  await db.query("UPDATE inscricoes_turma SET status='ATIVO' WHERE id=$1",[enrolled.data.id]);
+  const message=await api('/nivel4/comunicados',teacher,'POST',{tipo:'ALUNO',destino_id:enrolled.data.id,titulo:'Aviso teste',mensagem:'Mensagem de teste'});
+  assert.equal(message.status,201,JSON.stringify(message.data));assert.equal(message.data.destinatarios,1);
+  const inbox=await api('/nivel4/comunicados',aluno);assert.equal(inbox.status,200);assert.ok(inbox.data.comunicados.some(c=>String(c.id)===String(message.data.id)));
+  assert.equal((await api('/nivel4/comunicados/'+message.data.id+'/ler',other,'PUT',{})).status,404);
+  assert.equal((await api('/nivel4/comunicados/'+message.data.id+'/ler',aluno,'PUT',{})).status,200);
+  assert.equal((await api('/nivel4/comunicados',aluno,'POST',{tipo:'TURMA',destino_id:t.data.id,titulo:'x',mensagem:'x'})).status,403);
+  await db.query("UPDATE inscricoes_turma SET status='CONCLUIDO' WHERE id=$1",[enrolled.data.id]);
   const finalNotices=await api('/nivel4/aluno/me/avisos',aluno);
   assert.equal(finalNotices.status,200);assert.ok(finalNotices.data.avisos.some(a=>a.tipo==='CERTIFICADO'));assert.ok(finalNotices.data.avisos.some(a=>a.tipo==='RESULTADO'));
   const foreignNotices=await api('/nivel4/aluno/me/avisos',other);assert.equal(foreignNotices.status,200);assert.equal(foreignNotices.data.avisos.length,0);

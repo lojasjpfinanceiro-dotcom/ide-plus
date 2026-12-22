@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'communication.dart';
 import 'materials.dart';
 import 'assessments.dart';
 
@@ -327,6 +328,10 @@ class _ClassDetailState extends State<ClassDetail>{
       request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
     if(mounted&&saved==true)await load();
   }
+  Future<void> communicate(String type,dynamic id,String name)async{
+    final n=await showDialog<dynamic>(context:context,barrierDismissible:false,builder:(_)=>CommunicationCompose(request:widget.request,type:type,destination:id.toString(),name:name));
+    if(mounted&&n!=null)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Comunicado enviado a $n aluno(s).')));
+  }
   Future<void> enableAccess(Map<String,dynamic> row)async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)','email':'E-mail opcional'},requiredKeys:const {'senha'},save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
     if(mounted&&saved==true)await load();
@@ -345,6 +350,8 @@ class _ClassDetailState extends State<ClassDetail>{
     title:Text(widget.row['nome']?.toString()??'Turma'),
     content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}'),
+      OutlinedButton.icon(onPressed:()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString()),icon:const Icon(Icons.mail_outline),label:const Text('Comunicado para turma')),
+      if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)OutlinedButton.icon(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),icon:const Icon(Icons.campaign_outlined),label:const Text('Comunicado para congregação')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassResults(path:path,request:widget.request)),icon:const Icon(Icons.bar_chart),label:const Text('Frequência e desempenho')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
       const SizedBox(height:12),
@@ -360,7 +367,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
           for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
             subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}'),
-            trailing:IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined)),onTap:userLevel(widget.profile['nivel'])<=3&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
+            trailing:Wrap(spacing:0,children:[if(s['acesso_vinculado']==true)IconButton(tooltip:'Enviar comunicado',onPressed:()=>communicate('ALUNO',s['id'],s['nome'].toString()),icon:const Icon(Icons.mail_outline)),IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))]),onTap:userLevel(widget.profile['nivel'])<=3&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),

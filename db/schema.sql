@@ -526,3 +526,20 @@ ALTER TABLE usuarios ADD CONSTRAINT usuarios_nivel_check CHECK (nivel BETWEEN 0 
 
 -- Liberação individual da avaliação digital pelo docente.
 ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS avaliacao_digital_liberada BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Comunicados com destinatários definidos no momento do envio.
+CREATE TABLE IF NOT EXISTS comunicados (
+  id BIGSERIAL PRIMARY KEY,
+  denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+  autor_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+  titulo VARCHAR(160) NOT NULL,
+  mensagem TEXT NOT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS comunicado_destinatarios (
+  comunicado_id BIGINT NOT NULL REFERENCES comunicados(id) ON DELETE CASCADE,
+  usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  lido_em TIMESTAMPTZ,
+  PRIMARY KEY(comunicado_id,usuario_id)
+);
+CREATE INDEX IF NOT EXISTS comunicado_dest_usuario_idx ON comunicado_destinatarios(usuario_id,comunicado_id DESC);
