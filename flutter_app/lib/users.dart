@@ -221,7 +221,7 @@ class _UserFormState extends State<UserForm> {
       if(!(form.currentState?.validate() ?? false)) return;
       if(selectedLevel >= 2 && city == null) throw Exception('Selecione a cidade de atuação.');
       final body = <String,dynamic>{
-        for(final e in fields.entries) if(e.key != 'senha' || e.value.text.isNotEmpty) e.key:e.value.text.trim(),
+        for(final e in fields.entries) if(e.key != 'senha' || e.value.text.isNotEmpty) e.key:e.key == 'senha' ? e.value.text : e.value.text.trim(),
         'nivel':selectedLevel,'cidade_id':city,'cargo_id':cargo,'foto':account['foto'],'fora_do_brasil':outside,'ativo':active,
       };
       await widget.request(editing ? '/usuarios/${account['id']}' : '/usuarios',editing ? 'PUT' : 'POST',body);
