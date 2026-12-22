@@ -127,6 +127,46 @@ router.get('/indicadores',async(req,res)=>{
  res.json({inicio,fim,...rows[0]});
 });
 
+// Visão territorial interna: somente agregados, sem endereços ou coordenadas individuais.
+router.get('/territorio',async(req,res)=>{
+ const u=req.usuario,e=escopo(u);
+ if(u.nivel>3)throw erro(403,'Visão territorial reservada à gestão.');
+ const inicio=data(req.query.inicio,'Início',true),fim=data(req.query.fim,'Fim',true);
+ if(fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>366)throw erro(400,'Escolha um período de até 367 dias.');
+ const cidade=id(req.query.cidade_id,'Cidade',true);
+ if(cidade&&u.nivel!==1&&String(cidade)!==String(u.cidade_id))throw erro(403,'Cidade fora da área de acesso.');
+ const {rows}=await db.query(`WITH cidades_base AS (
+ SELECT c.id,c.nome,c.estado,c.pais FROM cidades c WHERE c.denominacao_id=$1 AND ($2::bigint IS NULL OR c.id=$2) AND ($6::bigint IS NULL OR c.id=$6)
+ ), pessoas_base AS (
+ SELECT p.id,p.cidade_id,COALESCE(NULLIF(TRIM(p.bairro),''),'Não informado') AS bairro,p.status,p.data_conversao,
+ p.proxima_acao_data,COALESCE(r.ativo,FALSE) AS responsavel_ativo
+ FROM pessoas p JOIN cidades_base c ON c.id=p.cidade_id
+ LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id AND r.cidade_id=p.cidade_id
+ WHERE p.denominacao_id=$1
+ ), campanhas_base AS (
+ SELECT c.id,c.cidade_id FROM campanhas c JOIN cidades_base b ON b.id=c.cidade_id
+ WHERE ${e.sql} AND c.inicio<=$5 AND GREATEST(c.inicio,COALESCE(c.fim,c.inicio))>=$4 AND c.status<>'CANCELADA'
+ ), pessoas_cidade AS (
+ SELECT cidade_id,COUNT(*)::int AS pessoas,
+ COUNT(*) FILTER(WHERE data_conversao BETWEEN $4 AND $5)::int AS conversoes,
+ COUNT(*) FILTER(WHERE status NOT IN ('BATIZADO','AFASTADO') AND NOT responsavel_ativo)::int AS sem_responsavel,
+ COUNT(*) FILTER(WHERE status NOT IN ('BATIZADO','AFASTADO') AND proxima_acao_data<(NOW() AT TIME ZONE 'America/Recife')::date)::int AS atrasadas
+ FROM pessoas_base GROUP BY cidade_id
+ ), bairros AS (
+ SELECT cidade_id,bairro,COUNT(*)::int AS pessoas,COUNT(*) FILTER(WHERE data_conversao BETWEEN $4 AND $5)::int AS conversoes
+ FROM pessoas_base GROUP BY cidade_id,bairro HAVING COUNT(*)>=5
+ ), campanhas_cidade AS (SELECT cidade_id,COUNT(*)::int AS campanhas FROM campanhas_base GROUP BY cidade_id),
+ congregacoes_cidade AS (SELECT g.cidade_id,COUNT(*)::int AS congregacoes FROM congregacoes g JOIN cidades_base c ON c.id=g.cidade_id WHERE g.denominacao_id=$1 GROUP BY g.cidade_id),
+ consolidado AS (
+ SELECT c.*,COALESCE(p.pessoas,0) AS pessoas,COALESCE(p.conversoes,0) AS conversoes,
+ COALESCE(p.sem_responsavel,0) AS sem_responsavel,COALESCE(p.atrasadas,0) AS atrasadas,
+ COALESCE(a.campanhas,0) AS campanhas,COALESCE(g.congregacoes,0) AS congregacoes
+ FROM cidades_base c LEFT JOIN pessoas_cidade p ON p.cidade_id=c.id LEFT JOIN campanhas_cidade a ON a.cidade_id=c.id LEFT JOIN congregacoes_cidade g ON g.cidade_id=c.id
+ ) SELECT COALESCE((SELECT json_agg(q) FROM (SELECT * FROM consolidado ORDER BY nome,id) q),'[]'::json) AS cidades,
+ COALESCE((SELECT json_agg(q) FROM (SELECT b.*,c.nome AS cidade FROM bairros b JOIN cidades_base c ON c.id=b.cidade_id ORDER BY c.nome,b.pessoas DESC,b.bairro LIMIT 500) q),'[]'::json) AS bairros`,[...e.valores,inicio,fim,cidade]);
+ res.json({inicio,fim,...rows[0],minimo_bairro:5});
+});
+
 router.get('/:id', async (req, res) => {
   const u = req.usuario;
   const c = await campanha(u, req.params.id);

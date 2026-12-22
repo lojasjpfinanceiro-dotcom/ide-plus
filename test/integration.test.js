@@ -524,3 +524,13 @@ test('Evangelismo: pessoas distintas e isolamento no consolidado',async()=>{
  const outside=await api(query+'&cidade_id='+fixture.other,fixture.pastor);assert.equal(outside.status,200);assert.equal(outside.data.resumo.pessoas_vinculadas,0);
  const leader=await api(query,fixture.leader);assert.equal(leader.status,200);assert.ok(leader.data.resumo.pessoas_vinculadas<=result.data.resumo.pessoas_vinculadas);
 });
+
+test('Visão territorial inclui cidades sem campanha e respeita escopo',async()=>{
+ const path='/campanhas/territorio?inicio=2000-01-01&fim=2000-12-31';
+ const r=await api(path,fixture.pastor);assert.equal(r.status,200,JSON.stringify(r.data));
+ assert.equal(r.data.cidades.length,1);assert.equal(String(r.data.cidades[0].id),String(fixture.city));assert.equal(r.data.cidades[0].campanhas,0);
+ assert.ok(r.data.bairros.every(b=>b.pessoas>=5));
+ assert.equal((await api(path+'&cidade_id='+fixture.other,fixture.pastor)).status,403);
+ assert.equal((await api(path,fixture.leader)).status,403);
+ const general=await api(path,fixture.president);assert.equal(general.status,200);assert.ok(general.data.cidades.length>=r.data.cidades.length);
+});

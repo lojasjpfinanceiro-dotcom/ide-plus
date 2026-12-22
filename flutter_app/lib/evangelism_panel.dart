@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'territory_panel.dart';
 import 'study.dart' show studyRows,isoDate;
 
 class EvangelismPanel extends StatefulWidget{
@@ -36,6 +37,8 @@ class _EvangelismPanelState extends State<EvangelismPanel>{
  return AlertDialog(title:const Text('Visão do evangelismo'),content:SizedBox(width:620,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
  Wrap(spacing:6,children:[for(final e in {1:'Este mês',3:'3 meses',6:'6 meses',12:'12 meses'}.entries)OutlinedButton(onPressed:loading?null:()=>preset(e.key),child:Text(e.value))]),
  Text('Campanhas no período: ${isoDate(start)} a ${isoDate(end)}'),
+ if(userLevel(widget.profile['nivel'])<=3)OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>TerritoryPanel(request:widget.request,start:start,end:end,city:city)),icon:const Icon(Icons.map_outlined),label:const Text('Visão territorial')),
+ if(cong!=null)const Text('A visão territorial utiliza cidade e período, sem filtro de congregação.'),
  if(userLevel(widget.profile['nivel'])==1&&cities.isNotEmpty)select('Cidade',city,cities,(v){setState((){city=v;cong=null;congs=[];});options();load();}),
  if(city!=null&&congs.isNotEmpty)select('Congregação participante',cong,congs,(v){setState(()=>cong=v);load();}),
  if(optionsError!=null)TextButton(onPressed:options,child:const Text('Recarregar filtros')),
