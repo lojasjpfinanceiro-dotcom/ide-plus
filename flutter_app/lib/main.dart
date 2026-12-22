@@ -14,6 +14,7 @@ import 'settings.dart';
 import 'photos.dart';
 import 'followup.dart';
 import 'vendor.dart';
+import 'setup_guide.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
@@ -350,6 +351,16 @@ class _SessionPageState extends State<SessionPage> {
     ]),
   ));
 
+  Future<void> openGuide()async{
+    final route=await showDialog<String>(context:context,builder:(_)=>SetupGuide(request:(path,method,body)=>api.request(path,method:method,body:body)));
+    if(!mounted||route==null||profile==null||level<1||level>3)return;
+    if(!['estrutura','configuracoes','cargos','usuarios','pessoas'].contains(route))return;
+    setState((){
+      peopleMode=route=='pessoas';usersMode=route=='usuarios';rolesMode=route=='cargos';structureMode=route=='estrutura';settingsMode=route=='configuracoes';
+      studyMode=false;campaignsMode=false;reportsMode=false;profileMode=false;followMode=false;vendorMode=false;
+    });
+  }
+
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
     DrawerHeader(decoration: const BoxDecoration(color: navy), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [const Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32)), const Spacer(), PhotoAvatar(photo: profile?['foto'], size: 38)]),
@@ -358,6 +369,7 @@ class _SessionPageState extends State<SessionPage> {
     ])),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); loadSummary(); }),
+    if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.checklist_outlined),title: const Text('Primeiros passos'),onTap:(){if(!desktop)Navigator.pop(context);openGuide();}),
     if (level == 0) ListTile(leading: const Icon(Icons.business_outlined), title: const Text('Clientes, planos e recebíveis'), selected: vendorMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { vendorMode = true; profileMode = false; followMode = false; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
@@ -418,6 +430,7 @@ class _SessionPageState extends State<SessionPage> {
             Text(level >= 0 && level < roles.length ? 'Nível $level · ${roles[level]}' : 'Nível não reconhecido'),
             if (profile?['denominacao'] != null) Text('${profile!['denominacao']}'),
             if (profile?['cidade'] != null) Text('${profile!['cidade']}'),
+            if(level>=1&&level<=3)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined),label:const Text('Guia de configuração inicial'))),
             const SizedBox(height: 24),
             Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [
               const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
