@@ -90,6 +90,7 @@ class IdeApi {
   }
 
   Future<dynamic> requestRaw(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    final session = token;
     final req = http.Request(method, endpoint(path));
     req.headers['Accept'] = 'application/json';
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
@@ -100,6 +101,7 @@ class IdeApi {
     try {
       final response = await (() async => http.Response.fromStream(await client.send(req)))()
           .timeout(const Duration(seconds: 25));
+      if (token != session) throw const ApiFailure('A sessão mudou. Entre novamente.');
       dynamic decoded;
       try {
         decoded = jsonDecode(utf8.decode(response.bodyBytes));
@@ -152,6 +154,7 @@ class _SessionPageState extends State<SessionPage> {
   final form = GlobalKey<FormState>();
   Map<String, dynamic>? profile;
   Map<String, dynamic>? summary;
+  int sessionGeneration = 0;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
   String? error, summaryError;
   bool peopleMode = false, usersMode = false, rolesMode = false, structureMode = false, studyMode = false, campaignsMode = false, reportsMode = false, settingsMode = false, profileMode = false, followMode = false, vendorMode = false;
@@ -170,22 +173,23 @@ class _SessionPageState extends State<SessionPage> {
 
   Future<void> signIn() async {
     if (busy || !(form.currentState?.validate() ?? false)) return;
+    final generation = ++sessionGeneration;
     setState(() { busy = true; error = null; });
     try {
       final data = await api.request('/auth/login', method: 'POST', body: {'login': login.text.trim(), 'senha': password.text});
       final token = data['token'];
       if (token is! String || token.isEmpty) throw const ApiFailure('O servidor não retornou uma sessão válida.');
-      if (!mounted) return;
+      if (!mounted || generation != sessionGeneration) return;
       api.token = token;
       password.clear();
       forcePassword = data['trocar_senha'] == true;
       await loadProfile();
     } on ApiFailure catch (e) {
-      if (mounted) setState(() { error = e.message; });
+      if (mounted && generation == sessionGeneration) setState(() { error = e.message; });
     } catch (_) {
-      if (mounted) setState(() { error = 'Falha inesperada ao entrar.'; });
+      if (mounted && generation == sessionGeneration) setState(() { error = 'Falha inesperada ao entrar.'; });
     } finally {
-      if (mounted) setState(() { busy = false; });
+      if (mounted && generation == sessionGeneration) setState(() { busy = false; });
     }
   }
 
@@ -242,7 +246,7 @@ class _SessionPageState extends State<SessionPage> {
     final session = api.token;
     setState(() { loadingSummary = true; summaryError = null; });
     try {
-      final data = await api.request(level == 0 ? '/fornecedor/resumo' : '/painel/resumo');
+      final data = await api.request(level == 0 ? '/fornecedor/resumo' : '/painel/resumo?compacto=1');
       if (!mounted || api.token != session) return;
       setState(() { summary = data; });
     } on ApiFailure catch (e) {
@@ -261,6 +265,7 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   void signOut() {
+    sessionGeneration++;
     api.token = null;
     password.clear();
     newPassword.clear();
@@ -312,9 +317,9 @@ class _SessionPageState extends State<SessionPage> {
           const SizedBox(height: 16),
           const Text('Esqueceu a senha? Peça a redefinição a quem cadastrou você.', textAlign: TextAlign.center),
         ] else ...[
-          const Text('Sessão iniciada. Carregando seu perfil.', textAlign: TextAlign.center),
+          Text(busy ? 'Sessão iniciada. Carregando seu perfil.' : 'Sessão iniciada. Carregue seu perfil para continuar.', textAlign: TextAlign.center),
           message(error), action('Tentar carregar perfil novamente', loadProfile),
-          TextButton(onPressed: busy ? null : signOut, child: const Text('Voltar ao login')),
+          TextButton(onPressed: signOut, child: const Text('Voltar ao login')),
         ],
       ])),
     ))),
