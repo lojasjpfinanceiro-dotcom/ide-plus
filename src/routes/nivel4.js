@@ -525,9 +525,9 @@ router.get('/turmas/:id/relatorio/desempenho', async (req, res) => {
        FROM inscricoes_turma it
        JOIN pessoas p ON p.id = it.pessoa_id
        LEFT JOIN respostas_prova rp ON rp.inscricao_id = it.id
-      WHERE it.turma_id = $1 AND it.status IN ('ATIVO','CONCLUIDO')
+      WHERE it.turma_id = $1
       GROUP BY p.nome, it.id
-      ORDER BY melhor_nota DESC, p.nome`,
+      ORDER BY melhor_nota DESC NULLS LAST, p.nome`,
     [turma.id]
   );
   
