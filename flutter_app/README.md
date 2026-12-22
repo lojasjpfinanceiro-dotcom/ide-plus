@@ -18,6 +18,7 @@ Na raiz deste repositório, faça checkout de flutter-piloto e execute em PowerS
 ```powershell
 cd flutter_app
 flutter create --platforms=web --project-name ide_plus_flutter --no-pub .
+python brand_icons.py web
 flutter pub get
 flutter analyze
 flutter test --dart-define=IDE_API_URL=https://example.com
@@ -35,7 +36,7 @@ Não copie o build para a branch main nem publique na produção antes da valida
 ## Render
 Primeiro aprove o piloto em ambiente de teste. Compile o Flutter Web e copie
 build/web para public/flutter/ no processo de build do serviço Node.
-O script opcional `bash flutter_app/build-render.sh` instala a versão fixada do SDK, executa os testes, compila e prepara os arquivos estáticos e dependências Node. Use-o como Build Command apenas depois de validar a branch e revisar o deploy; mantenha `npm start` como Start Command. O ambiente precisa ter Git, Bash e os requisitos Linux do SDK. Não altere o serviço atual sem aprovar o piloto.
+O script opcional `bash flutter_app/build-render.sh` instala a versão fixada do SDK, executa os testes, compila e prepara os arquivos estáticos e dependências Node. Use-o como Build Command apenas depois de validar a branch e revisar o deploy; mantenha `npm start` como Start Command. O ambiente precisa ter Git, Bash, Python 3 e os requisitos Linux do SDK. Não altere o serviço atual sem aprovar o piloto.
 A versão original continuará em / e o piloto em /flutter/index.html.
 Não crie um segundo serviço apontado ao banco de produção sem revisar
 as migrações automáticas do servidor. Não use dados reais em ambientes não autorizados.
@@ -51,6 +52,7 @@ Android (Windows com Flutter 3.38.9, Android SDK, Java 17 e Python):
 cd flutter_app
 flutter create --platforms=android --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
 python configure_mobile.py android
+python brand_icons.py android
 flutter pub get
 flutter build apk --debug --dart-define=IDE_API_URL=https://ide-plus.onrender.com
 ```
@@ -65,6 +67,7 @@ iOS (macOS/Xcode e Python):
 cd flutter_app
 flutter create --platforms=ios --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
 python3 configure_mobile.py ios
+python3 brand_icons.py ios
 flutter pub get
 flutter build ios --release --no-codesign --dart-define=IDE_API_URL=https://ide-plus.onrender.com
 ```
@@ -74,7 +77,7 @@ equipe, certificados e perfil de provisionamento no Xcode. Para Android público
 defina o identificador definitivo, assinatura de release, versão e AAB.
 A configuração inclui internet HTTPS, nome IDE+ e justificativas de câmera e
 galeria no iOS. Não solicita acesso ao microfone ou à localização.
-O ícone padrão do Flutter ainda será substituído pelo ícone oficial do IDE+.
+A marca I+ em dourado sobre azul-marinho reproduz o conceito do favicon da versão original. Os ícones são gerados automaticamente para Android, iOS e web.
 O aplicativo precisa de internet e usa a mesma API; não possui banco offline.
 Antes de distribuir, valide login e níveis de acesso, câmera, galeria,
 materiais, chamada, PDF e certificados com contas de teste autorizadas.
