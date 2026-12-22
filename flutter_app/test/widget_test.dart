@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -25,4 +26,21 @@ void main() {
     expect(result['funil']['convertidos'], 3);
     api.client.close();
   }, skip: const String.fromEnvironment('IDE_API_URL').isEmpty);
+  test('Resposta de sessão anterior não é usada depois de sair', () async {
+    final started=Completer<void>();
+    final pending=Completer<http.Response>();
+    final api=IdeApi(client:MockClient((request) async {
+      started.complete();
+      return pending.future;
+    }));
+    api.token='sessao-antiga';
+    final result=api.request('/auth/me');
+    await started.future;
+    api.token='sessao-nova';
+    final check=expectLater(result,throwsA(isA<ApiFailure>()));
+    pending.complete(http.Response('{"nome":"Conta anterior"}',200));
+    await check;
+    api.client.close();
+  },skip:const String.fromEnvironment('IDE_API_URL').isEmpty);
+
 }
