@@ -175,11 +175,62 @@ class _VendorFormState extends State<VendorForm>{
     catch(e){if(mounted){setState((){busy=false;error=e.toString();});}}
   }
   Widget field(String k,String label,{bool required=false,bool secret=false,bool money=false,bool integer=false,int max=160})=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(
-    controller:fields[k],enabled:!busy,obscureText:secret,maxLength:secret?null:max,keyboardType:money?const TextInputType.numberWithOptions(decimal:true):integer?TextInputType.number:TextInputType.text,
+    controller:fields[k],enabled:!busy,obscureText:secret,maxLength:secret?null:max,keyboardType:money?const TextInputType.numberWithOptions(decimal:true):integer?TextInputType.number:k=='admin_email'?TextInputType.emailAddress:k=='contato_telefone'?TextInputType.phone:TextInputType.text,
     decoration:InputDecoration(labelText:label,counterText:''),validator:(v){
       final t=(v??'').trim();
       if(required&&t.isEmpty)return 'Campo obrigatório.';
       if(secret&&(v??'').length<6)return 'Mínimo de 6 caracteres.';
+      if(k=='admin_email'&&!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+
+      if(money&&(!RegExp(r'^\d{1,8}([,.]\d{1,2})?$').hasMatch(t)||(k=='valor'&&vendorNumber(t)<=0)))return 'Informe um valor válido.';
+      if(integer&&t.isNotEmpty&&((int.tryParse(t)??0)<1))return 'Informe um inteiro positivo.';
+      return null;
+    }));
+  Widget date(String k,String label)=>Padding(padding:const EdgeInsets.only(bottom:12),child:OutlinedButton.icon(onPressed:busy?null:()async{
+    final date=await showDatePicker(context:context,initialDate:DateTime.tryParse(val(k))??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));
+    if(mounted&&date!=null)setState(()=>fields[k]!.text=isoDate(date));
+  },icon:const Icon(Icons.calendar_today_outlined),label:Text('$label: ${vendorDate(val(k))}')));
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
+    title:Text(widget.kind=='senha'?'Redefinir senha':widget.kind=='cliente'?(editing?'Alterar cliente':'Novo cliente'):widget.kind=='plano'?(editing?'Alterar plano':'Novo plano'):(editing?'Alterar cobrança':'Nova cobrança')),
+    content:SizedBox(width:500,child:SingleChildScrollView(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+      if(widget.kind=='cliente')...[
+        field('nome','Denominação *',required:true),
+        DropdownButtonFormField<String>(initialValue:plan??'',isExpanded:true,decoration:const InputDecoration(labelText:'Plano'),items:[const DropdownMenuItem(value:'',child:Text('Sem plano')),for(final p in widget.plans.where((p)=>p['ativo']==true||userId(p['id'])==plan))DropdownMenuItem(value:userId(p['id']),child:Text('${p['nome']} · ${vendorMoney(p['preco_mensal'])}',overflow:TextOverflow.ellipsis))],onChanged:busy?null:(v)=>setState(()=>plan=userId(v))),
+        const SizedBox(height:12),
+        field('contato_nome','Nome do contato'),field('contato_telefone','Telefone',max:30),
+        if(editing)DropdownButtonFormField<String>(initialValue:status,decoration:const InputDecoration(labelText:'Situação'),items:[for(final e in clientStates.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState(()=>status=v!)),
+        if(!editing)...[field('admin_nome','Pastor Presidente *',required:true),field('admin_email','E-mail de acesso *',required:true,max:180),field('admin_senha','Senha provisória *',required:true,secret:true),const Text('O administrador deverá criar uma nova senha ao entrar.')],
+      ],
+      if(widget.kind=='plano')...[
+        field('nome','Nome do plano *',required:true,max:80),field('preco_mensal','Mensalidade (R\$) *',required:true,money:true),field('max_congregacoes','Limite de congregações (vazio = ilimitado)',integer:true),
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Ativo para novos clientes'),value:active,onChanged:busy?null:(v)=>setState(()=>active=v)),
+      ],
+      if(widget.kind=='senha')...[Text(widget.row?['email_admin']?.toString()??widget.row?['nome']?.toString()??''),const SizedBox(height:12),field('senha','Nova senha provisória *',required:true,secret:true)],
+      if(widget.kind=='cobranca')...[
+        if(!editing)...[
+          DropdownButtonFormField<String>(initialValue:client,isExpanded:true,decoration:const InputDecoration(labelText:'Cliente *'),items:[for(final d in widget.clients)DropdownMenuItem(value:userId(d['id']),child:Text(d['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:busy?null:(v)=>setState(()=>client=v),validator:(v)=>v==null?'Selecione um cliente.':null),
+          const SizedBox(height:10),date('competencia','Mês de referência'),
+        ],
+        date('vencimento','Vencimento'),field('valor','Valor (R\$) *',required:true,money:true),field('observacao','Observação',max:1000),
+      ],
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(busy)const LinearProgressIndicator(),
+    ])))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:busy?null:save,child:Text(busy?'Salvando…':'Salvar'))]));
+}
+class DueDayForm extends StatefulWidget{
+  const DueDayForm({super.key});
+  @override
+  State<DueDayForm> createState()=>_DueDayFormState();
+}
+class _DueDayFormState extends State<DueDayForm>{
+  double day=10;
+  @override
+  Widget build(BuildContext context)=>AlertDialog(title:const Text('Gerar mensalidades do mês atual'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+    const Text('Somente clientes ativos com planos pagos. As cobranças existentes não serão duplicadas.'),
+    Text('Dia de vencimento: ${day.round()}'),Slider(min:1,max:28,divisions:27,value:day,onChanged:(v)=>setState(()=>day=v)),
+  ]),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(context,day.round()),child:const Text('Gerar'))]);
+}
+).hasMatch(t))return 'Informe um e-mail válido.';
       if(money&&(!RegExp(r'^\d{1,8}([,.]\d{1,2})?$').hasMatch(t)||(k=='valor'&&vendorNumber(t)<=0)))return 'Informe um valor válido.';
       if(integer&&t.isNotEmpty&&((int.tryParse(t)??0)<1))return 'Informe um inteiro positivo.';
       return null;
