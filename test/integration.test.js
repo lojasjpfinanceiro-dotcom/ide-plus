@@ -45,7 +45,7 @@ before(async()=>{
   const outside=await person(d2,foreign,g3,external,'Pessoa D');
   fixture={d,city,other,g,g2,president,pastor,coordinator,leader,missing,external,origin,own,sameCity,another,outside};
   const app=express();app.use(express.json());
-  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento','fornecedor'])app.use('/api/'+route,require('../src/routes/'+route));
+  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento','fornecedor','discipulado'])app.use('/api/'+route,require('../src/routes/'+route));
   app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500)return res.status(err.status).json({erro:err.message});console.error(err);res.status(500).json({erro:'Erro interno no teste'});});
   await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
   base='http://127.0.0.1:'+server.address().port;
@@ -153,4 +153,52 @@ test('Fornecedor: plano, cliente com senha provisória e mensalidade sem duplica
   const reopened=await api('/fornecedor/cobrancas/'+bill.id,vendor,'PUT',{status:'ABERTA'});
   assert.equal(reopened.status,200);assert.equal(reopened.data.pago_em,null);
   assert.equal((await api('/fornecedor/planos/'+plan.data.id,vendor,'DELETE')).status,409);
+});
+
+test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, conclusão e reemissão',async()=>{
+  const p=fixture.president,local=fixture.pastor,teacher=fixture.leader,other=fixture.external;
+  const curr=await api('/discipulado/curriculos',p,'POST',{nome:'Formação teste',frequencia_minima:75,nota_minima:70,tentativas_prova:2});
+  assert.equal(curr.status,201,JSON.stringify(curr.data));
+  const cid=curr.data.id;
+  const m=await api('/discipulado/curriculos/'+cid+'/modulos',p,'POST',{nome:'Módulo teste'});
+  assert.equal(m.status,201,JSON.stringify(m.data));
+  const lid=await api('/discipulado/modulos/'+m.data.id+'/licoes',p,'POST',{titulo:'Lição teste',perguntas:[
+    {pergunta:'Questão A',opcoes:['Certa','Errada'],correta:0},{pergunta:'Questão B',opcoes:['Errada','Certa'],correta:1}
+  ]});
+  assert.equal(lid.status,201,JSON.stringify(lid.data));
+  const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+  const t=await api('/nivel4/turmas',local,'POST',{curriculo_id:cid,congregacao_id:fixture.g,nome:'Turma de teste',professor_id:teacher,data_inicio:today});
+  assert.equal(t.status,201,JSON.stringify(t.data));
+  const tp='/nivel4/turmas/'+t.data.id;
+  assert.equal((await api(tp+'/alunos',other)).status,404);
+  const enrolled=await api(tp+'/alunos',local,'POST',{pessoa_id:fixture.own});
+  assert.equal(enrolled.status,201,JSON.stringify(enrolled.data));
+  const ep='/nivel4/alunos/'+enrolled.data.id;
+  assert.equal((await api(tp+'/alunos/'+enrolled.data.id,local,'PUT',{status:'CONCLUIDO'})).status,400);
+  assert.equal((await api(ep+'/diploma',local,'POST',{})).status,400);
+  assert.equal((await api(tp+'/alunos',local,'POST',{pessoa_id:fixture.own})).status,409);
+  const schedule=await api(tp+'/aulas',teacher,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today});
+  assert.equal(schedule.status,201,JSON.stringify(schedule.data));
+  const ap='/nivel4/aulas/'+schedule.data.id;
+  assert.equal((await api(ap+'/chamada',other,'POST',{presencas:[{inscricao_id:enrolled.data.id,presente:true}]})).status,404);
+  const attendance=await api(ap+'/chamada',teacher,'POST',{presencas:[{inscricao_id:enrolled.data.id,presente:true}]});
+  assert.equal(attendance.status,200,JSON.stringify(attendance.data));
+  const assessment=await api(ep+'/avaliacao',teacher);
+  assert.equal(assessment.status,200,JSON.stringify(assessment.data));
+  assert.equal(assessment.data.frequencia,100);assert.equal(assessment.data.perguntas.length,2);
+  assert.ok(assessment.data.perguntas.every(q=>!('correta' in q)));
+  const wrong=await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[1,0]});
+  assert.equal(wrong.status,201,JSON.stringify(wrong.data));assert.equal(wrong.data.nota,0);assert.equal(wrong.data.aprovado,false);
+  assert.equal((await api(ep+'/concluir',teacher,'POST',{})).status,400);
+  const right=await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[0,1]});
+  assert.equal(right.status,201,JSON.stringify(right.data));assert.equal(right.data.nota,100);assert.equal(right.data.aprovado,true);
+  assert.equal((await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[0,1]})).status,409);
+  const finish=await api(ep+'/concluir',teacher,'POST',{});
+  assert.equal(finish.status,200,JSON.stringify(finish.data));
+  const diploma=await api(ep+'/diploma',teacher,'POST',{});
+  assert.equal(diploma.status,201,JSON.stringify(diploma.data));assert.ok(diploma.data.numero);
+  const again=await api(ep+'/diploma',teacher,'POST',{});
+  assert.equal(again.status,200,JSON.stringify(again.data));assert.equal(again.data.numero,diploma.data.numero);
+  assert.equal((await api(ep+'/diploma',other,'POST',{})).status,404);
+  assert.equal((await fetch(base+'/api/nivel4/seed-test',{headers:{Authorization:'Bearer '+gerarToken({id:teacher})}})).status,404);
 });
