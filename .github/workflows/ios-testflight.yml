@@ -1,12 +1,6 @@
 name: IDE+ - preparar TestFlight
 on:
   workflow_dispatch:
-  push:
-    branches: [flutter-piloto]
-    paths:
-      - '.github/workflows/ios-testflight.yml'
-      - 'flutter_app/sign_ios.sh'
-      - 'flutter_app/ios-testflight-request.txt'
 permissions:
   contents: read
 concurrency:
