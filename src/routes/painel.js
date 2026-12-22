@@ -100,7 +100,20 @@ router.get('/relatorio', async (req,res) => {
     COUNT(*) FILTER (WHERE p.data_conversao BETWEEN $6::date AND $7::date)::int AS conversoes_periodo,
     COUNT(*) FILTER (WHERE p.data_batismo BETWEEN $6::date AND $7::date)::int AS batismos_periodo,
     COUNT(*) FILTER (WHERE p.data_afastamento BETWEEN $6::date AND $7::date)::int AS afastamentos_periodo`;
-  const [totais,mensal,grupos,equipe,opcoes]=await Promise.all([
+  const atividades=`WITH pessoas_filtradas AS (SELECT p.id,p.denominacao_id FROM pessoas p WHERE ${where}),
+    registros AS (
+      SELECT a.pessoa_id,a.usuario_id,a.tipo,p.denominacao_id FROM pessoa_acompanhamentos a JOIN pessoas_filtradas p ON p.id=a.pessoa_id
+      WHERE a.data BETWEEN $6::date AND $7::date AND a.tipo IN ('CONTATO','VISITA','AULA')
+      UNION ALL
+      SELECT v.pessoa_id,v.usuario_id,'VISITA',p.denominacao_id FROM visitas v JOIN pessoas_filtradas p ON p.id=v.pessoa_id
+      WHERE v.data BETWEEN $6::date AND $7::date
+    )`;
+  const metricas=`COUNT(*) FILTER(WHERE tipo='VISITA')::int AS visitas,
+    COUNT(*) FILTER(WHERE tipo='CONTATO')::int AS contatos,
+    COUNT(*) FILTER(WHERE tipo='AULA')::int AS aulas,
+    COUNT(DISTINCT pessoa_id)::int AS pessoas_acompanhadas,
+    COUNT(*)::int AS atividades`;
+  const [totais,mensal,grupos,equipe,opcoes,produtividade,porAutor,pendencias]=await Promise.all([
     db.query(`SELECT ${counts} FROM pessoas p WHERE ${where}`,params),
     db.query(`WITH eventos AS (
       SELECT date_trunc('month',v.dia)::date AS mes,v.tipo,COUNT(*)::int AS total
@@ -122,9 +135,19 @@ router.get('/relatorio', async (req,res) => {
       FROM pessoas p JOIN cidades c ON c.id=p.cidade_id AND c.denominacao_id=p.denominacao_id
       LEFT JOIN usuarios pa ON pa.id=c.responsavel_id AND pa.denominacao_id=p.denominacao_id
       LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id
-      WHERE ${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)`,params.slice(0,5))
+      WHERE ${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)`,params.slice(0,5)),
+    db.query(`${atividades} SELECT ${metricas} FROM registros`,params),
+    db.query(`${atividades} SELECT a.usuario_id AS id,COALESCE(r.nome,'Sem autor identificado') AS nome,${metricas}
+      FROM registros a LEFT JOIN usuarios r ON r.id=a.usuario_id AND r.denominacao_id=a.denominacao_id
+      GROUP BY a.usuario_id,r.nome ORDER BY atividades DESC,nome`,params),
+    db.query(`SELECT COUNT(*) FILTER(WHERE p.proxima_acao_data < (NOW() AT TIME ZONE 'America/Recife')::date)::int AS atrasadas,
+      COUNT(*) FILTER(WHERE p.proxima_acao_data = (NOW() AT TIME ZONE 'America/Recife')::date)::int AS hoje,
+      COUNT(*) FILTER(WHERE p.proxima_acao_data IS NULL)::int AS sem_agendamento,
+      COUNT(*) FILTER(WHERE p.responsavel_id IS NULL)::int AS sem_responsavel
+      FROM pessoas p WHERE ${where} AND p.status NOT IN ('AFASTADO','BATIZADO')
+      AND $6::date <= $7::date`,params)
   ]);
-  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows,equipe:equipe.rows,opcoes:opcoes.rows});
+  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows,equipe:equipe.rows,opcoes:opcoes.rows,produtividade:produtividade.rows[0],produtividade_equipe:porAutor.rows,pendencias:pendencias.rows[0]});
 });
 
 // Primeiros passos: a ordem certa de configuração, conforme o que já foi feito

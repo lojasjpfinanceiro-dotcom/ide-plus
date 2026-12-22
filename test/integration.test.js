@@ -326,3 +326,23 @@ test('Painel gerencial filtra responsáveis e pastores sem ampliar escopo',async
   assert.equal(other.status,200);assert.equal(other.data.totais.convertidos,0);
   assert.equal((await api(path+'&pastor_id=invalid',fixture.pastor)).status,400);
 });
+
+
+test('Produtividade contabiliza visitas e registros sem duplicar pessoas',async()=>{
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
+  const path='/painel/relatorio?inicio='+today+'&fim='+today;
+  const before=await api(path,fixture.pastor);
+  assert.equal(before.status,200,JSON.stringify(before.data));
+  for(const tipo of ['VISITA','CONTATO','AULA']){
+    const r=await api('/acompanhamento/pessoas/'+fixture.own+'/registros',fixture.pastor,'POST',{tipo,data:today,observacao:'Registro de produtividade teste'});
+    assert.equal(r.status,201,JSON.stringify(r.data));
+  }
+  const after=await api(path,fixture.pastor);
+  assert.equal(after.status,200,JSON.stringify(after.data));
+  for(const k of ['visitas','contatos','aulas'])assert.equal(after.data.produtividade[k],before.data.produtividade[k]+1,k);
+  assert.equal(after.data.produtividade.atividades,before.data.produtividade.atividades+3);
+  assert.ok(after.data.produtividade.pessoas_acompanhadas-before.data.produtividade.pessoas_acompanhadas<=1);
+  assert.equal(after.data.produtividade_equipe.reduce((n,a)=>n+a.atividades,0),after.data.produtividade.atividades);
+  const external=await api(path,fixture.external);
+  assert.equal(external.status,200);assert.equal(external.data.produtividade.atividades,0);
+});

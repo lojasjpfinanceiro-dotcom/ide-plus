@@ -98,6 +98,9 @@ class _ReportsPageState extends State<ReportsPage>{
     final months=studyRows(report?['mensal']);
     final groups=studyRows(report?['grupos']);
     final team=studyRows(report?['equipe']);
+    final productivity=report?['produtividade'];
+    final pending=report?['pendencias'];
+    final authors=studyRows(report?['produtividade_equipe']);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
@@ -150,6 +153,22 @@ class _ReportsPageState extends State<ReportsPage>{
           Text('Acumulado: ${g['convertidos']} convertidos · ${g['discipulados']} discipulados · ${g['batizados']} batizados · ${g['afastados']} afastados'),
         ])))),
         const SizedBox(height:16),
+        if(productivity is Map)...[
+          Text('Produtividade no período',style:Theme.of(context).textTheme.titleLarge),
+          const Text('Registros realizados com as pessoas selecionadas. Cada pessoa é contada uma única vez no total; os autores podem acompanhar a mesma pessoa.'),
+          MetricWrap(data:productivity,labels:const {'visitas':'Visitas','contatos':'Contatos','aulas':'Aulas registradas','pessoas_acompanhadas':'Pessoas acompanhadas'}),
+          const SizedBox(height:12),
+          Text('Atividades por autor do registro',style:Theme.of(context).textTheme.titleMedium),
+          if(authors.isEmpty)const Text('Nenhuma atividade registrada neste período.'),
+          for(final a in authors)Card(child:ListTile(title:Text(a['nome']?.toString()??'Sem autor identificado'),subtitle:Text('Visitas: ${a['visitas']} · Contatos: ${a['contatos']} · Aulas: ${a['aulas']} · Pessoas: ${a['pessoas_acompanhadas']}'),trailing:Text('${a['atividades']}'))),
+        ],
+        if(pending is Map)...[
+          const SizedBox(height:16),
+          Text('Pendências atuais',style:Theme.of(context).textTheme.titleLarge),
+          const Text('Independentemente do período. Uma pessoa pode aparecer em mais de uma categoria.'),
+          MetricWrap(data:pending,labels:const {'atrasadas':'Ações atrasadas','hoje':'Ações para hoje','sem_agendamento':'Sem agendamento','sem_responsavel':'Sem responsável'}),
+          const SizedBox(height:16),
+        ],
         Text('Resultados por responsável',style:Theme.of(context).textTheme.titleLarge),
         if(team.isEmpty)const Text('Nenhum cadastro neste escopo.'),
         for(final r in team)Card(child:ListTile(title:Text(r['nome']?.toString()??'Sem responsável'),subtitle:Text('Conversões: ${r['conversoes_periodo']} · Batismos: ${r['batismos_periodo']} · Afastamentos: ${r['afastamentos_periodo']}'),trailing:Text('${r['convertidos']} total'))),

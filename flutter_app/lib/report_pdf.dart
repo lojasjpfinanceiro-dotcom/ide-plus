@@ -73,6 +73,22 @@ Future<Uint8List> buildReportPdf({required Map<String,dynamic> report,required S
       else _table(['Mês','Conversões','Batismos','Afastamentos'],[
         for(final m in months)[_month(m['mes']),_n(m,'convertidos'),_n(m,'batizados'),_n(m,'afastados')],
       ]),
+      if(report['produtividade'] is Map)...[
+        _heading('Produtividade no período'),
+        _table(['Visitas','Contatos','Aulas registradas','Pessoas acompanhadas'],[
+          [for(final k in ['visitas','contatos','aulas','pessoas_acompanhadas'])_n(report['produtividade'] as Map,k)],
+        ]),
+        _heading('Atividades por autor do registro'),
+        _table(['Autor','Visitas','Contatos','Aulas','Pessoas acompanhadas'],[
+          for(final a in _rows(report['produtividade_equipe']))[a['nome']?.toString()??'Sem autor identificado',for(final k in ['visitas','contatos','aulas','pessoas_acompanhadas'])_n(a,k)],
+        ]),
+      ],
+      if(report['pendencias'] is Map)...[
+        _heading('Pendências atuais (categorias podem se sobrepor)'),
+        _table(['Atrasadas','Hoje','Sem agendamento','Sem responsável'],[
+          [for(final k in ['atrasadas','hoje','sem_agendamento','sem_responsavel'])_n(report['pendencias'] as Map,k)],
+        ]),
+      ],
       _heading('Resultados por responsável'),
       if(_rows(report['equipe']).isEmpty)pw.Text('Nenhum cadastro neste escopo.',style:const pw.TextStyle(fontSize:9))
       else _table(['Responsável','Conversões no período','Batismos no período','Afastamentos no período','Convertidos total'],[for(final r in _rows(report['equipe']))[r['nome']?.toString()??'Sem responsável',for(final k in ['conversoes_periodo','batismos_periodo','afastamentos_periodo','convertidos'])_n(r,k)]]),
