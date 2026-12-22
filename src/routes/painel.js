@@ -102,10 +102,10 @@ router.get('/relatorio', async (req,res) => {
     COUNT(*) FILTER (WHERE p.data_afastamento BETWEEN $6::date AND $7::date)::int AS afastamentos_periodo`;
   const atividades=`WITH pessoas_filtradas AS (SELECT p.id,p.denominacao_id FROM pessoas p WHERE ${where}),
     registros AS (
-      SELECT a.pessoa_id,a.usuario_id,a.tipo,p.denominacao_id FROM pessoa_acompanhamentos a JOIN pessoas_filtradas p ON p.id=a.pessoa_id
+      SELECT a.pessoa_id,a.usuario_id,a.tipo,p.denominacao_id,a.data FROM pessoa_acompanhamentos a JOIN pessoas_filtradas p ON p.id=a.pessoa_id
       WHERE a.data BETWEEN $6::date AND $7::date AND a.tipo IN ('CONTATO','VISITA','AULA')
       UNION ALL
-      SELECT v.pessoa_id,v.usuario_id,'VISITA',p.denominacao_id FROM visitas v JOIN pessoas_filtradas p ON p.id=v.pessoa_id
+      SELECT v.pessoa_id,v.usuario_id,'VISITA',p.denominacao_id,v.data FROM visitas v JOIN pessoas_filtradas p ON p.id=v.pessoa_id
       WHERE v.data BETWEEN $6::date AND $7::date
     )`;
   const metricas=`COUNT(*) FILTER(WHERE tipo='VISITA')::int AS visitas,
@@ -113,7 +113,7 @@ router.get('/relatorio', async (req,res) => {
     COUNT(*) FILTER(WHERE tipo='AULA')::int AS aulas,
     COUNT(DISTINCT pessoa_id)::int AS pessoas_acompanhadas,
     COUNT(*)::int AS atividades`;
-  const [totais,mensal,grupos,equipe,opcoes,produtividade,porAutor,pendencias]=await Promise.all([
+  const [totais,mensal,grupos,equipe,opcoes,produtividade,porAutor,pendencias,prodMensal]=await Promise.all([
     db.query(`SELECT ${counts} FROM pessoas p WHERE ${where}`,params),
     db.query(`WITH eventos AS (
       SELECT date_trunc('month',v.dia)::date AS mes,v.tipo,COUNT(*)::int AS total
@@ -145,9 +145,14 @@ router.get('/relatorio', async (req,res) => {
       COUNT(*) FILTER(WHERE p.proxima_acao_data IS NULL)::int AS sem_agendamento,
       COUNT(*) FILTER(WHERE p.responsavel_id IS NULL)::int AS sem_responsavel
       FROM pessoas p WHERE ${where} AND p.status NOT IN ('AFASTADO','BATIZADO')
-      AND $6::date <= $7::date`,params)
+      AND $6::date <= $7::date`,params),
+    db.query(`${atividades}, agregado AS (SELECT date_trunc('month',data)::date AS mes,${metricas} FROM registros GROUP BY 1)
+      SELECT to_char(m,'YYYY-MM') AS mes,COALESCE(a.visitas,0)::int AS visitas,COALESCE(a.contatos,0)::int AS contatos,
+      COALESCE(a.aulas,0)::int AS aulas,COALESCE(a.pessoas_acompanhadas,0)::int AS pessoas_acompanhadas,COALESCE(a.atividades,0)::int AS atividades
+      FROM generate_series(date_trunc('month',$6::date),date_trunc('month',$7::date),INTERVAL '1 month') m
+      LEFT JOIN agregado a ON a.mes=m::date ORDER BY m`,params)
   ]);
-  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows,equipe:equipe.rows,opcoes:opcoes.rows,produtividade:produtividade.rows[0],produtividade_equipe:porAutor.rows,pendencias:pendencias.rows[0]});
+  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows,equipe:equipe.rows,opcoes:opcoes.rows,produtividade:produtividade.rows[0],produtividade_equipe:porAutor.rows,pendencias:pendencias.rows[0],produtividade_mensal:prodMensal.rows});
 });
 
 // Primeiros passos: a ordem certa de configuração, conforme o que já foi feito

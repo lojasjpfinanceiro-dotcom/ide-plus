@@ -346,3 +346,15 @@ test('Produtividade contabiliza visitas e registros sem duplicar pessoas',async(
   const external=await api(path,fixture.external);
   assert.equal(external.status,200);assert.equal(external.data.produtividade.atividades,0);
 });
+
+
+test('Evolução mensal de produtividade corresponde aos totais do período',async()=>{
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
+  const start=today.slice(0,7)+'-01';
+  const path='/painel/relatorio?inicio='+start+'&fim='+today;
+  for(const u of [fixture.pastor,fixture.leader,fixture.external]){
+    const r=await api(path,u);assert.equal(r.status,200,JSON.stringify(r.data));
+    assert.equal(r.data.produtividade_mensal.length,1);
+    for(const k of ['visitas','contatos','aulas','atividades','pessoas_acompanhadas'])assert.equal(r.data.produtividade_mensal[0][k],r.data.produtividade[k]);
+  }
+});

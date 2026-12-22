@@ -101,6 +101,7 @@ class _ReportsPageState extends State<ReportsPage>{
     final productivity=report?['produtividade'];
     final pending=report?['pendencias'];
     final authors=studyRows(report?['produtividade_equipe']);
+    final activityMonths=studyRows(report?['produtividade_mensal']);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
@@ -157,6 +158,10 @@ class _ReportsPageState extends State<ReportsPage>{
           Text('Produtividade no período',style:Theme.of(context).textTheme.titleLarge),
           const Text('Registros realizados com as pessoas selecionadas. Cada pessoa é contada uma única vez no total; os autores podem acompanhar a mesma pessoa.'),
           MetricWrap(data:productivity,labels:const {'visitas':'Visitas','contatos':'Contatos','aulas':'Aulas registradas','pessoas_acompanhadas':'Pessoas acompanhadas'}),
+          const SizedBox(height:12),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:ProductivityComparison(rows:activityMonths,title:'Evolução mensal das atividades',nameKey:'mes'))),
+          const SizedBox(height:12),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:ProductivityComparison(rows:authors,title:'Comparativo por autor',nameKey:'nome'))),
           const SizedBox(height:12),
           Text('Atividades por autor do registro',style:Theme.of(context).textTheme.titleMedium),
           if(authors.isEmpty)const Text('Nenhuma atividade registrada neste período.'),
@@ -240,6 +245,53 @@ class _MonthlyBarsState extends State<MonthlyBars>{
         Text('Mês selecionado: ${rows[index]['mes']}',style:const TextStyle(fontWeight:FontWeight.bold)),
         Text(labels.entries.map((e)=>'${e.value}: ${rows[index][e.key]}').join(' · ')),
       ],
+    ]);
+  }
+}
+
+
+class ProductivityComparison extends StatefulWidget {
+  const ProductivityComparison({super.key,required this.rows,required this.title,required this.nameKey});
+  final List<Map<String,dynamic>> rows;
+  final String title,nameKey;
+  @override
+  State<ProductivityComparison> createState()=>_ProductivityComparisonState();
+}
+class _ProductivityComparisonState extends State<ProductivityComparison>{
+  static const labels={'atividades':'Atividades','visitas':'Visitas','contatos':'Contatos','aulas':'Aulas','pessoas_acompanhadas':'Pessoas'};
+  String metric='atividades';
+  bool expanded=false;
+  int n(dynamic v)=>int.tryParse(v.toString())??0;
+  @override
+  Widget build(BuildContext context){
+    final rows=widget.rows.toList();
+    if(widget.nameKey=='nome')rows.sort((a,b)=>n(b[metric]).compareTo(n(a[metric])));
+    final max=rows.fold<int>(1,(m,r)=>math.max(m,n(r[metric])));
+    final limit=expanded?rows.length:math.min(8,rows.length);
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(widget.title,style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:8),
+      Wrap(spacing:6,runSpacing:4,children:[
+        for(final e in labels.entries)ChoiceChip(label:Text(e.value),selected:metric==e.key,onSelected:(_)=>setState(()=>metric=e.key)),
+      ]),
+      const SizedBox(height:8),
+      if(rows.isEmpty)const Text('Nenhuma atividade registrada neste período.'),
+      for(final r in rows.take(limit))InkWell(
+        onTap:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+          title:Text(r[widget.nameKey]?.toString()??'Sem autor identificado'),
+          content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            for(final e in labels.entries)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Text('${e.value}: ${n(r[e.key])}')),
+          ])),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))],
+        )),
+        child:Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Row(children:[Expanded(child:Text(r[widget.nameKey]?.toString()??'Sem autor identificado')),const SizedBox(width:8),Text('${n(r[metric])}',style:const TextStyle(fontWeight:FontWeight.bold))]),
+          const SizedBox(height:5),
+          LinearProgressIndicator(value:(n(r[metric])/max).clamp(0.0,1.0).toDouble(),minHeight:9,borderRadius:BorderRadius.circular(5)),
+        ])),
+      ),
+      if(rows.length>8)TextButton(onPressed:()=>setState(()=>expanded=!expanded),child:Text(expanded?'Mostrar menos':'Mostrar todos (${rows.length})')),
+      const Text('Toque em uma barra para ver os indicadores.',style:TextStyle(fontSize:12)),
     ]);
   }
 }
