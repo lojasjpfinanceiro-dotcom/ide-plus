@@ -142,8 +142,8 @@ class _StudyFieldsState extends State<StudyFields>{
     title:Text(widget.title),
     content:SizedBox(width:500,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
       for(final e in widget.labels.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(
-        controller:fields[e.key],enabled:!saving,decoration:InputDecoration(labelText:e.value),
-        keyboardType:widget.numbers.contains(e.key)?TextInputType.number:TextInputType.multiline,maxLines:widget.numbers.contains(e.key)||e.key=='nome'||e.key=='titulo'?1:3,
+        controller:fields[e.key],enabled:!saving,obscureText:e.key=='senha',decoration:InputDecoration(labelText:e.value),
+        keyboardType:widget.numbers.contains(e.key)?TextInputType.number:TextInputType.multiline,maxLines:widget.numbers.contains(e.key)||e.key=='nome'||e.key=='titulo'||e.key=='senha'||e.key=='email'?1:3,
         validator:(v){
           if(widget.requiredKeys.contains(e.key)&&(v??'').trim().isEmpty)return 'Campo obrigatório.';
           if(widget.numbers.contains(e.key)&&int.tryParse(v??'')==null)return 'Informe um número inteiro.';
@@ -327,6 +327,10 @@ class _ClassDetailState extends State<ClassDetail>{
       request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
     if(mounted&&saved==true)await load();
   }
+  Future<void> enableAccess(Map<String,dynamic> row)async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)','email':'E-mail opcional'},requiredKeys:const {'senha'},save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    if(mounted&&saved==true)await load();
+  }
   Future<void> assessment(Map<String,dynamic> row)async{
     final changed=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudentAssessment(student:row,request:widget.request));
     if(mounted&&changed==true)await load();
@@ -356,7 +360,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
           for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
             subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}'),
-            trailing:IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))),
+            trailing:IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined)),onTap:userLevel(widget.profile['nivel'])<=3&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),

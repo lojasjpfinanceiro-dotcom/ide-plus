@@ -57,6 +57,16 @@ async function autenticar(req, res, next) {
     return res.status(409).json({ erro: 'Sua cidade de atuação ainda não está definida. Fale com o administrador.' });
   }
 
+  // Aluno: lista fechada de rotas pessoais, independentemente de cargo ou permissões antigas.
+  if (u.nivel === 5) {
+    const caminho=req.originalUrl.split('?')[0];
+    const pessoal=/^\/api\/auth\/me\/?$/.test(caminho) && ['GET','PUT'].includes(req.method);
+    const leitura=/^\/api\/nivel4\/aluno\/me(?:\/certificado\/[1-9]\d*)?\/?$/.test(caminho) && req.method==='GET';
+    if(!pessoal&&!leitura)return res.status(403).json({erro:'Acesso exclusivo à área do aluno.'});
+    u.permissoes=[];
+    req.usuario=u;
+    return next();
+  }
   if (u.nivel <= 1) {
     u.permissoes = null; // acesso total
   } else {

@@ -493,6 +493,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget build(BuildContext context) {
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
+    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     return dashboard();
   }
 }

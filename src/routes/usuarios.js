@@ -160,6 +160,7 @@ router.put('/:id', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para alterar usuários.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+  if(alvo.nivel===5)return res.status(400).json({erro:'Conta de aluno não pode ser convertida em conta administrativa.'});
   const b = { ...req.body };
   const erro = await validar(req, b, alvo);
   if (erro) return res.status(400).json({ erro });
@@ -212,6 +213,7 @@ router.put('/:id/permissoes', async (req, res) => {
   if (!Array.isArray(req.body.permissoes)) return res.status(400).json({ erro: 'Informe a lista de permissões.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+  if(alvo.nivel===5)return res.status(400).json({erro:'Aluno não possui permissões administrativas.'});
   if (alvo.nivel === 1) return res.status(400).json({ erro: 'O Nível 1 tem acesso total.' });
   const lista = req.body.permissoes;
   const codigos=new Set((await db.query('SELECT codigo FROM permissoes')).rows.map(p=>p.codigo));

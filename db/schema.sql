@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS cargos (
 CREATE TABLE IF NOT EXISTS usuarios (
   id BIGSERIAL PRIMARY KEY,
   denominacao_id BIGINT REFERENCES denominacoes(id) ON DELETE CASCADE, -- NULL só no Nível 0
-  nivel SMALLINT NOT NULL CHECK (nivel BETWEEN 0 AND 4),
+  nivel SMALLINT NOT NULL CHECK (nivel BETWEEN 0 AND 5),
   nome VARCHAR(160) NOT NULL,
   email VARCHAR(180) NOT NULL,
   senha_hash VARCHAR(200) NOT NULL,
@@ -519,3 +519,7 @@ CREATE TABLE IF NOT EXISTS resumos_turma (
 
 -- Preserva a identificação e o conteúdo do diploma emitido, inclusive nas reimpressões.
 ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS dados_emissao JSONB;
+
+-- Nível 5: aluno, sem permissões administrativas.
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_nivel_check;
+ALTER TABLE usuarios ADD CONSTRAINT usuarios_nivel_check CHECK (nivel BETWEEN 0 AND 5);

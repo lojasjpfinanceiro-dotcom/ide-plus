@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'users.dart';
+import 'package:printing/printing.dart';
+import 'diploma_pdf.dart';
 import 'study.dart' show studyRows,studyDate;
 import 'materials.dart' show safeMaterialUrl;
 
 class StudentArea extends StatefulWidget{
-  const StudentArea({super.key,required this.request});
+  const StudentArea({super.key,required this.request,this.embedded=false});
+  final bool embedded;
   final UserRequest request;
   @override
   State<StudentArea> createState()=>_StudentAreaState();
@@ -26,11 +29,14 @@ class _StudentAreaState extends State<StudentArea>{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> certificate(Map<String,dynamic> row)async{
+    try{final r=await widget.request('/nivel4/aluno/me/certificado/${row['id']}','GET',null);final bytes=await buildDiplomaPdf(r);if(mounted)await Printing.sharePdf(bytes:bytes,filename:'IDE-certificado.pdf');}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
   @override
   Widget build(BuildContext context){
     final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
-    return AlertDialog(title:const Text('Minha área de aluno'),
-      content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final content=SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(loading)const LinearProgressIndicator(),
         if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
         if(!loading&&error==null)...[
@@ -43,7 +49,7 @@ class _StudentAreaState extends State<StudentArea>{
             if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
               LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
             Text("Nota: ${r['nota_prova']??'Não disponível'}"),
-            if(r['certificado']!=null)SelectableText("Certificado emitido: ${r['certificado']}"),
+            if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
                 ListTile(contentPadding:EdgeInsets.zero,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
@@ -59,7 +65,9 @@ class _StudentAreaState extends State<StudentArea>{
             const Divider(),
           ],
         ],
-      ]))),
+      ]));
+    if(widget.embedded)return Padding(padding:const EdgeInsets.all(16),child:Column(children:[Align(alignment:Alignment.centerRight,child:TextButton(onPressed:loading?null:load,child:const Text('Atualizar'))),Expanded(child:content)]));
+    return AlertDialog(title:const Text('Minha área de aluno'),content:SizedBox(width:600,child:content),
       actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))],
     );
   }

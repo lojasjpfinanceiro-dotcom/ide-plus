@@ -10,7 +10,7 @@ const { erro, id, transacao, data, texto } = require('../acompanhamento');
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 
 // ======================== Autenticação e Acesso ========================
-router.use(autenticar, exigirNivel(1,2,3,4));
+router.use(autenticar, (req,res,next)=>req.usuario.nivel===5?next():exigirNivel(1,2,3,4)(req,res,next));
 
 // Carrega turma com verificação de acesso (professor ou coordenador)
 async function carregarTurma(u, turmaId, client=db) {
@@ -121,6 +121,53 @@ router.get('/aluno/me',async(req,res)=>{
   res.json({matriculas:matriculas.rows,aulas:aulas.rows,materiais:materiais.rows});
 });
 
+// Coordenação habilita acesso exclusivamente para a pessoa da matrícula.
+router.post('/alunos/:alunoId/acesso',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>3||!pode(u,'usuarios.gerenciar')||!pode(u,'discipulado.turmas'))throw erro(403,'Somente a coordenação pode habilitar acesso.');
+  const {limparCpf,cpfValido}=require('../cpf');
+  const bcrypt=require('bcryptjs');
+  const senha=String(req.body.senha||'');
+  if(senha.length<8||Buffer.byteLength(senha)>72)throw erro(400,'Informe senha provisória de 8 a 72 bytes.');
+  const result=await transacao(async client=>{
+    const i=(await client.query('SELECT * FROM inscricoes_turma WHERE id=$1 FOR UPDATE',[id(req.params.alunoId)])).rows[0];
+    if(!i)throw erro(404,'Matrícula não encontrada.');
+    const t=await carregarTurma(u,i.turma_id,client);
+    if(!t)throw erro(404,'Matrícula não encontrada.');
+    const p=(await client.query('SELECT id,nome,cpf,telefone FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[i.pessoa_id,u.denominacao_id,t.cidade_id])).rows[0];
+    if(!p)throw erro(404,'Pessoa não encontrada.');
+    if(i.usuario_aluno_id)throw erro(409,'Esta matrícula já tem acesso vinculado.');
+    const cpf=limparCpf(p.cpf);
+    if(!cpf||!cpfValido(cpf))throw erro(400,'Atualize o CPF válido no cadastro da pessoa antes de habilitar o acesso.');
+    const email=String(req.body.email||'').trim().toLowerCase()||null;
+    if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'E-mail inválido.');
+    let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
+    if(conta){
+      if(conta.nivel!==5||!conta.ativo||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id))throw erro(409,'CPF já vinculado a uma conta incompatível. Procure a administração.');
+      if((await client.query('SELECT 1 FROM inscricoes_turma WHERE usuario_aluno_id=$1 AND pessoa_id<>$2 LIMIT 1',[conta.id,p.id])).rowCount)throw erro(409,'Conta vinculada a outra pessoa.');
+      // Não substitui senha ou e-mail de uma conta existente.
+    }else{
+      conta=(await client.query(`INSERT INTO usuarios(denominacao_id,nivel,nome,cpf,email,senha_hash,trocar_senha,cidade_id,telefone,criado_por)
+        VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8) RETURNING id`,[u.denominacao_id,p.nome,cpf,email,await bcrypt.hash(senha,10),t.cidade_id,p.telefone,u.id])).rows[0];
+    }
+    await client.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[conta.id,i.id]);
+    return {ok:true};
+  }).catch(e=>{if(e.code==='23505')throw erro(409,'CPF ou e-mail já cadastrado.');throw e;});
+  res.status(201).json(result);
+});
+router.get('/aluno/me/certificado/:id',async(req,res)=>{
+  const u=req.usuario;
+  const d=(await db.query(`SELECT d.numero_diploma,d.dados_emissao FROM diplomas d
+    JOIN inscricoes_turma i ON i.id=d.inscricao_id AND i.pessoa_id=d.pessoa_id AND i.turma_id=d.turma_id
+    JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
+    WHERE i.id=$1 AND i.usuario_aluno_id=$2 AND t.denominacao_id=$3 AND p.denominacao_id=$3
+      AND ($4::bigint IS NULL OR t.cidade_id=$4) AND p.cidade_id=t.cidade_id
+    ORDER BY d.id LIMIT 1`,[id(req.params.id),u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rows[0];
+  if(!d)throw erro(404,'Certificado não encontrado.');
+  if(!d.dados_emissao)throw erro(409,'Solicite a reemissão ao professor.');
+  res.json({...d.dados_emissao,numero:d.numero_diploma});
+});
+
 // Opções de docentes restritas à cidade e à autorização de gestão.
 router.get('/turmas/:id/professores',async(req,res)=>{
   const u=req.usuario,t=await carregarTurma(u,req.params.id);
@@ -228,7 +275,7 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
   const { rows } = await db.query(
-    `SELECT it.id, p.nome, p.cpf, p.telefone, p.foto, it.status, it.presenca_total_aulas, it.nota_prova,
+    `SELECT it.id, p.nome, p.cpf, p.telefone, p.foto, it.status, (it.usuario_aluno_id IS NOT NULL) AS acesso_vinculado, it.presenca_total_aulas, it.nota_prova,
             it.tentativas_prova, it.prova_concluida, it.data_conclusao,
             (SELECT COUNT(*) FROM presenca_aulas pa 
              JOIN aulas_ministradas am ON am.id = pa.aula_id 

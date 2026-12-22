@@ -395,3 +395,14 @@ test('Área do aluno só retorna matrículas explicitamente vinculadas ao login'
     assert.equal(other.status,200);assert.equal(other.data.matriculas.length,0);assert.equal(other.data.aulas.length,0);assert.equal(other.data.materiais.length,0);
   }finally{await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=NULL WHERE id=$1',[enrollment.id]);}
 });
+
+
+test('Nível 5 autentica mas não acessa nenhuma rota de gestão',async()=>{
+  const hash=await bcrypt.hash('senha-aluno-teste',4);
+  const u=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,5,$2,'Aluno teste','aluno5@fixture.invalid',$3)",[fixture.d,fixture.city,hash]);
+  assert.equal((await api('/auth/login',null,'POST',{login:'aluno5@fixture.invalid',senha:'senha-aluno-teste'})).status,200);
+  assert.equal((await api('/auth/me',u)).data.nivel,5);
+  assert.equal((await api('/nivel4/aluno/me',u)).status,200);
+  for(const path of ['/pessoas','/painel/resumo','/nivel4/turmas','/nivel4/professor/painel','/usuarios','/estrutura/cidades','/discipulado/curriculos'])assert.equal((await api(path,u)).status,403,path);
+  assert.equal((await api('/nivel4/aluno/me/certificado/1',u)).status,404);
+});
