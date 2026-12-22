@@ -1,0 +1,102 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ide_plus_flutter/people.dart';
+import 'package:ide_plus_flutter/vendor.dart';
+
+Future<void> openForm(WidgetTester tester, Widget child, {double width=320})async{
+  tester.view.devicePixelRatio=1;
+  tester.view.physicalSize=Size(width,720);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(ctx)=>Center(child:FilledButton(
+    onPressed:()=>showDialog<bool>(context:ctx,barrierDismissible:false,builder:(_)=>child),
+    child:const Text('Abrir formulário')))))));
+  await tester.tap(find.text('Abrir formulário'));
+  await tester.pumpAndSettle();
+  expect(find.byType(AlertDialog),findsOneWidget);
+  expect(tester.takeException(),isNull);
+}
+Future<void> typeField(WidgetTester tester,String label,String value)async{
+  final field=find.widgetWithText(TextFormField,label);
+  await tester.ensureVisible(field);
+  await tester.enterText(field,value);
+  await tester.pumpAndSettle();
+}
+Future<void> saveForm(WidgetTester tester,String label)async{
+  final button=find.widgetWithText(FilledButton,label);
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+Future<List<Map<String,dynamic>>> options(String path)async{
+  if(path=='/estrutura/cidades')return [{'id':'20','nome':'Cidade teste','congregacoes':[{'id':'30','nome':'Sede'}]}];
+  if(path.startsWith('/config?'))return [{'id':'40','nome':'Convite'}];
+  fail('Consulta inesperada: $path');
+}
+void main(){
+  testWidgets('Edição preserva origem desativada e dados não alterados',(tester)async{
+    Map<String,dynamic>? sent;
+    await openForm(tester,PersonForm(read:options,profile:{'nivel':2,'cidade_id':'20'},
+      initial:{'id':'1','cidade_id':'20','congregacao_id':'30','como_chegou_id':'41','nome':'Pessoa teste','endereco':'Rua teste','numero':'S/N','cpf':'12345678901','autoriza_dados':true,'data_conversao':'2025-01-10'},
+      save:(data)async{sent=data;}));
+    await typeField(tester,'Telefone / WhatsApp','81900000000');
+    await saveForm(tester,'Salvar alterações');
+    expect(sent,isNotNull);
+    expect(sent!['como_chegou_id'],'41');
+    expect(sent!['cpf'],'12345678901');
+    expect(sent!['nome'],'Pessoa teste');
+    expect(sent!['autoriza_dados'],true);
+    expect(sent!['telefone'],'81900000000');
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Cadastro não envia formulário incompleto nem CPF curto',(tester)async{
+    var calls=0;
+    await openForm(tester,PersonForm(read:options,profile:{'nivel':2,'cidade_id':'20'},save:(_)async{calls++;}));
+    await typeField(tester,'CPF','123');
+    await saveForm(tester,'Cadastrar');
+    expect(calls,0);
+    expect(find.text('Informe os 11 dígitos do CPF.'),findsOneWidget);
+    expect(find.text('Campo obrigatório'),findsWidgets);
+    expect(find.byType(AlertDialog),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Retorno envia somente a operação selecionada',(tester)async{
+    Map<String,dynamic>? sent;
+    await openForm(tester,PersonStageForm(person:{'nome':'Pessoa teste','status':'AFASTADO','etapa_antes_afastar':'BATIZADO'},options:const ['VOLTOU'],save:(body)async{sent=body;}));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registrar retorno').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Retornará à etapa anterior: Batizados.'),findsOneWidget);
+    await saveForm(tester,'Confirmar alteração');
+    expect(sent,{'status':'VOLTOU'});
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Plano recusa valor negativo e aceita decimal brasileiro',(tester)async{
+    Map<String,dynamic>? sent;
+    await openForm(tester,VendorForm(kind:'plano',row:null,clients:const [],plans:const [],
+      request:(path,method,body)async{expect(path,'/fornecedor/planos');expect(method,'POST');sent=body;return {'id':'10'};}));
+    await typeField(tester,'Nome do plano *','Plano teste');
+    await typeField(tester,'Mensalidade (R\$) *','-10');
+    await saveForm(tester,'Salvar');
+    expect(sent,isNull);
+    expect(find.text('Informe um valor válido.'),findsOneWidget);
+    await typeField(tester,'Mensalidade (R\$) *','99,90');
+    await saveForm(tester,'Salvar');
+    expect(sent!['preco_mensal'],99.9);
+    expect(sent!['nome'],'Plano teste');
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Cliente não salva quando falta administrador',(tester)async{
+    var calls=0;
+    await openForm(tester,VendorForm(kind:'cliente',row:null,clients:const [],plans:const [],
+      request:(path,method,body)async{calls++;return {}; }));
+    await typeField(tester,'Denominação *','Igreja teste');
+    await saveForm(tester,'Salvar');
+    expect(calls,0);
+    expect(find.text('Campo obrigatório.'),findsWidgets);
+    expect(find.byType(AlertDialog),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+}
