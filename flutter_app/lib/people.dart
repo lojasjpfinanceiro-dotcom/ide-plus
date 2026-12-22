@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'photos.dart';
 
 typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
 typedef SavePerson = Future<void> Function(Map<String, dynamic> data);
@@ -106,7 +107,7 @@ class _PeoplePageState extends State<PeoplePage> {
       const SizedBox(height: 10),
       if (people.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('Nenhuma pessoa encontrada.'))),
       ...people.map((p) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Card(child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        leading: PhotoAvatar(photo:p['foto']),
         title: Text(p['nome']?.toString() ?? 'Sem nome'),
         subtitle: Text([p['congregacao'], personStatuses[p['status']] ?? p['status']].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
         trailing: const Icon(Icons.chevron_right),
@@ -130,7 +131,8 @@ class _PersonFormState extends State<PersonForm> {
   final fields = {for (final k in ['nome','telefone','cpf','endereco','numero','bairro','observacao']) k: TextEditingController()};
   List<Map<String,dynamic>> cities = [], origins = [], congregations = [];
   String? city, congregation, origin, error;
-  bool loading = true, saving = false, consent = false;
+  bool loading = true, saving = false, consent = false, photoBusy = false;
+  String? photo;
   DateTime conversion = DateTime.now();
   DateTime? birth;
   int sequence = 0;
@@ -142,6 +144,7 @@ class _PersonFormState extends State<PersonForm> {
     if (p != null) {
       for (final e in fields.entries) { e.value.text = p[e.key]?.toString() ?? ''; }
       consent = p['autoriza_dados'] == true;
+      photo = p['foto']?.toString();
       birth = DateTime.tryParse(p['nascimento']?.toString().split('T').first ?? '');
       conversion = DateTime.tryParse(p['data_conversao']?.toString().split('T').first ?? '') ?? conversion;
     }
@@ -191,13 +194,13 @@ class _PersonFormState extends State<PersonForm> {
     if (mounted && d != null) setState(() { if (isBirth) { birth = d; } else { conversion = d; } });
   }
   Future<void> submit() async {
-    if (saving || loading || !(form.currentState?.validate() ?? false) || city == null) return;
+    if (saving || loading || photoBusy || !(form.currentState?.validate() ?? false) || city == null) return;
     setState(() { saving = true; error = null; });
     try {
       await widget.save({
         for (final e in fields.entries) e.key: e.value.text.trim(),
         'cidade_id': city, 'congregacao_id': congregation, 'como_chegou_id': origin,
-        'foto': widget.initial?['foto'],
+        'foto': photo,
         'data_conversao': date(conversion), 'nascimento': birth == null ? null : date(birth!), 'autoriza_dados': consent,
       });
       if (mounted) Navigator.pop(context, true);
@@ -215,12 +218,13 @@ class _PersonFormState extends State<PersonForm> {
         value: x['id'].toString(), child: Text(x['nome']?.toString() ?? '', overflow: TextOverflow.ellipsis))).toList(),
       onChanged: saving ? null : change, validator: (v) => v == null ? 'Selecione uma opção' : null));
   @override
-  Widget build(BuildContext context) => PopScope(canPop: !saving, child: AlertDialog(
+  Widget build(BuildContext context) => PopScope(canPop: !saving && !photoBusy, child: AlertDialog(
     title: Text(widget.initial == null ? 'Cadastrar convertido' : 'Alterar cadastro'),
     content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (loading) const LinearProgressIndicator(),
       if (president) choice('Cidade', city, cities, widget.initial == null ? selectCity : null),
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
+      PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('cpf','CPF'),
       OutlinedButton(onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : date(birth!)}')),
       OutlinedButton(onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${date(conversion)}')),
@@ -233,8 +237,8 @@ class _PersonFormState extends State<PersonForm> {
         title: const Text('A pessoa autorizou o uso dos seus dados pela igreja')),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     ])))),
-    actions: [TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
-      FilledButton(onPressed: loading || saving || city == null ? null : submit, child: Text(saving ? 'Salvando…' : widget.initial == null ? 'Cadastrar' : 'Salvar alterações'))],
+    actions: [TextButton(onPressed: saving || photoBusy ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
+      FilledButton(onPressed: loading || saving || photoBusy || city == null ? null : submit, child: Text(saving ? 'Salvando…' : widget.initial == null ? 'Cadastrar' : 'Salvar alterações'))],
   ));
 }
 
@@ -294,6 +298,8 @@ class _PersonDetailState extends State<PersonDetail> {
           if (error != null) ...[Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             TextButton(onPressed: loading || editing ? null : reload, child: const Text('Tentar novamente'))],
           if (data != null) ...[
+            Center(child:PhotoAvatar(photo:p['foto'],size:100)),
+            const SizedBox(height:12),
             Text('Etapa: ${personStatuses[p['status']] ?? p['status'] ?? '—'}'),
             Text('Cidade: ${p['cidade'] ?? '—'}'),
             Text('Congregação: ${p['congregacao'] ?? '—'}'),
