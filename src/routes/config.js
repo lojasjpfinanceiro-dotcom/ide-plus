@@ -3,7 +3,7 @@
 const router = require('express').Router();
 const db = require('../db');
 const { autenticar, exigirNivel, pode } = require('../auth');
-const { id, erro } = require('../acompanhamento');
+const { id, erro, texto } = require('../acompanhamento');
 
 router.use(autenticar, exigirNivel(1, 2, 3, 4));
 
@@ -19,7 +19,7 @@ router.get('/tipos', (req, res) => res.json(TIPOS));
 // Itens efetivos para quem está logado
 router.get('/', async (req, res) => {
   const u = req.usuario;
-  const cidadeId = u.nivel === 1 && req.query.cidade_id ? id(req.query.cidade_id,'Cidade') : u.cidade_id;
+  const cidadeId = u.nivel === 1 ? (req.query.cidade_id ? id(req.query.cidade_id,'Cidade') : null) : u.cidade_id;
   if (u.nivel === 1 && req.query.cidade_id && !(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidadeId,u.denominacao_id])).rowCount)
     throw erro(400,'Cidade inválida.');
   const tipo = TIPOS[req.query.tipo] ? req.query.tipo : null;
@@ -35,7 +35,7 @@ router.get('/', async (req, res) => {
     [u.denominacao_id, cidadeId, tipo, u.nivel === 1 && req.query.cidade_id ? 2 : u.nivel]);
   // Para os níveis 3 e 4 (e para uso em formulários) só vale o que está ativo
   const soAtivos = req.query.ativos === '1' || u.nivel >= 3;
-  res.json(soAtivos ? rows.filter(r => r.ativo && !(u.nivel > 1 && r.desativado_na_cidade)) : rows);
+  res.json(soAtivos ? rows.filter(r => r.ativo && !r.desativado_na_cidade) : rows);
 });
 
 function podeMexer(u, item) {
@@ -46,12 +46,13 @@ function podeMexer(u, item) {
 router.post('/', exigirNivel(1, 2), async (req, res) => {
   const u = req.usuario;
   if (!pode(u, 'config.gerenciar')) return res.status(403).json({ erro: 'Você não tem permissão para alterar configurações.' });
-  const { tipo, nome } = req.body;
-  if (!TIPOS[tipo] || !nome) return res.status(400).json({ erro: 'Informe o tipo e o nome.' });
+  const { tipo } = req.body;
+  const nome = texto(req.body.nome, 120, 'Nome da opção', true);
+  if (!Object.hasOwn(TIPOS,tipo) || !nome) return res.status(400).json({ erro: 'Informe o tipo e o nome.' });
   if (u.nivel === 2 && !u.cidade_id) return res.status(409).json({ erro: 'Seu usuário ainda não tem cidade definida.' });
   const { rows } = await db.query(
     'INSERT INTO config_itens (denominacao_id, cidade_id, tipo, nome, criado_por) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-    [u.denominacao_id, u.nivel === 1 ? null : u.cidade_id, tipo, String(nome).trim(), u.id]);
+    [u.denominacao_id, u.nivel === 1 ? null : u.cidade_id, tipo, nome, u.id]);
   res.status(201).json(rows[0]);
 });
 
@@ -65,7 +66,7 @@ router.put('/:id', exigirNivel(1, 2), async (req, res) => {
   if (!item) return res.status(404).json({ erro: 'Item não encontrado.' });
   if (!podeMexer(req.usuario, item)) return res.status(403).json({ erro: 'Este item é do padrão. Você pode desativá-lo na sua cidade.' });
   await db.query('UPDATE config_itens SET nome = COALESCE($1, nome), ativo = COALESCE($2, ativo) WHERE id = $3',
-    [req.body.nome || null, typeof req.body.ativo === 'boolean' ? req.body.ativo : null, item.id]);
+    [req.body.nome === undefined ? null : texto(req.body.nome,120,'Nome da opção',true), typeof req.body.ativo === 'boolean' ? req.body.ativo : null, item.id]);
   res.json({ ok: true });
 });
 
@@ -81,6 +82,7 @@ router.delete('/:id', exigirNivel(1, 2), async (req, res) => {
 router.post('/:id/cidade', exigirNivel(2), async (req, res) => {
   const u = req.usuario;
   if (!pode(u, 'config.gerenciar')) return res.status(403).json({ erro: 'Você não tem permissão para alterar configurações.' });
+  if (!u.cidade_id) throw erro(409,'Seu usuário ainda não tem cidade definida.');
   const item = await buscar(req);
   if (!item || item.cidade_id !== null) return res.status(404).json({ erro: 'Item do padrão não encontrado.' });
   if (req.body.ativo === false) {
