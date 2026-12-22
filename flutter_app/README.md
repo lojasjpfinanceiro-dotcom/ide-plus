@@ -82,6 +82,25 @@ O aplicativo precisa de internet e usa a mesma API; não possui banco offline.
 Antes de distribuir, valide login e níveis de acesso, câmera, galeria,
 materiais, chamada, PDF e certificados com contas de teste autorizadas.
 
+
+### Preparação TestFlight (conta Apple ativa)
+O workflow `ios-testflight.yml` verifica Xcode 26, testes e compilação do iOS.
+Por padrão ele **não assina nem envia** o app. Com autorização do titular e após
+criar o registro do app no App Store Connect, configure no GitHub Actions:
+- Variables: APPLE_TEAM_ID, APPLE_BUNDLE_ID (identificador explícito registrado na Apple).
+- Secrets: APPLE_CERTIFICATE_BASE64 (P12 Apple Distribution com chave privada),
+  APPLE_CERTIFICATE_PASSWORD, APPLE_PROFILE_BASE64 (perfil App Store Connect).
+- Só depois de conferir os valores, habilite IDE_IOS_SIGNING_ENABLED=true.
+Não envie os arquivos ou senhas pelo chat e não os grave no Git.
+O script usa um keychain temporário, valida perfil/identificador/validade,
+e exporta um IPA; o material de assinatura é removido ao final.
+Para acionar o workflow na branch piloto, faça uma alteração autorizada em
+`flutter_app/ios-testflight-request.txt`. O botão Run workflow poderá exigir que
+o workflow também exista na branch padrão; a main não é alterada neste piloto.
+O envio à Apple será uma etapa separada, com aprovação do titular; o workflow
+não faz upload para App Store Connect automaticamente. Após upload, processamento
+e requisitos da Apple, convide o usuário para testar pelo TestFlight.
+
 ## Roteiro de validação
 - Entrar com CPF e e-mail válidos; testar senha inválida sem exceder o limite do servidor.
 - Confirmar perfil, nível, denominação e cidade.
