@@ -52,6 +52,10 @@ class _StudyPageState extends State<StudyPage>{
     await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>ClassDetail(row:c,request:widget.request,read:widget.read,profile:widget.profile,upload:widget.upload,resolve:widget.resolve));
     if(mounted)await reload();
   }
+  Future<void> manageClass(Map<String,dynamic> row)async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ClassManagement(row:row,request:widget.request));
+    if(mounted&&saved==true)await reload();
+  }
   Future<void> newClass()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>NewClassForm(
       curricula:curricula,request:widget.request,read:widget.read,profile:widget.profile));
@@ -78,7 +82,7 @@ class _StudyPageState extends State<StudyPage>{
         ...classes.map((c)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
           leading:const Icon(Icons.groups_outlined),title:Text(c['nome']?.toString()??'Turma'),
           subtitle:Text([c['curriculo_nome'],c['professor_nome'],c['status'],'${c['total_alunos']??0} aluno(s)'].where((x)=>x!=null).join(' · ')),
-          trailing:const Icon(Icons.chevron_right),onTap:()=>openClass(c),
+          trailing:canCreateClass&&level<=3?IconButton(tooltip:'Gerenciar turma',onPressed:()=>manageClass(c),icon:const Icon(Icons.settings_outlined)):const Icon(Icons.chevron_right),onTap:()=>openClass(c),
         )))),
       ]else...[
         if(curricula.isEmpty)const Text('Nenhum currículo disponível.'),
@@ -215,15 +219,16 @@ class NewClassForm extends StatefulWidget{
   State<NewClassForm> createState()=>_NewClassFormState();
 }
 class _NewClassFormState extends State<NewClassForm>{
-  final name=TextEditingController();
+  final name=TextEditingController(), minimum=TextEditingController(text:'2');
   List<Map<String,dynamic>> teachers=[],congs=[];
-  String? curriculum,teacher,cong,error;
+  String? curriculum,teacher,assistant,cong,error;
   DateTime start=DateTime.now();
+  DateTime? end;
   bool loading=true,saving=false;
   @override
   void initState(){super.initState();load();}
   @override
-  void dispose(){name.dispose();super.dispose();}
+  void dispose(){name.dispose();minimum.dispose();super.dispose();}
   Future<void> load()async{
     try{
       final city=userId(widget.profile['cidade_id']);
@@ -240,15 +245,17 @@ class _NewClassFormState extends State<NewClassForm>{
     finally{if(mounted){setState(()=>loading=false);}}
   }
   Widget select(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> change,{bool optional=false})=>Padding(
-    padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
+    padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
       items:[if(optional)const DropdownMenuItem(value:'',child:Text('Sem seleção')),...rows.map((x)=>DropdownMenuItem(value:userId(x['id']),child:Text(x['nome']?.toString()??'',overflow:TextOverflow.ellipsis)))],
       onChanged:saving||loading?null:(v)=>change(userId(v))));
   Future<void> save()async{
     if(saving||loading)return;
+    final count=int.tryParse(minimum.text.trim());
+    if(count==null||count<1||count>500||end!=null&&end!.isBefore(start)){setState(()=>error='Confira a quantidade mínima e o período da turma.');return;}
     if(name.text.trim().isEmpty||curriculum==null||teacher==null){setState(()=>error='Informe nome, currículo e professor.');return;}
     setState((){saving=true;error=null;});
     try{
-      await widget.request('/nivel4/turmas','POST',{'nome':name.text.trim(),'curriculo_id':curriculum,'professor_id':teacher,'congregacao_id':cong,'data_inicio':isoDate(start)});
+      await widget.request('/nivel4/turmas','POST',{'nome':name.text.trim(),'curriculo_id':curriculum,'professor_id':teacher,'co_professor_id':assistant,'congregacao_id':cong,'data_inicio':isoDate(start),'data_fim':end==null?null:isoDate(end!),'minimo_alunos':count});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
@@ -259,9 +266,13 @@ class _NewClassFormState extends State<NewClassForm>{
       TextField(controller:name,enabled:!saving,decoration:const InputDecoration(labelText:'Nome da turma *')),
       const SizedBox(height:12),
       select('Currículo *',curriculum,widget.curricula.where((c)=>c['ativo']!=false&&c['desativado_na_cidade']!=true).toList(),(v)=>setState(()=>curriculum=v)),
-      select('Professor *',teacher,teachers,(v)=>setState(()=>teacher=v)),
+      select('Professor *',teacher,teachers,(v)=>setState((){teacher=v;if(assistant==v){assistant=null;}})),
+      select('Professor auxiliar',assistant,teachers.where((u)=>userId(u['id'])!=teacher).toList(),(v)=>setState(()=>assistant=v),optional:true),
+      TextField(controller:minimum,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Mínimo de alunos')),
+      const SizedBox(height:12),
       select('Congregação',cong,congs,(v)=>setState(()=>cong=v),optional:true),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>start=d);},child:Text('Início: ${isoDate(start)}')),
+      OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:end??start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null){setState(()=>end=d);}},child:Text('Término: ${end==null?'Não definido':isoDate(end!)}')),
       if(error!=null)Text(error!),
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||teacher==null?null:save,child:const Text('Cadastrar'))],
   ));
@@ -316,6 +327,7 @@ class _ClassDetailState extends State<ClassDetail>{
     title:Text(widget.row['nome']?.toString()??'Turma'),
     content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}'),
+      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassResults(path:path,request:widget.request)),icon:const Icon(Icons.bar_chart),label:const Text('Frequência e desempenho')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
@@ -334,7 +346,7 @@ class _ClassDetailState extends State<ClassDetail>{
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
-            title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
+            title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
             trailing:IconButton(tooltip:'Registrar chamada',onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined))),
         ],
       ],
@@ -402,13 +414,16 @@ class LessonSchedule extends StatefulWidget{
 class _LessonScheduleState extends State<LessonSchedule>{
   List<Map<String,dynamic>> options=[];
   String? selected,error;
-  final local=TextEditingController();
+  final local=TextEditingController(),link=TextEditingController();
   DateTime date=DateTime.now();
+  String type='PRESENCIAL';
+  TimeOfDay? startTime,endTime;
+  String clock(TimeOfDay t)=>'${t.hour.toString().padLeft(2,'0')}:${t.minute.toString().padLeft(2,'0')}';
   bool loading=true,saving=false;
   @override
   void initState(){super.initState();load();}
   @override
-  void dispose(){local.dispose();super.dispose();}
+  void dispose(){local.dispose();link.dispose();super.dispose();}
   Future<void> load()async{
     try{
       final r=await widget.request('/discipulado/curriculos/${widget.curriculum}','GET',null);
@@ -420,19 +435,27 @@ class _LessonScheduleState extends State<LessonSchedule>{
   Future<void> save()async{
     final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
     if(l==null||saving)return;
+    if((startTime==null)!=(endTime==null)||startTime!=null&&clock(endTime!).compareTo(clock(startTime!))<=0){setState(()=>error='Informe os dois horários em ordem.');return;}
     setState((){saving=true;error=null;});
-    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':'PRESENCIAL','local':local.text.trim()});
+    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':type,'local':local.text.trim(),'hora_inicio':startTime==null?null:clock(startTime!),'hora_fim':endTime==null?null:clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim()});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
-    title:const Text('Agendar aula presencial'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    title:const Text('Agendar aula'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       if(loading)const LinearProgressIndicator(),
       DropdownButtonFormField<String>(initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'Lição'),items:options.map((l)=>DropdownMenuItem(value:userId(l['id']),child:Text(l['label'].toString(),overflow:TextOverflow.ellipsis))).toList(),
         onChanged:saving||loading?null:(v)=>setState(()=>selected=v)),
       const SizedBox(height:12),
+      DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:const [DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),DropdownMenuItem(value:'ONLINE',child:Text('Online')),DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
+      const SizedBox(height:12),
       TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
+      if(type!='PRESENCIAL')TextField(controller:link,enabled:!saving,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Link HTTPS da aula')),
+      Wrap(spacing:8,children:[
+        OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:startTime??const TimeOfDay(hour:19,minute:0));if(mounted&&t!=null){setState(()=>startTime=t);}},child:Text('Início: ${startTime==null?'Selecionar':clock(startTime!)}')),
+        OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:endTime??const TimeOfDay(hour:20,minute:0));if(mounted&&t!=null){setState(()=>endTime=t);}},child:Text('Fim: ${endTime==null?'Selecionar':clock(endTime!)}')),
+      ]),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>date=d);},child:Text('Data: ${isoDate(date)}')),
       if(error!=null)Text(error!),
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||selected==null?null:save,child:const Text('Salvar'))],
@@ -480,4 +503,104 @@ class _AttendanceFormState extends State<AttendanceForm>{
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
       FilledButton(onPressed:saving||loading||students.isEmpty?null:save,child:const Text('Salvar chamada'))],
   ));
+}
+
+class ClassManagement extends StatefulWidget{
+  const ClassManagement({super.key,required this.row,required this.request});
+  final Map<String,dynamic> row;
+  final UserRequest request;
+  @override
+  State<ClassManagement> createState()=>_ClassManagementState();
+}
+class _ClassManagementState extends State<ClassManagement>{
+  late final TextEditingController name,minimum;
+  String? teacher,assistant,error;
+  late String status;
+  DateTime? end;
+  bool loading=true,saving=false;
+  List<Map<String,dynamic>> teachers=[];
+  String get path=>'/nivel4/turmas/${widget.row['id']}';
+  @override
+  void initState(){super.initState();name=TextEditingController(text:widget.row['nome'].toString());minimum=TextEditingController(text:(widget.row['minimo_alunos']??2).toString());teacher=userId(widget.row['professor_id']);assistant=userId(widget.row['co_professor_id']);status=widget.row['status'].toString();end=DateTime.tryParse(studyDate(widget.row['data_fim']));load();}
+  @override
+  void dispose(){name.dispose();minimum.dispose();super.dispose();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{final r=await widget.request('$path/professores','GET',null);if(mounted){setState(()=>teachers=studyRows(r['professores']));}}
+    catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
+  Widget select(String label,String? value,ValueChanged<String?> change,{bool optional=false})=>DropdownButtonFormField<String>(
+    key:ValueKey('$label-$value'),initialValue:value??'',isExpanded:true,decoration:InputDecoration(labelText:label),
+    items:[if(optional)const DropdownMenuItem(value:'',child:Text('Sem auxiliar')),
+      if(value!=null&&!teachers.any((t)=>userId(t['id'])==value))DropdownMenuItem(value:value,enabled:false,child:const Text('Docente atual indisponível')),
+      for(final t in teachers.where((t)=>!optional||userId(t['id'])!=teacher))DropdownMenuItem(value:userId(t['id']),child:Text(t['nome'].toString(),overflow:TextOverflow.ellipsis))],
+    onChanged:loading||saving?null:(v)=>change(userId(v)));
+  Future<void> save()async{
+    final n=int.tryParse(minimum.text.trim());
+    if(name.text.trim().isEmpty||n==null||n<1||n>500||teacher==null||teacher==assistant){setState(()=>error='Confira nome, docentes e mínimo de alunos.');return;}
+    if(saving||loading)return;
+    setState((){saving=true;error=null;});
+    try{await widget.request(path,'PUT',{'nome':name.text.trim(),'minimo_alunos':n,'status':status,'data_fim':end==null?null:isoDate(end!),if(teacher!=userId(widget.row['professor_id']))'professor_id':teacher,if(assistant!=userId(widget.row['co_professor_id']))'co_professor_id':assistant});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(title:const Text('Gerenciar turma'),content:SizedBox(width:480,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    if(loading||saving)const LinearProgressIndicator(),
+    TextField(controller:name,enabled:!saving,decoration:const InputDecoration(labelText:'Nome da turma')),
+    const SizedBox(height:12),
+    select('Professor titular',teacher,(v)=>setState((){teacher=v;if(assistant==v){assistant=null;}})),
+    const SizedBox(height:12),
+    select('Professor auxiliar',assistant,(v)=>setState(()=>assistant=v),optional:true),
+    const SizedBox(height:12),
+    DropdownButtonFormField<String>(initialValue:status,isExpanded:true,decoration:const InputDecoration(labelText:'Situação'),items:[for(final s in ['PLANEJAMENTO','ATIVA','PAUSADA','CONCLUIDA','CANCELADA'])DropdownMenuItem(value:s,child:Text(s))],onChanged:saving?null:(v)=>setState(()=>status=v!)),
+    TextField(controller:minimum,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Mínimo de alunos')),
+    OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:end??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null){setState(()=>end=d);}},child:Text('Término: ${end==null?'Não definido':isoDate(end!)}')),
+    if(end!=null)TextButton(onPressed:saving?null:()=>setState(()=>end=null),child:const Text('Remover previsão de término')),
+    const Text('A substituição mantém matrículas, aulas, presenças e provas.'),
+    if(error!=null)...[Text(error!),if(teachers.isEmpty)TextButton(onPressed:load,child:const Text('Recarregar docentes'))],
+  ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||teachers.isEmpty?null:save,child:const Text('Salvar'))]));
+}
+
+class ClassResults extends StatefulWidget{
+  const ClassResults({super.key,required this.path,required this.request});
+  final String path;
+  final UserRequest request;
+  @override
+  State<ClassResults> createState()=>_ClassResultsState();
+}
+class _ClassResultsState extends State<ClassResults>{
+  List<Map<String,dynamic>> presence=[],scores=[];
+  Map<String,dynamic> summary={};
+  bool loading=true;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{
+      final r=await Future.wait([for(final p in ['resumo','relatorio/presenca','relatorio/desempenho'])widget.request('${widget.path}/$p','GET',null)]);
+      if(mounted){setState((){summary=Map<String,dynamic>.from(r[0]['resumo'] as Map);presence=studyRows(r[1]['presenca']);scores=studyRows(r[2]['desempenho']);});}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
+  @override
+  Widget build(BuildContext context)=>AlertDialog(title:const Text('Resultados da turma'),content:SizedBox(width:550,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    if(loading)const LinearProgressIndicator(),
+    if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+    if(!loading&&error==null)...[
+      Text('Aulas ministradas: ${summary['aulas_ministradas']??0}/${summary['total_aulas_planejadas']??0}'),
+      Text('Alunos concluídos: ${summary['alunos_concluidos']??0}'),
+      Text('Média de notas: ${summary['media_notas']??'—'}'),
+      const Divider(),
+      const Text('Frequência individual',style:TextStyle(fontWeight:FontWeight.bold)),
+      if(presence.isEmpty)const Text('Nenhum aluno.'),
+      for(final p in presence)ListTile(contentPadding:EdgeInsets.zero,title:Text(p['nome'].toString()),subtitle:Text('${p['total_presencas']} de ${p['total_aulas']} aulas confirmadas · ${p['status']}'),trailing:Text(p['percentual_presenca']==null?'—':'${p['percentual_presenca']}%')),
+      const Divider(),
+      const Text('Desempenho nas provas',style:TextStyle(fontWeight:FontWeight.bold)),
+      if(scores.isEmpty)const Text('Nenhum resultado.'),
+      for(final s in scores)ListTile(contentPadding:EdgeInsets.zero,title:Text(s['nome'].toString()),subtitle:Text('${s['total_tentativas']} tentativa(s)'),trailing:Text(s['melhor_nota']?.toString()??'—')),
+    ],
+  ]))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
