@@ -4,9 +4,10 @@ import 'study.dart' show studyRows,isoDate,ClassDetail;
 import 'people.dart';
 import 'campaigns.dart';
 import 'materials.dart';
+import 'tasks.dart';
 
 const eventCategories={'CULTO':'Culto','REUNIAO':'Reunião','CONGRESSO':'Congresso','EVENTO':'Evento especial','ADMINISTRATIVO':'Administrativo'};
-const agendaTypes={'ACAO':'Acompanhamento','CAMPANHA':'Campanha','AULA':'Aula',...eventCategories};
+const agendaTypes={'ACAO':'Acompanhamento','CAMPANHA':'Campanha','AULA':'Aula','TAREFA':'Tarefa',...eventCategories};
 const agendaWeek=['D','S','T','Q','Q','S','S'];
 const agendaMonths=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 class AgendaPage extends StatefulWidget{
@@ -95,7 +96,9 @@ class _AgendaPageState extends State<AgendaPage>{
     setState(()=>opening=true);
     try{
       final id=e['referencia'].toString();
-      if(eventCategories.containsKey(e['tipo'])){
+      if(e['tipo']=='TAREFA'){
+        await showDialog<void>(context:context,builder:(_)=>TaskDetail(request:widget.request,id:id));
+      }else if(eventCategories.containsKey(e['tipo'])){
         final result=await widget.request('/acompanhamento/agenda/eventos/$id','GET',null);
         if(!mounted)return;
         final row=Map<String,dynamic>.from(result['evento'] as Map);

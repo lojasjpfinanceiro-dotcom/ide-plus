@@ -87,11 +87,18 @@ router.get('/agenda',async(req,res)=>{
     UNION ALL
     SELECT ev.categoria,ev.id,ev.titulo,ev.descricao,ev.inicio,ev.fim,ev.hora_inicio,ev.hora_fim,
       ev.cidade_id,ci.nome,g.nome,r.nome,ev.status,ev.local
-    FROM agenda_eventos ev JOIN cidades ci ON ci.id=ev.cidade_id
+    FROM agenda_eventos_administrativos ev JOIN cidades ci ON ci.id=ev.cidade_id
       LEFT JOIN congregacoes g ON g.id=ev.congregacao_id LEFT JOIN usuarios r ON r.id=ev.responsavel_id
     WHERE ev.denominacao_id=$1 AND ($2::bigint IS NULL OR ev.cidade_id=$2)
       AND ($3::bigint IS NULL OR ev.criado_por=$3 OR ev.responsavel_id=$3)
       AND ev.inicio<=$5 AND ev.fim>=$4
+    UNION ALL
+    SELECT 'TAREFA',ta.id,ta.titulo,NULL::text,ta.prazo,ta.prazo,NULL::time,NULL::time,
+      ta.cidade_id,ci.nome,NULL::text,r.nome,ta.status,NULL::text
+    FROM tarefas_equipes ta JOIN cidades ci ON ci.id=ta.cidade_id LEFT JOIN usuarios r ON r.id=ta.responsavel_id
+    WHERE ta.denominacao_id=$1 AND ($2::bigint IS NULL OR ta.cidade_id=$2)
+      AND ($3::bigint IS NULL OR ta.responsavel_id=$3 OR ta.criado_por=$3)
+      AND ta.prazo BETWEEN $4 AND $5 AND ta.status NOT IN ('CONCLUIDA','CANCELADA')
   ) SELECT *,COUNT(*) OVER()::int AS total FROM agenda WHERE ($6::bigint IS NULL OR cidade_id=$6)
     ORDER BY inicio,hora_inicio NULLS FIRST,tipo,titulo,referencia LIMIT 1000`,
     [...e.valores,inicio,fim,cidade,u.nivel===4||pode(u,'discipulado.turmas')]);
@@ -101,7 +108,7 @@ const categoriasAgenda=['CULTO','REUNIAO','CONGRESSO','EVENTO','ADMINISTRATIVO']
 const situacoesAgenda=['PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO'];
 const gerenciaAgenda=u=>u.nivel<=3&&pode(u,'agenda.gerenciar');
 async function eventoAgenda(u,k,client=db){
- const ev=(await client.query(`SELECT * FROM agenda_eventos WHERE id=$1 AND denominacao_id=$2
+ const ev=(await client.query(`SELECT * FROM agenda_eventos_administrativos WHERE id=$1 AND denominacao_id=$2
  AND ($3::bigint IS NULL OR cidade_id=$3) AND ($4::bigint IS NULL OR criado_por=$4 OR responsavel_id=$4)
  ${client!==db?'FOR UPDATE':''}`,[id(k),u.denominacao_id,u.nivel===1?null:u.cidade_id,u.nivel===4?u.id:null])).rows[0];
  if(!ev)throw erro(404,'Evento não encontrado.');
@@ -141,7 +148,7 @@ router.post('/agenda/eventos',async(req,res)=>{
  const u=req.usuario;if(!gerenciaAgenda(u))throw erro(403,'Sem permissão para gerenciar eventos.');
  const result=await transacao(async client=>{
  const values=await validarEvento(u,req.body,client);
- return (await client.query(`INSERT INTO agenda_eventos(cidade_id,congregacao_id,responsavel_id,categoria,titulo,descricao,inicio,fim,hora_inicio,hora_fim,local,status,denominacao_id,criado_por)
+ return (await client.query(`INSERT INTO agenda_eventos_administrativos(cidade_id,congregacao_id,responsavel_id,categoria,titulo,descricao,inicio,fim,hora_inicio,hora_fim,local,status,denominacao_id,criado_por)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,[...values,u.denominacao_id,u.id])).rows[0];
  });
  res.status(201).json(result);
@@ -151,9 +158,72 @@ router.put('/agenda/eventos/:id',async(req,res)=>{
  await transacao(async client=>{
  const ev=await eventoAgenda(u,req.params.id,client);
  const values=await validarEvento(u,req.body,client);
- await client.query(`UPDATE agenda_eventos SET cidade_id=$1,congregacao_id=$2,responsavel_id=$3,categoria=$4,titulo=$5,descricao=$6,inicio=$7,fim=$8,hora_inicio=$9,hora_fim=$10,local=$11,status=$12 WHERE id=$13`,[...values,ev.id]);
+ await client.query(`UPDATE agenda_eventos_administrativos SET cidade_id=$1,congregacao_id=$2,responsavel_id=$3,categoria=$4,titulo=$5,descricao=$6,inicio=$7,fim=$8,hora_inicio=$9,hora_fim=$10,local=$11,status=$12 WHERE id=$13`,[...values,ev.id]);
  });
  res.json({ok:true});
+});
+
+// Tarefas: gestão autorizada e execução pelo responsável.
+const gerenciaTarefas=u=>u.nivel<=3&&pode(u,'agenda.gerenciar');
+function escopoTarefa(u){
+ return [u.denominacao_id,u.nivel===1?null:u.cidade_id,u.nivel===4?u.id:null];
+}
+async function tarefa(u,k,client=db){
+ const r=(await client.query(`SELECT * FROM tarefas_equipes WHERE id=$4 AND denominacao_id=$1
+ AND ($2::bigint IS NULL OR cidade_id=$2) AND ($3::bigint IS NULL OR responsavel_id=$3 OR criado_por=$3)
+ ${client!==db?'FOR UPDATE':''}`,[...escopoTarefa(u),id(k)])).rows[0];
+ if(!r)throw erro(404,'Tarefa não encontrada.');
+ return r;
+}
+router.get('/tarefas',async(req,res)=>{
+ const u=req.usuario;
+ const {rows}=await db.query(`WITH base AS (
+ SELECT t.*,r.nome AS responsavel,c.nome AS cidade,
+ (t.status IN ('PENDENTE','ANDAMENTO') AND t.prazo<(NOW() AT TIME ZONE 'America/Recife')::date) AS atrasada
+ FROM tarefas_equipes t JOIN cidades c ON c.id=t.cidade_id LEFT JOIN usuarios r ON r.id=t.responsavel_id
+ WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
+ AND ($3::bigint IS NULL OR t.responsavel_id=$3 OR t.criado_por=$3)
+ ), resumo AS (SELECT COUNT(*) FILTER(WHERE status='PENDENTE' AND NOT atrasada)::int AS pendentes,
+ COUNT(*) FILTER(WHERE status='ANDAMENTO' AND NOT atrasada)::int AS andamento,
+ COUNT(*) FILTER(WHERE atrasada)::int AS atrasadas, COUNT(*) FILTER(WHERE status='CONCLUIDA')::int AS concluidas FROM base)
+ SELECT (SELECT row_to_json(resumo) FROM resumo) AS resumo,
+ COALESCE((SELECT json_agg(q) FROM (SELECT * FROM base ORDER BY atrasada DESC,prazo,id DESC LIMIT 500) q),'[]'::json) AS tarefas`,escopoTarefa(u));
+ res.json({...rows[0],pode_gerenciar:gerenciaTarefas(u)});
+});
+router.post('/tarefas',async(req,res)=>{
+ const u=req.usuario,b=req.body;
+ if(!gerenciaTarefas(u))throw erro(403,'Sem permissão para delegar tarefas.');
+ const result=await transacao(async client=>{
+ const cidade=id(b.cidade_id,'Cidade');
+ if(!(await client.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2 AND ($3::bigint IS NULL OR id=$3)',[cidade,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rowCount)throw erro(404,'Cidade não encontrada.');
+ const responsavel=await usuarioDaCidade(u,id(b.responsavel_id,'Responsável'),cidade,client);
+ const prioridade=b.prioridade||'NORMAL';
+ if(!['BAIXA','NORMAL','ALTA'].includes(prioridade))throw erro(400,'Prioridade inválida.');
+ const t=(await client.query(`INSERT INTO tarefas_equipes(denominacao_id,cidade_id,responsavel_id,criado_por,titulo,descricao,prazo,prioridade)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[u.denominacao_id,cidade,responsavel,u.id,texto(b.titulo,160,'Título',true),texto(b.descricao,4000,'Descrição'),data(b.prazo,'Prazo',true),prioridade])).rows[0];
+ await client.query("INSERT INTO tarefas_historico(tarefa_id,usuario_id,status) VALUES($1,$2,'PENDENTE')",[t.id,u.id]);
+ return t;
+ });res.status(201).json(result);
+});
+router.get('/tarefas/:id',async(req,res)=>{
+ const u=req.usuario,t=await tarefa(u,req.params.id);
+ const {rows}=await db.query(`SELECT h.status,h.observacao,h.criado_em,a.nome AS autor FROM tarefas_historico h
+ LEFT JOIN usuarios a ON a.id=h.usuario_id WHERE h.tarefa_id=$1 ORDER BY h.id DESC LIMIT 100`,[t.id]);
+ res.json({tarefa:t,historico:rows,pode_gerenciar:gerenciaTarefas(u),pode_executar:String(t.responsavel_id)===String(u.id)});
+});
+router.put('/tarefas/:id/status',async(req,res)=>{
+ const u=req.usuario,b=req.body;
+ await transacao(async client=>{
+ const t=await tarefa(u,req.params.id,client),gestor=gerenciaTarefas(u),responsavel=String(t.responsavel_id)===String(u.id);
+ if(!gestor&&!responsavel)throw erro(403,'Sem permissão para alterar esta tarefa.');
+ const allowed={PENDENTE:['ANDAMENTO','CANCELADA'],ANDAMENTO:['CONCLUIDA','CANCELADA'],CONCLUIDA:[],CANCELADA:[]};
+ if(!allowed[t.status].includes(b.status))throw erro(409,'Transição de situação inválida.');
+ if(b.status==='CANCELADA'&&!gestor)throw erro(403,'Somente a gestão pode cancelar.');
+ await client.query(`UPDATE tarefas_equipes SET status=$2,
+ iniciado_em=CASE WHEN $2='ANDAMENTO' THEN NOW() ELSE iniciado_em END,
+ concluido_em=CASE WHEN $2='CONCLUIDA' THEN NOW() ELSE concluido_em END WHERE id=$1`,[t.id,b.status]);
+ await client.query('INSERT INTO tarefas_historico(tarefa_id,usuario_id,status,observacao) VALUES($1,$2,$3,$4)',[t.id,u.id,b.status,texto(b.observacao,4000,'Observação')]);
+ });res.json({ok:true});
 });
 
 // Avisos operacionais: contadores atuais, sem armazenar cópias de dados pessoais.

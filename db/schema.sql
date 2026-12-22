@@ -562,7 +562,7 @@ CREATE TABLE IF NOT EXISTS push_fila (
 CREATE INDEX IF NOT EXISTS push_fila_pendente_idx ON push_fila(proxima_tentativa,id) WHERE estado='PENDENTE';
 
 -- Eventos administrativos da agenda, distintos das aulas e campanhas existentes.
-CREATE TABLE IF NOT EXISTS agenda_eventos (
+CREATE TABLE IF NOT EXISTS agenda_eventos_administrativos (
  id BIGSERIAL PRIMARY KEY,
  denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
  cidade_id BIGINT NOT NULL REFERENCES cidades(id) ON DELETE CASCADE,
@@ -580,4 +580,21 @@ CREATE TABLE IF NOT EXISTS agenda_eventos (
  CHECK(hora_fim IS NULL OR hora_inicio IS NOT NULL),
  CHECK(fim>inicio OR hora_fim IS NULL OR hora_fim>hora_inicio)
 );
-CREATE INDEX IF NOT EXISTS agenda_eventos_periodo_idx ON agenda_eventos(denominacao_id,cidade_id,inicio,fim);
+CREATE INDEX IF NOT EXISTS agenda_eventos_administrativos_periodo_idx ON agenda_eventos_administrativos(denominacao_id,cidade_id,inicio,fim);
+
+CREATE TABLE IF NOT EXISTS tarefas_equipes (
+ id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+ cidade_id BIGINT NOT NULL REFERENCES cidades(id) ON DELETE CASCADE,
+ responsavel_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ criado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ titulo VARCHAR(160) NOT NULL, descricao TEXT, prazo DATE NOT NULL,
+ prioridade VARCHAR(10) NOT NULL DEFAULT 'NORMAL' CHECK(prioridade IN ('BAIXA','NORMAL','ALTA')),
+ status VARCHAR(15) NOT NULL DEFAULT 'PENDENTE' CHECK(status IN ('PENDENTE','ANDAMENTO','CONCLUIDA','CANCELADA')),
+ iniciado_em TIMESTAMPTZ, concluido_em TIMESTAMPTZ, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS tarefas_equipes_escopo_idx ON tarefas_equipes(denominacao_id,cidade_id,prazo);
+CREATE TABLE IF NOT EXISTS tarefas_historico (
+ id BIGSERIAL PRIMARY KEY, tarefa_id BIGINT NOT NULL REFERENCES tarefas_equipes(id) ON DELETE CASCADE,
+ usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL, status VARCHAR(15) NOT NULL,
+ observacao TEXT, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -465,3 +465,19 @@ test('Eventos administrativos aparecem na agenda e respeitam cidade e responsáv
  assert.equal((await api(event,fixture.pastor)).data.evento.status,'CANCELADO');
  assert.equal((await api(path,fixture.pastor,'POST',{...body,hora_fim:'18:00'})).status,400);
 });
+
+test('Tarefas delegadas: escopo, execução, histórico e agenda',async()=>{
+ const path='/acompanhamento/tarefas';
+ const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+ const body={cidade_id:fixture.city,responsavel_id:fixture.leader,titulo:'Tarefa de teste',prazo:today,prioridade:'ALTA'};
+ assert.equal((await api(path,fixture.leader,'POST',body)).status,403);
+ const created=await api(path,fixture.pastor,'POST',body);assert.equal(created.status,201,JSON.stringify(created.data));
+ const ep=path+'/'+created.data.id;
+ assert.equal((await api(ep,fixture.external)).status,404);
+ assert.equal((await api(ep,fixture.leader)).status,200);
+ const agenda=await api('/acompanhamento/agenda?inicio='+today+'&fim='+today,fixture.leader);assert.equal(agenda.status,200);assert.ok(agenda.data.eventos.some(e=>e.tipo==='TAREFA'&&String(e.referencia)===String(created.data.id)));
+ assert.equal((await api(ep+'/status',fixture.leader,'PUT',{status:'CONCLUIDA'})).status,409);
+ assert.equal((await api(ep+'/status',fixture.leader,'PUT',{status:'ANDAMENTO'})).status,200);
+ assert.equal((await api(ep+'/status',fixture.leader,'PUT',{status:'CONCLUIDA',observacao:'Executada'})).status,200);
+ const detail=await api(ep,fixture.leader);assert.equal(detail.data.tarefa.status,'CONCLUIDA');assert.equal(detail.data.historico.length,3);
+});
