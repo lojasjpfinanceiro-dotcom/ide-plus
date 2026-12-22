@@ -382,3 +382,16 @@ test('Painel do professor usa apenas turmas próprias ou de auxiliar',async()=>{
     assert.equal(r.data.resumo.aulas_hoje,r.data.aulas.filter(a=>a.situacao==='HOJE').length);
   }
 });
+
+
+test('Área do aluno só retorna matrículas explicitamente vinculadas ao login',async()=>{
+  const enrollment=(await db.query('SELECT id FROM inscricoes_turma WHERE pessoa_id=$1 ORDER BY id LIMIT 1',[fixture.own])).rows[0];
+  assert.ok(enrollment);
+  await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[fixture.leader,enrollment.id]);
+  try{
+    const r=await api('/nivel4/aluno/me',fixture.leader);assert.equal(r.status,200,JSON.stringify(r.data));
+    assert.equal(r.data.matriculas.length,1);assert.equal(String(r.data.matriculas[0].id),String(enrollment.id));
+    const other=await api('/nivel4/aluno/me?aluno_id='+enrollment.id,fixture.external);
+    assert.equal(other.status,200);assert.equal(other.data.matriculas.length,0);assert.equal(other.data.aulas.length,0);assert.equal(other.data.materiais.length,0);
+  }finally{await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=NULL WHERE id=$1',[enrollment.id]);}
+});

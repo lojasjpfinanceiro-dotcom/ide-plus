@@ -10,6 +10,7 @@ import 'structure.dart';
 import 'study.dart';
 import 'campaigns.dart';
 import 'reports.dart';
+import 'student.dart';
 import 'settings.dart';
 import 'photos.dart';
 import 'followup.dart';
@@ -390,6 +391,7 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
+    if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.checklist_outlined),title: const Text('Primeiros passos'),onTap:(){if(!desktop)Navigator.pop(context);openGuide();}),

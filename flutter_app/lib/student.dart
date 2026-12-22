@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'users.dart';
+import 'study.dart' show studyRows,studyDate;
+import 'materials.dart' show safeMaterialUrl;
+
+class StudentArea extends StatefulWidget{
+  const StudentArea({super.key,required this.request});
+  final UserRequest request;
+  @override
+  State<StudentArea> createState()=>_StudentAreaState();
+}
+class _StudentAreaState extends State<StudentArea>{
+  Map<String,dynamic> data={};
+  bool loading=true;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;data={};});
+    try{final r=await widget.request('/nivel4/aluno/me','GET',null);if(mounted)setState(()=>data=r);}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> open(Uri url)async{
+    try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  @override
+  Widget build(BuildContext context){
+    final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
+    return AlertDialog(title:const Text('Minha área de aluno'),
+      content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(loading)const LinearProgressIndicator(),
+        if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+        if(!loading&&error==null)...[
+          if(rows.isEmpty)const Text('Nenhuma matrícula vinculada ao seu usuário. Procure a coordenação.'),
+          for(final r in rows)...[
+            Text(r['turma']?.toString()??'Turma',style:Theme.of(context).textTheme.titleLarge),
+            Text("${r['curriculo']} · ${r['status']}"),
+            Text("Professor: ${r['professor']}"),
+            Text("Presenças confirmadas: ${r['presencas']}/${r['aulas_confirmadas']}"),
+            if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
+              LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
+            Text("Nota: ${r['nota_prova']??'Não disponível'}"),
+            if(r['certificado']!=null)SelectableText("Certificado emitido: ${r['certificado']}"),
+            ExpansionTile(title:const Text('Aulas e frequência'),children:[
+              for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
+                ListTile(contentPadding:EdgeInsets.zero,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
+            ]),
+            ExpansionTile(title:const Text('Lições e materiais'),children:[
+              for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
+                ExpansionTile(title:Text(l['titulo']?.toString()??'Lição'),children:[
+                  if(l['resumo']!=null)SelectableText(l['resumo'].toString()),
+                  for(final k in ['slides_url','video_url'])
+                    if(safeMaterialUrl(l[k]?.toString()??'')!=null)TextButton.icon(onPressed:()=>open(safeMaterialUrl(l[k].toString())!),icon:const Icon(Icons.open_in_new),label:Text(k=='slides_url'?'Abrir slides':'Abrir vídeo')),
+                ]),
+            ]),
+            const Divider(),
+          ],
+        ],
+      ]))),
+      actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))],
+    );
+  }
+}

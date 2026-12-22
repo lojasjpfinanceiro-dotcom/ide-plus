@@ -91,6 +91,36 @@ router.get('/professor/painel',async(req,res)=>{
   }});
 });
 
+// Área pessoal: nunca aceita um identificador de aluno informado pelo cliente.
+router.get('/aluno/me',async(req,res)=>{
+  const u=req.usuario;
+  const params=[u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id];
+  const scope=`i.usuario_aluno_id=$1 AND t.denominacao_id=$2 AND p.denominacao_id=$2
+    AND ($3::bigint IS NULL OR t.cidade_id=$3) AND p.cidade_id=t.cidade_id`;
+  const [matriculas,aulas,materiais]=await Promise.all([
+    db.query(`SELECT i.id,t.nome AS turma,cu.nome AS curriculo,i.status,i.data_inscricao,i.data_conclusao,
+      i.nota_prova,i.prova_concluida,pr.nome AS professor,
+      (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND a.professora_confirmou)::int AS aulas_confirmadas,
+      (SELECT COUNT(*) FROM presenca_aulas pa JOIN aulas_ministradas a ON a.id=pa.aula_id
+        WHERE pa.inscricao_id=i.id AND pa.presente AND a.turma_id=t.id AND a.professora_confirmou)::int AS presencas,
+      (SELECT d.numero_diploma FROM diplomas d WHERE d.inscricao_id=i.id AND d.pessoa_id=i.pessoa_id AND d.turma_id=t.id ORDER BY d.id LIMIT 1) AS certificado
+      FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
+      JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
+      WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
+    db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
+      a.professora_confirmou,pa.presente FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
+      JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
+      WHERE ${scope} ORDER BY a.data_aula DESC,a.id DESC LIMIT 200`,params),
+    db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.slides_url,l.video_url
+      FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
+      JOIN modulos m ON m.curriculo_id=t.curriculo_id JOIN licoes l ON l.modulo_id=m.id
+      WHERE ${scope} AND i.status IN ('INSCRITO','ATIVO','CONCLUIDO') AND l.ativo AND l.denominacao_id=t.denominacao_id
+      ORDER BY i.id,m.ordem,l.ordem,l.id`,params)
+  ]);
+  res.json({matriculas:matriculas.rows,aulas:aulas.rows,materiais:materiais.rows});
+});
+
 // Opções de docentes restritas à cidade e à autorização de gestão.
 router.get('/turmas/:id/professores',async(req,res)=>{
   const u=req.usuario,t=await carregarTurma(u,req.params.id);
