@@ -216,3 +216,32 @@ test('Painel compacto conserva indicadores e série mensal completa',async()=>{
     assert.ok(full.data.mensal.every(m=>Number.isInteger(m.convertidos)&&Number.isInteger(m.batizados)&&Number.isInteger(m.afastados)));
   }
 });
+
+test('Etapas: batismo autorizado, afastamento, retorno e histórico',async()=>{
+  const path='/pessoas/'+fixture.sameCity+'/status';
+  const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+  assert.equal((await api(path,fixture.coordinator,'POST',{status:'BATIZADO',data_batismo:today})).status,403);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:'2099-01-01'})).status,400);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'DISCIPULADO'})).status,200);
+  const baptism=await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:today});
+  assert.equal(baptism.status,200,JSON.stringify(baptism.data));
+  const leave=await api(path,fixture.pastor,'POST',{status:'AFASTADO',data_afastamento:today,motivo:'Motivo fictício'});
+  assert.equal(leave.status,200,JSON.stringify(leave.data));
+  const detail='/acompanhamento/pessoas/'+fixture.sameCity;
+  let r=await api(detail,fixture.pastor);
+  assert.equal(r.data.pessoa.etapa_antes_afastar,'BATIZADO');
+  assert.equal(r.data.pessoa.data_batismo,today);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'CONVERTIDO'})).status,400);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'VOLTOU'})).status,200);
+  r=await api(detail,fixture.pastor);
+  assert.equal(r.data.pessoa.status,'BATIZADO');assert.equal(r.data.pessoa.data_batismo,today);
+  assert.equal(r.data.pessoa.motivo_afastamento,null);
+  assert.ok(r.data.historico.some(h=>h.tipo==='ETAPA'&&h.observacao.includes('AFASTADO')));
+});
+test('Guia inicial usa dados reais e etapas por nível',async()=>{
+  for(const u of [fixture.president,fixture.pastor,fixture.coordinator]){
+    const r=await api('/painel/passos',u);
+    assert.equal(r.status,200,JSON.stringify(r.data));assert.ok(r.data.total>0);
+    assert.equal(r.data.feitos,r.data.passos.filter(p=>p.feito).length);
+  }
+});
