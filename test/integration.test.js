@@ -212,8 +212,16 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await api(ep+'/diploma',other,'POST',{})).status,404);
   // Comunicação usa uma matrícula ativa para validar o destinatário.
   await db.query("UPDATE inscricoes_turma SET status='ATIVO' WHERE id=$1",[enrolled.data.id]);
+  const deviceToken='fixture-device-token-not-a-real-fcm-registration';
+  assert.equal((await api('/nivel4/push/dispositivo',aluno,'PUT',{token:deviceToken,plataforma:'ios'})).status,200);
   const message=await api('/nivel4/comunicados',teacher,'POST',{tipo:'ALUNO',destino_id:enrolled.data.id,titulo:'Aviso teste',mensagem:'Mensagem de teste'});
   assert.equal(message.status,201,JSON.stringify(message.data));assert.equal(message.data.destinatarios,1);
+  const queued=(await db.query('SELECT usuario_id,estado FROM push_fila WHERE comunicado_id=$1',[message.data.id])).rows;
+  assert.equal(queued.length,1);assert.equal(String(queued[0].usuario_id),String(aluno));assert.equal(queued[0].estado,'PENDENTE');
+  await api('/nivel4/push/dispositivo',other,'DELETE',{token:deviceToken});
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM push_dispositivos WHERE token=$1',[deviceToken])).rows[0].n,1);
+  assert.equal((await api('/nivel4/push/dispositivo',aluno,'DELETE',{token:deviceToken})).status,200);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM push_fila WHERE comunicado_id=$1',[message.data.id])).rows[0].n,0);
   const inbox=await api('/nivel4/comunicados',aluno);assert.equal(inbox.status,200);assert.ok(inbox.data.comunicados.some(c=>String(c.id)===String(message.data.id)));
   assert.equal((await api('/nivel4/comunicados/'+message.data.id+'/ler',other,'PUT',{})).status,404);
   assert.equal(inbox.data.nao_lidos,1);

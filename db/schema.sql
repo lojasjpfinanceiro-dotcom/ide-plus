@@ -543,3 +543,20 @@ CREATE TABLE IF NOT EXISTS comunicado_destinatarios (
   PRIMARY KEY(comunicado_id,usuario_id)
 );
 CREATE INDEX IF NOT EXISTS comunicado_dest_usuario_idx ON comunicado_destinatarios(usuario_id,comunicado_id DESC);
+
+-- Registro opt-in de instalações e fila transacional de push.
+CREATE TABLE IF NOT EXISTS push_dispositivos (
+ id BIGSERIAL PRIMARY KEY, usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ token TEXT NOT NULL UNIQUE, plataforma VARCHAR(10) NOT NULL CHECK(plataforma IN ('android','ios','web')),
+ atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS push_usuario_idx ON push_dispositivos(usuario_id);
+CREATE TABLE IF NOT EXISTS push_fila (
+ id BIGSERIAL PRIMARY KEY, comunicado_id BIGINT NOT NULL REFERENCES comunicados(id) ON DELETE CASCADE,
+ dispositivo_id BIGINT NOT NULL REFERENCES push_dispositivos(id) ON DELETE CASCADE,
+ usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ tentativas INTEGER NOT NULL DEFAULT 0, proxima_tentativa TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ estado VARCHAR(12) NOT NULL DEFAULT 'PENDENTE' CHECK(estado IN ('PENDENTE','ENVIADO','FALHOU')),
+ enviado_em TIMESTAMPTZ, UNIQUE(comunicado_id,dispositivo_id)
+);
+CREATE INDEX IF NOT EXISTS push_fila_pendente_idx ON push_fila(proxima_tentativa,id) WHERE estado='PENDENTE';

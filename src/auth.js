@@ -65,7 +65,8 @@ async function autenticar(req, res, next) {
     const avaliacao=/^\/api\/nivel4\/aluno\/me\/avaliacao\/[1-9]\d*\/?$/.test(caminho)&&['GET','POST'].includes(req.method);
     const comunicados=(caminho==='/api/nivel4/comunicados'&&req.method==='GET')||
       (/^\/api\/nivel4\/comunicados\/[1-9]\d*\/ler$/.test(caminho)&&req.method==='PUT');
-    if(!pessoal&&!leitura&&!avaliacao&&!comunicados)return res.status(403).json({erro:'Acesso exclusivo à área do aluno.'});
+    const push=caminho==='/api/nivel4/push/dispositivo'&&['PUT','DELETE'].includes(req.method);
+    if(!pessoal&&!leitura&&!avaliacao&&!comunicados&&!push)return res.status(403).json({erro:'Acesso exclusivo à área do aluno.'});
     u.permissoes=[];
     req.usuario=u;
     return next();

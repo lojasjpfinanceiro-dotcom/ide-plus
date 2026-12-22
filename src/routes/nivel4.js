@@ -201,6 +201,18 @@ router.get('/aluno/me/certificado/:id',async(req,res)=>{
   res.json({...d.dados_emissao,numero:d.numero_diploma});
 });
 
+// Registro explícito da instalação autenticada; nunca recebe usuário pelo corpo.
+router.put('/push/dispositivo',async(req,res)=>{
+  const u=req.usuario,token=String(req.body.token||'').trim(),plataforma=req.body.plataforma;
+  if(!['ios','android','web'].includes(plataforma)||token.length<20||token.length>4096||/\s/.test(token))throw erro(400,'Dispositivo inválido.');
+  await db.query(`INSERT INTO push_dispositivos(usuario_id,token,plataforma) VALUES($1,$2,$3)
+    ON CONFLICT(token) DO UPDATE SET usuario_id=EXCLUDED.usuario_id,plataforma=EXCLUDED.plataforma,atualizado_em=NOW()`,[u.id,token,plataforma]);
+  res.json({ok:true});
+});
+router.delete('/push/dispositivo',async(req,res)=>{
+  await db.query('DELETE FROM push_dispositivos WHERE usuario_id=$1 AND token=$2',[req.usuario.id,String(req.body.token||'')]);
+  res.json({ok:true});
+});
 // Caixa de entrada pessoal. O destinatário vem da sessão, nunca do cliente.
 router.get('/comunicados',async(req,res)=>{
   const u=req.usuario;
@@ -273,6 +285,8 @@ router.post('/comunicados',async(req,res)=>{
     if(!ids.length)throw erro(409,'Nenhum aluno ativo com acesso vinculado neste destino.');
     const c=(await client.query('INSERT INTO comunicados(denominacao_id,autor_id,titulo,mensagem) VALUES($1,$2,$3,$4) RETURNING id',[u.denominacao_id,u.id,titulo,mensagem])).rows[0];
     await client.query('INSERT INTO comunicado_destinatarios(comunicado_id,usuario_id) SELECT $1,unnest($2::bigint[])',[c.id,ids.map(a=>a.id)]);
+    await client.query(`INSERT INTO push_fila(comunicado_id,dispositivo_id,usuario_id)
+      SELECT $1,p.id,p.usuario_id FROM push_dispositivos p WHERE p.usuario_id=ANY($2::bigint[]) ON CONFLICT DO NOTHING`,[c.id,ids.map(a=>a.id)]);
     return {id:c.id,destinatarios:ids.length};
   });
   res.status(201).json(result);

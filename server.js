@@ -78,5 +78,5 @@ app.use((err, req, res, next) => {
 });
 
 migrate()
-  .then(() => app.listen(port, () => console.log(`IDE+ v2 rodando na porta ${port}`)))
+  .then(() => app.listen(port, () => { console.log(`IDE+ v2 rodando na porta ${port}`); require('./src/push').start(); }))
   .catch((e) => { console.error('[migrate] falhou:', e); process.exit(1); });
