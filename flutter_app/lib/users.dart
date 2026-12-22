@@ -297,10 +297,10 @@ class _IndividualPermissionsState extends State<IndividualPermissions>{
       final raw=r['permissoes'];
       if(raw is! List)throw Exception('Resposta de permissões inválida.');
       final items=raw.map((v)=>Map<String,dynamic>.from(v as Map)).toList();
-      if(mounted)setState((){
+      if(mounted){setState((){
         rows=items;total=r['acesso_total']==true;
         choices={for(final p in items) p['codigo'].toString():p['individual']==true?'sim':p['individual']==false?'nao':'padrao'};
-      });
+      });}
     }catch(e){if(mounted)setState((){error=e.toString();});}
     finally{if(mounted)setState((){loading=false;});}
   }
