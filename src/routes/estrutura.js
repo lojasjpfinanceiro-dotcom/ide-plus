@@ -126,13 +126,19 @@ router.put('/cidades/:id', exigirNivel(1), async (req, res) => {
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 });
 
-router.delete('/cidades/:id', exigirNivel(1), async (req, res) => {
-  const n = (await db.query('SELECT COUNT(*)::int AS n FROM pessoas WHERE cidade_id = $1', [req.params.id])).rows[0].n;
-  if (n && req.body?.confirmar !== true) {
-    return res.status(409).json({ erro: `Esta cidade tem ${n} pessoa(s) cadastrada(s). Confirme para excluir tudo.`, precisa_confirmar: true });
-  }
-  await db.query('DELETE FROM cidades WHERE id = $1 AND denominacao_id = $2', [req.params.id, d(req)]);
-  res.json({ ok: true });
+router.delete('/cidades/:id', exigirNivel(1), async (req,res)=>{
+  const cidade=(await db.query('SELECT id,is_sede FROM cidades WHERE id=$1 AND denominacao_id=$2',[req.params.id,d(req)])).rows[0];
+  if(!cidade)return res.status(404).json({erro:'Cidade não encontrada.'});
+  if(cidade.is_sede)return res.status(409).json({erro:'Defina outra cidade sede antes de excluir esta.'});
+  const usado=(await db.query(`SELECT EXISTS(SELECT 1 FROM pessoas WHERE cidade_id=$1)
+    OR EXISTS(SELECT 1 FROM congregacoes WHERE cidade_id=$1)
+    OR EXISTS(SELECT 1 FROM usuarios WHERE cidade_id=$1)
+    OR EXISTS(SELECT 1 FROM campanhas WHERE cidade_id=$1)
+    OR EXISTS(SELECT 1 FROM turmas WHERE cidade_id=$1)
+    OR EXISTS(SELECT 1 FROM curriculos WHERE cidade_id=$1) AS usado`,[cidade.id])).rows[0].usado;
+  if(usado)return res.status(409).json({erro:'Cidade com cadastros vinculados. Preserve os registros e revise os vínculos antes de excluir.'});
+  await db.query('DELETE FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidade.id,d(req)]);
+  res.json({ok:true});
 });
 
 // ---- Congregações
@@ -179,7 +185,14 @@ router.put('/congregacoes/:id', exigirNivel(1, 2), async (req, res) => {
 });
 
 router.delete('/congregacoes/:id', exigirNivel(1), async (req, res) => {
-  await db.query('DELETE FROM congregacoes WHERE id = $1 AND denominacao_id = $2', [req.params.id, d(req)]);
+  const g=(await db.query('SELECT id,is_sede FROM congregacoes WHERE id=$1 AND denominacao_id=$2',[req.params.id,d(req)])).rows[0];
+  if(!g)return res.status(404).json({erro:'Congregação não encontrada.'});
+  if(g.is_sede)return res.status(409).json({erro:'Defina outra congregação sede antes de excluir esta.'});
+  const usado=(await db.query(`SELECT EXISTS(SELECT 1 FROM pessoas WHERE congregacao_id=$1)
+    OR EXISTS(SELECT 1 FROM turmas WHERE congregacao_id=$1)
+    OR EXISTS(SELECT 1 FROM campanha_congregacoes WHERE congregacao_id=$1) AS usado`,[g.id])).rows[0].usado;
+  if(usado)return res.status(409).json({erro:'Congregação com pessoas, turmas ou campanhas vinculadas.'});
+  await db.query('DELETE FROM congregacoes WHERE id=$1 AND denominacao_id=$2',[g.id,d(req)]);
   res.json({ ok: true });
 });
 
