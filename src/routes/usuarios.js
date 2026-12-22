@@ -203,6 +203,9 @@ router.get('/:id/permissoes', async (req, res) => {
 });
 
 router.put('/:id/permissoes', async (req, res) => {
+  if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para alterar acessos.' });
+  if (String(req.params.id) === String(req.usuario.id)) return res.status(400).json({ erro: 'Você não pode alterar seus próprios acessos.' });
+  if (!Array.isArray(req.body.permissoes)) return res.status(400).json({ erro: 'Informe a lista de permissões.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
   if (alvo.nivel === 1) return res.status(400).json({ erro: 'O Nível 1 tem acesso total.' });
