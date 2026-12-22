@@ -29,7 +29,7 @@ pw.Widget _table(List<String> headers,List<List<String>> rows,{Map<int,pw.TableC
   border:pw.TableBorder.all(color:PdfColors.grey300,width:0.4),
   cellAlignment:pw.Alignment.centerRight,cellAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerLeft},
 );
-Future<Uint8List> buildReportPdf({required Map<String,dynamic> report,required String denomination,required String city,required String congregation,required String user}) async{
+Future<Uint8List> buildReportPdf({required Map<String,dynamic> report,required String denomination,required String city,required String congregation,required String user,String pastor='Todos',String responsible='Todos'}) async{
   final totals=report['totais'] is Map?report['totais'] as Map:const {};
   final months=_rows(report['mensal']),groups=_rows(report['grupos']);
   final doc=pw.Document(title:'IDE+ - Relatório gerencial',author:'IDE+');
@@ -45,6 +45,7 @@ Future<Uint8List> buildReportPdf({required Map<String,dynamic> report,required S
       ]),
       pw.Text(denomination,style:pw.TextStyle(fontSize:13,fontWeight:pw.FontWeight.bold)),
       pw.Text('Período: $period  |  Cidade: $city  |  Congregação: $congregation',style:const pw.TextStyle(fontSize:9)),
+      pw.Text('Pastor: $pastor  |  Responsável: $responsible',style:const pw.TextStyle(fontSize:9)),
       pw.Divider(color:pdfGold),
     ]),
     footer:(context)=>pw.Column(children:[
@@ -72,6 +73,9 @@ Future<Uint8List> buildReportPdf({required Map<String,dynamic> report,required S
       else _table(['Mês','Conversões','Batismos','Afastamentos'],[
         for(final m in months)[_month(m['mes']),_n(m,'convertidos'),_n(m,'batizados'),_n(m,'afastados')],
       ]),
+      _heading('Resultados por responsável'),
+      if(_rows(report['equipe']).isEmpty)pw.Text('Nenhum cadastro neste escopo.',style:const pw.TextStyle(fontSize:9))
+      else _table(['Responsável','Conversões no período','Batismos no período','Afastamentos no período','Convertidos total'],[for(final r in _rows(report['equipe']))[r['nome']?.toString()??'Sem responsável',for(final k in ['conversoes_periodo','batismos_periodo','afastamentos_periodo','convertidos'])_n(r,k)]]),
       _heading('Resultados por congregação'),
       if(groups.isEmpty)pw.Text('Nenhum cadastro neste escopo.',style:const pw.TextStyle(fontSize:9))
       else _table(['Cidade','Congregação','Conversões no período','Batismos no período','Afastamentos no período','Convertidos total','Discipulados total','Batizados total','Afastados atual'],[

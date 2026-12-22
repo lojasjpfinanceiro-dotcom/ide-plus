@@ -308,3 +308,21 @@ test('Avisos apresentam contadores atuais e respeitam escopo',async()=>{
   const other=await api('/acompanhamento/avisos',fixture.external);
   assert.equal(other.data.acoes_hoje,0);
 });
+
+
+test('Painel gerencial filtra responsáveis e pastores sem ampliar escopo',async()=>{
+  const path='/painel/relatorio?inicio=2026-01-01&fim=2026-12-31';
+  for(const u of [fixture.president,fixture.pastor,fixture.leader,fixture.external]){
+    const r=await api(path,u);
+    assert.equal(r.status,200,JSON.stringify(r.data));
+    assert.equal(r.data.equipe.reduce((n,x)=>n+x.convertidos,0),r.data.totais.convertidos);
+    for(const o of r.data.opcoes.filter(x=>x.responsavel_id)){
+      const filtered=await api(path+'&responsavel_id='+o.responsavel_id,u);
+      assert.equal(filtered.status,200);
+      assert.ok(filtered.data.equipe.every(x=>String(x.id)===String(o.responsavel_id)));
+    }
+  }
+  const other=await api(path+'&responsavel_id='+fixture.external,fixture.pastor);
+  assert.equal(other.status,200);assert.equal(other.data.totais.convertidos,0);
+  assert.equal((await api(path+'&pastor_id=invalid',fixture.pastor)).status,400);
+});

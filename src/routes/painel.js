@@ -86,9 +86,12 @@ router.get('/relatorio', async (req,res) => {
   if(cong && !(await db.query(`SELECT 1 FROM congregacoes WHERE id=$1 AND denominacao_id=$2
     AND ($3::bigint IS NULL OR cidade_id=$3) AND ($4::bigint IS NULL OR cidade_id=$4)`,
     [cong,u.denominacao_id,e.valores[1],cidade])).rowCount) throw erro(400,'Congregação inválida.');
-  const params=[...e.valores,cidade,cong,inicio,fim];
+  const pastor=id(req.query.pastor_id,'Pastor',true), responsavel=id(req.query.responsavel_id,'Responsável',true);
+  const params=[...e.valores,cidade,cong,inicio,fim,pastor,responsavel];
   const where=`${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4)
-    AND ($5::bigint IS NULL OR p.congregacao_id=$5)`;
+    AND ($5::bigint IS NULL OR p.congregacao_id=$5)
+    AND ($8::bigint IS NULL OR EXISTS (SELECT 1 FROM cidades pc WHERE pc.id=p.cidade_id AND pc.denominacao_id=p.denominacao_id AND pc.responsavel_id=$8))
+    AND ($9::bigint IS NULL OR p.responsavel_id=$9)`;
   const alc=`CASE WHEN p.status='AFASTADO' THEN COALESCE(p.etapa_antes_afastar,'CONVERTIDO') ELSE p.status END`;
   const counts=`COUNT(*)::int AS convertidos,
     COUNT(*) FILTER (WHERE ${alc} IN ('DISCIPULADO','BATIZADO'))::int AS discipulados,
@@ -97,7 +100,7 @@ router.get('/relatorio', async (req,res) => {
     COUNT(*) FILTER (WHERE p.data_conversao BETWEEN $6::date AND $7::date)::int AS conversoes_periodo,
     COUNT(*) FILTER (WHERE p.data_batismo BETWEEN $6::date AND $7::date)::int AS batismos_periodo,
     COUNT(*) FILTER (WHERE p.data_afastamento BETWEEN $6::date AND $7::date)::int AS afastamentos_periodo`;
-  const [totais,mensal,grupos]=await Promise.all([
+  const [totais,mensal,grupos,equipe,opcoes]=await Promise.all([
     db.query(`SELECT ${counts} FROM pessoas p WHERE ${where}`,params),
     db.query(`WITH eventos AS (
       SELECT date_trunc('month',v.dia)::date AS mes,v.tipo,COUNT(*)::int AS total
@@ -111,9 +114,17 @@ router.get('/relatorio', async (req,res) => {
     LEFT JOIN eventos e ON e.mes=m::date GROUP BY m ORDER BY m`,params),
     db.query(`SELECT p.cidade_id,p.congregacao_id,c.nome AS cidade,COALESCE(g.nome,'Sem congregação') AS congregacao,${counts}
       FROM pessoas p JOIN cidades c ON c.id=p.cidade_id LEFT JOIN congregacoes g ON g.id=p.congregacao_id
-      WHERE ${where} GROUP BY p.cidade_id,p.congregacao_id,c.nome,g.nome ORDER BY c.nome,g.nome`,params)
+      WHERE ${where} GROUP BY p.cidade_id,p.congregacao_id,c.nome,g.nome ORDER BY c.nome,g.nome`,params),
+    db.query(`SELECT p.responsavel_id AS id,COALESCE(r.nome,'Sem responsável') AS nome,${counts}
+      FROM pessoas p LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id
+      WHERE ${where} GROUP BY p.responsavel_id,r.nome ORDER BY convertidos DESC,nome`,params),
+    db.query(`SELECT DISTINCT c.responsavel_id AS pastor_id,pa.nome AS pastor,p.responsavel_id AS responsavel_id,r.nome AS responsavel
+      FROM pessoas p JOIN cidades c ON c.id=p.cidade_id AND c.denominacao_id=p.denominacao_id
+      LEFT JOIN usuarios pa ON pa.id=c.responsavel_id AND pa.denominacao_id=p.denominacao_id
+      LEFT JOIN usuarios r ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id
+      WHERE ${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)`,params.slice(0,5))
   ]);
-  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows});
+  res.json({inicio,fim,totais:totais.rows[0],mensal:mensal.rows,grupos:grupos.rows,equipe:equipe.rows,opcoes:opcoes.rows});
 });
 
 // Primeiros passos: a ordem certa de configuração, conforme o que já foi feito

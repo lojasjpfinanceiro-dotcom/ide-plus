@@ -15,9 +15,10 @@ class ReportsPage extends StatefulWidget {
 }
 class _ReportsPageState extends State<ReportsPage>{
   List<Map<String,dynamic>> cities=[];
-  String? city,cong,error;
+  String? city,cong,pastor,responsible,error;
   late DateTime start,end;
   Map<String,dynamic>? report;
+  List<Map<String,dynamic>> options=[];
   bool loading=true,ready=false,exporting=false;
   int seq=0;
   int get level=>userLevel(widget.profile['nivel']);
@@ -42,9 +43,9 @@ class _ReportsPageState extends State<ReportsPage>{
     final n=++seq;
     setState((){loading=true;error=null;report=null;});
     try{
-      final q=Uri(queryParameters:{'inicio':isoDate(start),'fim':isoDate(end),if(city!=null)'cidade_id':city!,if(cong!=null)'congregacao_id':cong!}).query;
+      final q=Uri(queryParameters:{'inicio':isoDate(start),'fim':isoDate(end),if(city!=null)'cidade_id':city!,if(cong!=null)'congregacao_id':cong!,if(pastor!=null)'pastor_id':pastor!,if(responsible!=null)'responsavel_id':responsible!}).query;
       final r=await widget.request('/painel/relatorio?$q','GET',null);
-      if(mounted&&n==seq){setState(()=>report=r);}
+      if(mounted&&n==seq){setState((){report=r;options=studyRows(r['opcoes']);});}
     }catch(e){if(mounted&&n==seq){setState(()=>error=e.toString());}}
     finally{if(mounted&&n==seq){setState(()=>loading=false);}}
   }
@@ -52,6 +53,11 @@ class _ReportsPageState extends State<ReportsPage>{
     for(final c in cities.where((c)=>city==null||userId(c['id'])==city))
       for(final g in studyRows(c['congregacoes'])){...g,'label':city==null?'${c['nome']} · ${g['nome']}':g['nome']},
   ];
+  List<Map<String,dynamic>> filterOptions(String key,String name){
+    final unique=<String,Map<String,dynamic>>{};
+    for(final row in options){final id=userId(row[key]);if(id!=null&&row[name]!=null)unique[id]={'id':id,'nome':row[name]};}
+    return unique.values.toList()..sort((a,b)=>a['nome'].toString().compareTo(b['nome'].toString()));
+  }
   Future<void> exportPdf()async{
     final data=report;
     if(data==null||loading||exporting)return;
@@ -60,7 +66,7 @@ class _ReportsPageState extends State<ReportsPage>{
     setState(()=>exporting=true);
     try{
       final bytes=await buildReportPdf(report:data,denomination:widget.profile['denominacao']?.toString()??'Denominação',
-        city:cityName,congregation:congregationName,user:widget.profile['nome']?.toString()??'Usuário');
+        city:cityName,congregation:congregationName,pastor:filterOptions('pastor_id','pastor').where((r)=>r['id']==pastor).firstOrNull?['nome']?.toString()??'Todos',responsible:filterOptions('responsavel_id','responsavel').where((r)=>r['id']==responsible).firstOrNull?['nome']?.toString()??'Todos',user:widget.profile['nome']?.toString()??'Usuário');
       if(!mounted)return;
       await Printing.sharePdf(bytes:bytes,filename:'IDE-relatorio-${data['inicio']}-${data['fim']}.pdf');
     }catch(e){
@@ -91,6 +97,7 @@ class _ReportsPageState extends State<ReportsPage>{
     final totals=report?['totais'] is Map?report!['totais'] as Map:const {};
     final months=studyRows(report?['mensal']);
     final groups=studyRows(report?['grupos']);
+    final team=studyRows(report?['equipe']);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
@@ -110,8 +117,12 @@ class _ReportsPageState extends State<ReportsPage>{
           OutlinedButton.icon(onPressed:loading?null:()=>pick(false),icon:const Icon(Icons.event),label:Text('Até ${isoDate(end)}')),
         ]),
         const SizedBox(height:12),
-        if(level==1)...[select('Cidade',city,cities,(v){setState((){city=v;cong=null;});load();}),const SizedBox(height:12)],
-        select('Congregação',cong,congregations,(v){setState(()=>cong=v);load();}),
+        if(level==1)...[select('Cidade',city,cities,(v){setState((){city=v;cong=null;pastor=null;responsible=null;});load();}),const SizedBox(height:12)],
+        select('Congregação',cong,congregations,(v){setState((){cong=v;pastor=null;responsible=null;});load();}),
+        const SizedBox(height:12),
+        select('Pastor local',pastor,filterOptions('pastor_id','pastor'),(v){setState(()=>pastor=v);load();}),
+        const SizedBox(height:12),
+        select('Responsável',responsible,filterOptions('responsavel_id','responsavel'),(v){setState(()=>responsible=v);load();}),
       ]))),
       const SizedBox(height:12),
       if(loading)const LinearProgressIndicator(),
@@ -138,6 +149,10 @@ class _ReportsPageState extends State<ReportsPage>{
           Text('No período: ${g['conversoes_periodo']} conversões · ${g['batismos_periodo']} batismos · ${g['afastamentos_periodo']} afastamentos'),
           Text('Acumulado: ${g['convertidos']} convertidos · ${g['discipulados']} discipulados · ${g['batizados']} batizados · ${g['afastados']} afastados'),
         ])))),
+        const SizedBox(height:16),
+        Text('Resultados por responsável',style:Theme.of(context).textTheme.titleLarge),
+        if(team.isEmpty)const Text('Nenhum cadastro neste escopo.'),
+        for(final r in team)Card(child:ListTile(title:Text(r['nome']?.toString()??'Sem responsável'),subtitle:Text('Conversões: ${r['conversoes_periodo']} · Batismos: ${r['batismos_periodo']} · Afastamentos: ${r['afastamentos_periodo']}'),trailing:Text('${r['convertidos']} total'))),
       ],
     ]);
   }
