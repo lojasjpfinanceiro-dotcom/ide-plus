@@ -48,7 +48,7 @@ class _StudyPageState extends State<StudyPage>{
     if(mounted)await reload();
   }
   Future<void> openClass(Map<String,dynamic> c)async{
-    await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>ClassDetail(row:c,request:widget.request,read:widget.read,profile:widget.profile));
+    await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>ClassDetail(row:c,request:widget.request,read:widget.read,profile:widget.profile,upload:widget.upload,resolve:widget.resolve));
     if(mounted)await reload();
   }
   Future<void> newClass()async{
@@ -262,10 +262,12 @@ class _NewClassFormState extends State<NewClassForm>{
 }
 
 class ClassDetail extends StatefulWidget{
-  const ClassDetail({super.key,required this.row,required this.request,required this.read,required this.profile});
+  const ClassDetail({super.key,required this.row,required this.request,required this.read,required this.profile,required this.upload,required this.resolve});
   final Map<String,dynamic> row,profile;
   final UserRequest request;
   final UserList read;
+  final MaterialUpload upload;
+  final MaterialLink resolve;
   @override
   State<ClassDetail> createState()=>_ClassDetailState();
 }
@@ -304,6 +306,7 @@ class _ClassDetailState extends State<ClassDetail>{
     title:Text(widget.row['nome']?.toString()??'Turma'),
     content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}'),
+      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:Text('Alunos (${students.length})'),selected:showStudents,onSelected:(_)=>setState(()=>showStudents=true)),
