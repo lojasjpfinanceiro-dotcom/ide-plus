@@ -110,7 +110,7 @@ class ExistingPersonPicker extends StatefulWidget {
 class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
   final search = TextEditingController();
   List<Map<String,dynamic>> results = [];
-  bool loading = true, choosing = false;
+  bool loading = true, choosing = false, accountsOnly = false;
   String? error;
   int seq = 0;
   @override
@@ -146,15 +146,26 @@ class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
   Widget build(BuildContext context) => PopScope(canPop:!choosing,child:AlertDialog(
     title:const Text('Aproveitar cadastro existente'),
     content:SizedBox(width:540,child:Column(mainAxisSize:MainAxisSize.min,children:[
-      TextField(controller:search,enabled:!choosing,onSubmitted:(_) => load(),decoration:InputDecoration(labelText:'Nome, CPF ou telefone',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:choosing ? null : load,icon:const Icon(Icons.arrow_forward)))),
+      Wrap(spacing:8,runSpacing:6,children:[
+        ChoiceChip(label:const Text('Pessoas'),selected:!accountsOnly,onSelected:choosing?null:(_)=>setState(()=>accountsOnly=false)),
+        ChoiceChip(label:const Text('Usuários existentes'),selected:accountsOnly,onSelected:choosing?null:(_)=>setState(()=>accountsOnly=true)),
+      ]),
+      const SizedBox(height:8),
+      TextField(controller:search,enabled:!choosing,onChanged:(_){if(accountsOnly)setState((){});},onSubmitted:(_) {if(!accountsOnly)load();},decoration:InputDecoration(labelText:'Nome, CPF ou telefone',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:choosing ? null : (){if(accountsOnly){setState((){});}else{load();}},icon:const Icon(Icons.arrow_forward)))),
       const SizedBox(height:8),
       if(loading || choosing) const LinearProgressIndicator(),
       if(error != null) Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       Flexible(child:SizedBox(height:320,child:ListView(children:[
+        if(accountsOnly)...[
+          const Padding(padding:EdgeInsets.all(8),child:Text('Selecione uma conta para alterar o cargo ou nível sem criar outro login.')),
+          for(final u in widget.users.where((u)=>['nome','cpf','cpf_mascarado','telefone','email','cargo'].any((k)=>(u[k]?.toString()??'').toLowerCase().contains(search.text.trim().toLowerCase()))))
+            ListTile(title:Text(u['nome']?.toString()??'Usuário'),subtitle:Text([u['cargo'],u['cidade'],if(u['ativo']==false)'Inativo'].where((v)=>v!=null).join(' · ')),trailing:const Icon(Icons.edit_outlined),onTap:choosing?null:()=>Navigator.pop(context,u)),
+        ]else...[
         if(!loading && results.isEmpty) const Padding(padding:EdgeInsets.all(12),child:Text('Nenhuma pessoa encontrada.')),
         ...results.map((p) => ListTile(title:Text(p['nome']?.toString() ?? 'Pessoa'),
           subtitle:Text([p['cidade'],p['telefone'],if(p['tem_usuario'] == true) 'Já possui usuário'].where((x) => x != null).join(' · ')),
           trailing:const Icon(Icons.chevron_right),onTap:choosing ? null : () => choose(p))),
+        ],
       ]))),
     ])),
     actions:[TextButton(onPressed:choosing ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
@@ -205,6 +216,7 @@ class _UserFormState extends State<UserForm> {
   Future<bool> checkCpf() async {
     final cpf = fields['cpf']!.text.trim();
     if(editing || cpf.isEmpty) return true;
+    if(!RegExp(r'^\d{11}$').hasMatch(cpf.replaceAll(RegExp(r'\D'),'')))throw Exception('Informe os 11 dígitos do CPF.');
     final r = await widget.request('/usuarios/localizar-cpf','POST',{'cpf':cpf});
     if(!mounted) return false;
     if(r['indisponivel'] == true) throw Exception('Este CPF pertence a uma conta fora da sua área de gestão.');
@@ -239,7 +251,7 @@ class _UserFormState extends State<UserForm> {
     } finally { if(mounted) setState(() { saving = false; }); }
   }
   Widget field(String k,String label,{String? Function(String?)? validate}) => Padding(padding:const EdgeInsets.only(bottom:12),
-    child:TextFormField(controller:fields[k],enabled:!saving && !checking,decoration:InputDecoration(labelText:label),validator:validate));
+    child:TextFormField(controller:fields[k],enabled:!saving && !checking,keyboardType:k=='email'?TextInputType.emailAddress:k=='cpf'||k=='telefone'?TextInputType.phone:TextInputType.text,decoration:InputDecoration(labelText:label),validator:validate));
   Widget select(String label,String? value,List<Map<String,dynamic>> options,ValueChanged<String?> change) => Padding(
     padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(
       key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
@@ -254,10 +266,20 @@ class _UserFormState extends State<UserForm> {
       PhotoEditor(key:ValueKey(account['id']?.toString()??'novo'),photo:account['foto']?.toString(),enabled:!saving&&!checking,
         onChanged:(v)=>setState(()=>account['foto']=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',validate:(v) => (v ?? '').trim().isEmpty ? 'Informe o nome.' : null),
-      field('cpf',editing && account['tem_cpf'] == true && account['cpf'] == null ? 'CPF (em branco mantém o atual)' : 'CPF (login)'),
+      field('cpf',editing && account['tem_cpf'] == true && account['cpf'] == null ? 'CPF (em branco mantém o atual)' : 'CPF (login)',validate:(v){
+        final s=(v??'').trim();
+        if(s.isEmpty&&selectedLevel>=2&&!outside&&account['tem_cpf']!=true)return 'Informe o CPF.';
+        if(s.isNotEmpty&&!RegExp(r'^\d{11}$').hasMatch(s.replaceAll(RegExp(r'\D'),'')))return 'Informe os 11 dígitos do CPF.';
+        return null;
+      }),
       if(!editing) OutlinedButton.icon(onPressed:saving || checking || photoBusy ? null : lookup,icon:const Icon(Icons.manage_search),label:const Text('Localizar cadastro pelo CPF')),
       CheckboxListTile(contentPadding:EdgeInsets.zero,value:outside,onChanged:saving || checking ? null : (v) => setState(() { outside = v ?? false; }),title:const Text('Mora fora do Brasil')),
-      field('email','E-mail',validate:(v) => (selectedLevel == 1 || outside) && (v ?? '').trim().isEmpty ? 'Informe o e-mail.' : null),
+      field('email','E-mail',validate:(v){
+        final s=(v??'').trim();
+        if((selectedLevel==1||outside)&&s.isEmpty)return 'Informe o e-mail.';
+        if(s.isNotEmpty&&!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(s))return 'Informe um e-mail válido.';
+        return null;
+      }),
       field('telefone','Telefone / WhatsApp'),
       DropdownButtonFormField<int>(key:ValueKey('level-$selectedLevel'),initialValue:selectedLevel,decoration:const InputDecoration(labelText:'Nível de acesso'),
         items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
