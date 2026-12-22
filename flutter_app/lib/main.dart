@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'people.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
@@ -36,6 +37,18 @@ class IdeApi {
   }
 
   Future<Map<String, dynamic>> request(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    final data = await requestRaw(path, method: method, body: body);
+    if (data is! Map<String, dynamic>) throw const ApiFailure('Resposta inesperada do servidor.');
+    return data;
+  }
+
+  Future<List<Map<String,dynamic>>> readList(String path) async {
+    final data = await requestRaw(path);
+    if (data is! List || data.any((x) => x is! Map<String,dynamic>)) throw const ApiFailure('Lista inválida do servidor.');
+    return data.cast<Map<String,dynamic>>();
+  }
+
+  Future<dynamic> requestRaw(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
     final req = http.Request(method, endpoint(path));
     req.headers['Accept'] = 'application/json';
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
@@ -54,9 +67,6 @@ class IdeApi {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ApiFailure(decoded is Map ? (decoded['erro']?.toString() ?? 'Falha na solicitação.') : 'Falha na solicitação.', response.statusCode);
-      }
-      if (decoded is! Map<String, dynamic>) {
-        throw const ApiFailure('Resposta inesperada do servidor.');
       }
       return decoded;
     } on TimeoutException {
@@ -103,6 +113,8 @@ class _SessionPageState extends State<SessionPage> {
   Map<String, dynamic>? summary;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
   String? error, summaryError;
+  bool peopleMode = false;
+  bool get canCreatePeople => level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.cadastrar'));
   int get level => int.tryParse('${profile?['nivel']}') ?? -1;
 
   @override
@@ -212,7 +224,7 @@ class _SessionPageState extends State<SessionPage> {
     newPassword.clear();
     confirmPassword.clear();
     setState(() {
-      profile = null; summary = null; forcePassword = false; busy = false;
+      profile = null; summary = null; peopleMode = false; forcePassword = false; busy = false;
       loadingSummary = false; error = null; summaryError = null; visible = false;
     });
   }
@@ -302,19 +314,37 @@ class _SessionPageState extends State<SessionPage> {
          ('Batizados', f?['batizados'], Icons.water_drop_outlined), ('Afastados', f?['afastados'], Icons.person_off_outlined),
          ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
     return Scaffold(
-      appBar: AppBar(title: const Text('IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, actions: [
-        IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
+      appBar: AppBar(title: Text(peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, actions: [
+        if (!peopleMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
+      drawer: Drawer(child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
+        DrawerHeader(decoration: const BoxDecoration(color: navy), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32)),
+          Text(profile?['nome']?.toString() ?? '', style: const TextStyle(color: Colors.white)),
+        ])),
+        ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode,
+          onTap: () { Navigator.pop(context); setState(() { peopleMode = false; }); loadSummary(); }),
+        if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
+          onTap: () { Navigator.pop(context); setState(() { peopleMode = true; }); }),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { Navigator.pop(context); signOut(); }),
+      ]))),
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: Column(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: peopleMode ? PeoplePage(
+          read: api.readList, profile: profile!, canCreate: canCreatePeople,
+          save: (data) async { await api.request('/pessoas', method: 'POST', body: data); },
+          onChanged: () { loadSummary(); },
+        ) : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Olá, ${profile?['nome'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 26, color: navy)),
             Text(level >= 0 && level < roles.length ? 'Nível $level · ${roles[level]}' : 'Nível não reconhecido'),
             if (profile?['denominacao'] != null) Text('${profile!['denominacao']}'),
             if (profile?['cidade'] != null) Text('${profile!['cidade']}'),
             const SizedBox(height: 24),
-            const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [
+              const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              if (level >= 1 && level <= 4) FilledButton.icon(onPressed: () => setState(() { peopleMode = true; }), icon: const Icon(Icons.people_outline), label: const Text('Pessoas')),
+            ]),
             if (loadingSummary) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LinearProgressIndicator()),
             if (summaryError != null) ...[
               message(summaryError),
@@ -328,7 +358,7 @@ class _SessionPageState extends State<SessionPage> {
               children: items.map((i) => metric(i.$1, i.$2, i.$3)).toList(),
             )),
             const SizedBox(height: 24),
-            const Text('Piloto: login, perfil e indicadores. Os outros módulos permanecem disponíveis na versão atual do IDE+.'),
+            const Text('Piloto: login, perfil, indicadores e pessoas. Os demais módulos continuam disponíveis na versão tradicional.'),
           ],
         )),
       ))),
