@@ -119,7 +119,7 @@ router.post('/localizar-cpf', async (req, res) => {
   const { rows } = await db.query(
     `SELECT u.id, u.nome, u.email, u.telefone, u.foto, u.nivel, u.cargo_id, u.cidade_id,
             u.ativo, u.fora_do_brasil, u.cpf, u.criado_por
-       FROM usuarios u WHERE ${e.sql} AND u.cpf = ${e.params.length + 1}`, [...e.params, cpf]);
+       FROM usuarios u WHERE ${e.sql} AND u.cpf = $${e.params.length + 1}`, [...e.params, cpf]);
   const alvo = rows[0];
   if (!alvo) {
     const existe = (await db.query('SELECT 1 FROM usuarios WHERE cpf = $1', [cpf])).rowCount;
