@@ -19,18 +19,22 @@ class StudyPage extends StatefulWidget {
 }
 class _StudyPageState extends State<StudyPage>{
   List<Map<String,dynamic>> curricula=[],classes=[];
-  bool loading=true,canCreate=false,showClasses=true;
+  bool loading=true,canCreate=false,showClasses=true,showTeacher=false;
+  Map<String,dynamic> teacherPanel={};
+  String? teacherError;
   String? error;
   int get level=>userLevel(widget.profile['nivel']);
   bool get canCreateClass=>level==1||(widget.profile['permissoes'] is List&&(widget.profile['permissoes'] as List).contains('discipulado.turmas'));
   @override
   void initState(){super.initState();reload();}
   Future<void> reload()async{
-    setState((){loading=true;error=null;});
+    setState((){loading=true;error=null;teacherError=null;});
     try{
       final c=await widget.request('/discipulado/curriculos','GET',null);
       final t=await widget.request('/nivel4/turmas','GET',null);
       if(mounted){setState((){curricula=studyRows(c['curriculos']);classes=studyRows(t['turmas']);canCreate=c['pode_criar']==true;});}
+      try{final panel=await widget.request('/nivel4/professor/painel','GET',null);if(mounted)setState(()=>teacherPanel=panel);}
+      catch(e){if(mounted)setState((){teacherPanel={};teacherError=e.toString();});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
@@ -68,16 +72,26 @@ class _StudyPageState extends State<StudyPage>{
     const Text('Currículos, turmas, alunos, aulas e frequência. As turmas seguem a cidade de atuação do usuário.'),
     const SizedBox(height:16),
     Wrap(spacing:8,runSpacing:8,children:[
-      ChoiceChip(label:const Text('Turmas'),selected:showClasses,onSelected:(_)=>setState(()=>showClasses=true)),
-      ChoiceChip(label:const Text('Currículos'),selected:!showClasses,onSelected:(_)=>setState(()=>showClasses=false)),
-      if(showClasses&&canCreateClass)FilledButton.icon(onPressed:loading||error!=null?null:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
-      if(!showClasses&&canCreate)FilledButton.icon(onPressed:loading||error!=null?null:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Novo currículo')),
+      ChoiceChip(label:const Text('Turmas'),selected:showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=true;showTeacher=false;})),
+      ChoiceChip(label:const Text('Currículos'),selected:!showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=false;showTeacher=false;})),
+      ChoiceChip(label:const Text('Meu painel'),selected:showTeacher,onSelected:(_)=>setState(()=>showTeacher=true)),
+      if(!showTeacher&&showClasses&&canCreateClass)FilledButton.icon(onPressed:loading||error!=null?null:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
+      if(!showTeacher&&!showClasses&&canCreate)FilledButton.icon(onPressed:loading||error!=null?null:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Novo currículo')),
     ]),
     const SizedBox(height:12),
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
     if(!loading&&error==null)...[
-      if(showClasses)...[
+      if(showTeacher)...[
+        if(teacherError!=null)...[Text(teacherError!),OutlinedButton(onPressed:reload,child:const Text('Recarregar painel'))]
+        else TeacherDashboard(data:teacherPanel,onClass:(id){
+          final row=classes.where((c)=>userId(c['id'])==id).firstOrNull;
+          if(row!=null)openClass(row);
+        },onLesson:(lesson)async{
+          final row=classes.where((c)=>userId(c['id'])==userId(lesson['turma_id'])).firstOrNull;
+          if(row!=null)await openClass(row);
+        },onRefresh:reload),
+      ]else if(showClasses)...[
         if(classes.isEmpty)const Text('Nenhuma turma disponível na sua cidade.'),
         ...classes.map((c)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
           leading:const Icon(Icons.groups_outlined),title:Text(c['nome']?.toString()??'Turma'),
@@ -603,4 +617,45 @@ class _ClassResultsState extends State<ClassResults>{
       for(final s in scores)ListTile(contentPadding:EdgeInsets.zero,title:Text(s['nome'].toString()),subtitle:Text('${s['total_tentativas']} tentativa(s)'),trailing:Text(s['melhor_nota']?.toString()??'—')),
     ],
   ]))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+}
+
+
+class TeacherDashboard extends StatelessWidget{
+  const TeacherDashboard({super.key,required this.data,required this.onClass,required this.onLesson,required this.onRefresh});
+  final Map<String,dynamic> data;
+  final ValueChanged<String> onClass;
+  final ValueChanged<Map<String,dynamic>> onLesson;
+  final VoidCallback onRefresh;
+  @override
+  Widget build(BuildContext context){
+    final summary=data['resumo'] is Map?data['resumo'] as Map:const {};
+    final classes=studyRows(data['turmas']),lessons=studyRows(data['aulas']);
+    const metrics={'turmas_ativas':'Turmas abertas','alunos':'Matrículas ativas','aulas_hoje':'Aulas hoje','aulas_atrasadas':'Aulas a confirmar','aulas_proximas':'Próximos 7 dias','avaliacoes_pendentes':'Avaliações não aprovadas'};
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Painel do professor',style:Theme.of(context).textTheme.titleLarge),
+      const Text('Somente suas turmas como professor ou auxiliar. Avaliações não aprovadas incluem alunos que ainda não estão aptos a concluir.'),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Atualizar painel'))),
+      LayoutBuilder(builder:(context,c){
+        final columns=c.maxWidth>=720?3:c.maxWidth>=300?2:1;
+        final width=(c.maxWidth-(columns-1)*8)/columns;
+        return Wrap(spacing:8,runSpacing:8,children:[
+          for(final m in metrics.entries)SizedBox(width:width,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('${summary[m.key]??0}',style:Theme.of(context).textTheme.headlineSmall),Text(m.value),
+          ])))),
+        ]);
+      }),
+      const SizedBox(height:16),
+      Text('Agenda e chamadas pendentes',style:Theme.of(context).textTheme.titleMedium),
+      if(lessons.isEmpty)const Text('Nenhuma aula pendente ou próxima nos sete dias.'),
+      for(final a in lessons)Card(child:ListTile(title:Text(a['licao_titulo']?.toString()??'Aula'),
+        subtitle:Text("${a['turma']} · ${studyDate(a['data_aula'])} · ${a['situacao']=='ATRASADA'?'A confirmar':a['situacao']=='HOJE'?'Hoje':'Próxima'}"),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>onLesson(a))),
+      const SizedBox(height:16),
+      Text('Minhas turmas',style:Theme.of(context).textTheme.titleMedium),
+      if(classes.isEmpty)const Text('Nenhuma turma atribuída ao seu usuário.'),
+      for(final t in classes)Card(child:ListTile(title:Text(t['nome']?.toString()??'Turma'),
+        subtitle:Text("${t['status']} · ${t['alunos']} matrículas ativas · ${t['concluidos']} concluídas"),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>onClass(t['id'].toString()))),
+    ]);
+  }
 }

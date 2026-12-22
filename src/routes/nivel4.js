@@ -61,6 +61,36 @@ router.get('/turmas', async (req, res) => {
   res.json({ turmas: rows });
 });
 
+// Painel do docente: somente turmas nas quais o usuário é professor ou auxiliar.
+router.get('/professor/painel',async(req,res)=>{
+  const u=req.usuario;
+  const params=[u.denominacao_id,u.nivel===1?null:u.cidade_id,u.id];
+  if(u.nivel!==1&&!u.cidade_id)throw erro(403,'Cidade de atuação não definida.');
+  const scope=`t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2) AND (t.professor_id=$3 OR t.co_professor_id=$3)`;
+  const [turmas,aulas]=await Promise.all([
+    db.query(`SELECT t.id,t.nome,t.status,t.curriculo_id,
+      (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status IN ('INSCRITO','ATIVO'))::int AS alunos,
+      (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status IN ('INSCRITO','ATIVO') AND NOT i.prova_concluida)::int AS avaliacoes_pendentes,
+      (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos
+      FROM turmas t WHERE ${scope} ORDER BY t.nome,t.id`,params),
+    db.query(`SELECT a.id,a.turma_id,t.nome AS turma,l.titulo AS licao_titulo,a.data_aula,a.hora_inicio,a.hora_fim,a.local,
+      CASE WHEN a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date THEN 'ATRASADA'
+      WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'HOJE' ELSE 'PROXIMA' END AS situacao
+      FROM aulas_ministradas a JOIN turmas t ON t.id=a.turma_id JOIN licoes l ON l.id=a.licao_id
+      WHERE ${scope} AND t.status IN ('ATIVA','PLANEJAMENTO') AND NOT a.professora_confirmou
+      AND a.data_aula<=(NOW() AT TIME ZONE 'America/Recife')::date+7
+      ORDER BY a.data_aula,a.hora_inicio NULLS FIRST,a.id`,params)
+  ]);
+  const ativos=turmas.rows.filter(t=>['ATIVA','PLANEJAMENTO'].includes(t.status));
+  res.json({turmas:turmas.rows,aulas:aulas.rows,resumo:{
+    turmas_ativas:ativos.length,alunos:ativos.reduce((n,t)=>n+t.alunos,0),
+    avaliacoes_pendentes:ativos.reduce((n,t)=>n+t.avaliacoes_pendentes,0),
+    aulas_hoje:aulas.rows.filter(a=>a.situacao==='HOJE').length,
+    aulas_atrasadas:aulas.rows.filter(a=>a.situacao==='ATRASADA').length,
+    aulas_proximas:aulas.rows.filter(a=>a.situacao==='PROXIMA').length
+  }});
+});
+
 // Opções de docentes restritas à cidade e à autorização de gestão.
 router.get('/turmas/:id/professores',async(req,res)=>{
   const u=req.usuario,t=await carregarTurma(u,req.params.id);

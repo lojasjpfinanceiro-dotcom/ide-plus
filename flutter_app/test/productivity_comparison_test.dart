@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/reports.dart';
+import 'package:ide_plus_flutter/reports.dart';
 
 void main(){
   testWidgets('Comparativo troca indicador e abre detalhe em tela estreita',(tester)async{

@@ -371,3 +371,14 @@ test('Ficha individual agrega acompanhamento e frequência no escopo autorizado'
   for(const f of r.data.formacao)assert.equal(f.presencas+f.faltas,f.frequencia_registrada);
   assert.equal((await api(path,fixture.external)).status,404);
 });
+
+
+test('Painel do professor usa apenas turmas próprias ou de auxiliar',async()=>{
+  for(const u of [fixture.pastor,fixture.leader,fixture.external]){
+    const r=await api('/nivel4/professor/painel',u);assert.equal(r.status,200,JSON.stringify(r.data));
+    const expected=(await db.query('SELECT id FROM turmas WHERE professor_id=$1 OR co_professor_id=$1',[u])).rows.map(x=>String(x.id));
+    assert.ok(r.data.turmas.every(t=>expected.includes(String(t.id))));
+    assert.ok(r.data.aulas.every(a=>expected.includes(String(a.turma_id))));
+    assert.equal(r.data.resumo.aulas_hoje,r.data.aulas.filter(a=>a.situacao==='HOJE').length);
+  }
+});
