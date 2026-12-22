@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'materials.dart';
 
 List<Map<String,dynamic>> studyRows(dynamic raw) => raw is List ? raw.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList() : [];
 String studyDate(dynamic d) => d?.toString().split('T').first ?? '—';
 String isoDate(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
 
 class StudyPage extends StatefulWidget {
-  const StudyPage({super.key,required this.read,required this.request,required this.profile});
+  const StudyPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
+  final MaterialUpload upload;
+  final MaterialLink resolve;
   @override
   State<StudyPage> createState()=>_StudyPageState();
 }
@@ -41,7 +44,7 @@ class _StudyPageState extends State<StudyPage>{
     if(mounted&&saved==true)await reload();
   }
   Future<void> openCurriculum(Map<String,dynamic> c)async{
-    await showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:c['id'].toString(),request:widget.request));
+    await showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:c['id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve));
     if(mounted)await reload();
   }
   Future<void> openClass(Map<String,dynamic> c)async{
@@ -134,9 +137,11 @@ class _StudyFieldsState extends State<StudyFields>{
   ));
 }
 class CurriculumDetail extends StatefulWidget{
-  const CurriculumDetail({super.key,required this.id,required this.request});
+  const CurriculumDetail({super.key,required this.id,required this.request,required this.upload,required this.resolve});
   final String id;
   final UserRequest request;
+  final MaterialUpload upload;
+  final MaterialLink resolve;
   @override
   State<CurriculumDetail> createState()=>_CurriculumDetailState();
 }
@@ -182,7 +187,8 @@ class _CurriculumDetailState extends State<CurriculumDetail>{
             subtitle:Text(m['descricao']?.toString()??''),trailing:data['editavel']==true?IconButton(onPressed:()=>edit(module:m),icon:const Icon(Icons.edit_outlined)):null),
           for(final l in studyRows(m['licoes']))ExpansionTile(title:Text('${l['ordem']??''}. ${l['titulo']??''}'),children:[
             Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              for(final k in ['objetivo','versiculos','resumo','video_url','slides_url'])if(l[k]!=null&&l[k].toString().isNotEmpty)SelectableText(l[k].toString()),
+              for(final k in ['objetivo','versiculos','resumo'])if(l[k]!=null&&l[k].toString().isNotEmpty)SelectableText(l[k].toString()),
+              LessonMaterials(key:ValueKey(l['id']),lesson:l,request:widget.request,upload:widget.upload,resolve:widget.resolve,editable:data['editavel']==true,onChanged:load),
               if(data['editavel']==true)OutlinedButton(onPressed:()=>edit(module:m,lesson:l,isLesson:true),child:const Text('Alterar lição')),
             ])),
           ]),
