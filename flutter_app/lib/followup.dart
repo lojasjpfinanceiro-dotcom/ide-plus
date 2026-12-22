@@ -21,10 +21,10 @@ class FollowUpPage extends StatefulWidget{
 }
 class _FollowUpPageState extends State<FollowUpPage>{
   final search=TextEditingController();
-  List<Map<String,dynamic>> rows=[],cities=[];
+  List<Map<String,dynamic>> rows=[],cities=[],responsibles=[];
   Map<String,dynamic> totals={};
   String filter='PENDENTES';
-  String? city,cong,error,optionsError;
+  String? city,cong,responsible,error,optionsError;
   int sequence=0,total=0;
   bool loading=true;
   int get level=>userLevel(widget.profile['nivel']);
@@ -44,9 +44,11 @@ class _FollowUpPageState extends State<FollowUpPage>{
     final n=++sequence;
     setState((){loading=true;error=null;});
     try{
-      final q=Uri(queryParameters:{'filtro':filter,'busca':search.text.trim(),if(city!=null)'cidade_id':city!,if(cong!=null)'congregacao_id':cong!}).query;
-      final r=await widget.request('/acompanhamento?$q','GET',null);
-      if(mounted&&sequence==n){setState((){rows=studyRows(r['pessoas']);totals=r['resumo'] is Map?Map<String,dynamic>.from(r['resumo'] as Map):{};total=int.tryParse(r['total'].toString())??rows.length;});}
+      final q=Uri(queryParameters:{'filtro':filter,'busca':search.text.trim(),if(city!=null)'cidade_id':city!,if(cong!=null)'congregacao_id':cong!,if(responsible!=null)'responsavel_id':responsible!}).query;
+      final oq=Uri(queryParameters:{if(city!=null)'cidade_id':city!,if(cong!=null)'congregacao_id':cong!}).query;
+      final result=await Future.wait([widget.request('/acompanhamento?$q','GET',null),widget.request('/acompanhamento/responsaveis?$oq','GET',null)]);
+      final r=result[0];
+      if(mounted&&sequence==n){setState((){rows=studyRows(r['pessoas']);responsibles=studyRows(result[1]['responsaveis']);totals=r['resumo'] is Map?Map<String,dynamic>.from(r['resumo'] as Map):{};total=int.tryParse(r['total'].toString())??rows.length;});}
     }catch(e){if(mounted&&sequence==n){setState(()=>error=e.toString());}}
     finally{if(mounted&&sequence==n){setState(()=>loading=false);}}
   }
@@ -55,7 +57,7 @@ class _FollowUpPageState extends State<FollowUpPage>{
       for(final g in studyRows(c['congregacoes'])){...g,'label':city==null?'${c['nome']} · ${g['nome']}':g['nome']},
   ];
   Widget choice(String label,String? value,List<Map<String,dynamic>> options,ValueChanged<String?> changed)=>DropdownButtonFormField<String>(
-    key:ValueKey('$label-$value'),initialValue:value??'',isExpanded:true,decoration:InputDecoration(labelText:label),
+    key:ValueKey('$label-$value'),initialValue:value!=null&&options.any((o)=>userId(o['id'])==value)?value:'',isExpanded:true,decoration:InputDecoration(labelText:label),
     items:[const DropdownMenuItem(value:'',child:Text('Todas')),for(final r in options)DropdownMenuItem(value:userId(r['id']),child:Text((r['label']??r['nome']).toString(),overflow:TextOverflow.ellipsis))],
     onChanged:loading?null:(v)=>changed(userId(v)));
   Future<void> openPerson(Map<String,dynamic> p)async{
@@ -69,7 +71,7 @@ class _FollowUpPageState extends State<FollowUpPage>{
         if(!mounted||data['pode_encaminhar']!=true)return false;
         final current=data['pessoa'] is Map?Map<String,dynamic>.from(data['pessoa'] as Map):p;
         return await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AssignFollowUp(person:current,options:studyRows(people['responsaveis']),
-          save:(body)async{await widget.request('/acompanhamento/pessoas/$id/plano','PUT',body);}))==true;
+          save:(body)async{await widget.request('/acompanhamento/pessoas/$id/responsavel','PUT',body);}))==true;
       }:null,
     ));
     if(mounted&&changed==true){widget.onChanged();await load();}
@@ -89,8 +91,9 @@ class _FollowUpPageState extends State<FollowUpPage>{
     const SizedBox(height:14),
     TextField(controller:search,textInputAction:TextInputAction.search,onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'Buscar por nome',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Buscar / atualizar'))),
     if(optionsError!=null)...[Text(optionsError!),TextButton(onPressed:loadCities,child:const Text('Recarregar cidades'))],
-    if(level==1&&cities.isNotEmpty)...[const SizedBox(height:10),choice('Cidade',city,cities,(v){setState((){city=v;cong=null;});load();})],
-    if(congregations.isNotEmpty)...[const SizedBox(height:10),choice('Congregação',cong,congregations,(v){setState(()=>cong=v);load();})],
+    if(level==1&&cities.isNotEmpty)...[const SizedBox(height:10),choice('Cidade',city,cities,(v){setState((){city=v;cong=null;responsible=null;});load();})],
+    if(congregations.isNotEmpty)...[const SizedBox(height:10),choice('Congregação',cong,congregations,(v){setState((){cong=v;responsible=null;});load();})],
+    if(responsibles.isNotEmpty)...[const SizedBox(height:10),choice('Responsável',responsible,responsibles,(v){setState(()=>responsible=v);load();})],
     if(configure&&city!=null&&cities.any((c)=>userId(c['id'])==city))Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:loading?null:deadline,icon:const Icon(Icons.timer_outlined),label:const Text('Prazo do primeiro contato'))),
     const SizedBox(height:12),
     Wrap(spacing:8,runSpacing:8,children:[
@@ -137,7 +140,7 @@ class _AssignFollowUpState extends State<AssignFollowUp>{
   Future<void> submit()async{
     if(busy)return;
     setState(()=>busy=true);
-    try{await widget.save({'responsavel_id':selected,'proxima_acao':widget.person['proxima_acao'],'proxima_acao_data':widget.person['proxima_acao_data']?.toString().split('T').first});
+    try{await widget.save({'responsavel_id':selected});
       if(mounted)Navigator.pop(context,true);}
     catch(e){if(mounted){setState((){busy=false;error=e.toString();});}}
   }
