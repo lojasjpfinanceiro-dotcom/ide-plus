@@ -291,3 +291,20 @@ test('Agenda reúne compromissos sem cruzar denominações ou cidades',async()=>
   assert.equal(city.status,200);assert.equal(city.data.total,0);
   assert.equal((await api('/acompanhamento/agenda?inicio=2026-01-01&fim=2026-12-31',fixture.pastor)).status,400);
 });
+
+test('Avisos apresentam contadores atuais e respeitam escopo',async()=>{
+  for(const u of [fixture.president,fixture.pastor,fixture.coordinator,fixture.leader,fixture.external]){
+    const alerts=await api('/acompanhamento/avisos',u);
+    assert.equal(alerts.status,200,JSON.stringify(alerts.data));
+    const r=await api('/acompanhamento?filtro=TODOS',u);
+    assert.equal(r.status,200,JSON.stringify(r.data));
+    for(const [a,b] of [['acoes_hoje','hoje'],['atrasados','atrasados'],['sem_responsavel','sem_responsavel'],['primeiro_contato','primeiro_contato']]){
+      assert.equal(alerts.data[a],r.data.resumo[b],a);
+    }
+    for(const k of ['aulas_hoje','aulas_atrasadas','aulas_proximas','campanhas_hoje'])assert.ok(Number.isInteger(alerts.data[k])&&alerts.data[k]>=0,k);
+  }
+  const local=await api('/acompanhamento/avisos',fixture.pastor);
+  assert.ok(local.data.acoes_hoje>=1);
+  const other=await api('/acompanhamento/avisos',fixture.external);
+  assert.equal(other.data.acoes_hoje,0);
+});
