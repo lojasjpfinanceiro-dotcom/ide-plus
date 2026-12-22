@@ -54,6 +54,37 @@ class IdeApi {
     return data.cast<Map<String,dynamic>>();
   }
 
+  Future<Map<String,dynamic>> uploadMaterial(String name,String type,List<int> bytes) async {
+    if(token==null)throw const ApiFailure('Faça login novamente.');
+    final q=Uri(queryParameters:{'nome':name}).query;
+    final req=http.Request('POST',endpoint('/discipulado/arquivos?$q'));
+    final session=token;
+    req.headers['Authorization']='Bearer $session';
+    req.headers['Content-Type']=type;
+    req.headers['Accept']='application/json';
+    req.bodyBytes=bytes;
+    try{
+      final response=await (()async=>http.Response.fromStream(await client.send(req)))().timeout(const Duration(seconds:120));
+      if(token!=session)throw const ApiFailure('A sessão mudou. Entre novamente.');
+      dynamic result;
+      try{result=jsonDecode(utf8.decode(response.bodyBytes));}
+      catch(_){throw ApiFailure('Resposta inválida do envio (HTTP ${response.statusCode}).',response.statusCode);}
+      if(response.statusCode<200||response.statusCode>=300||result is! Map<String,dynamic>){
+        throw ApiFailure(result is Map?result['erro']?.toString()??'Falha ao enviar arquivo.':'Falha ao enviar arquivo.',response.statusCode);
+      }
+      return result;
+    } on TimeoutException{
+      throw const ApiFailure('O envio demorou demais. Confira a conexão e consulte a lição antes de tentar novamente.');
+    } on http.ClientException{
+      throw const ApiFailure('Não foi possível enviar o material.');
+    }
+  }
+
+  Uri resolveMaterial(String path){
+    if(!path.startsWith('/api/discipulado/arquivos/'))throw const ApiFailure('Endereço de material inválido.');
+    return endpoint(path.substring(4));
+  }
+
   Future<dynamic> requestRaw(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
     final req = http.Request(method, endpoint(path));
     req.headers['Accept'] = 'application/json';
@@ -355,7 +386,7 @@ class _SessionPageState extends State<SessionPage> {
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request('/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
