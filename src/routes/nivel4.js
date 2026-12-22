@@ -388,46 +388,38 @@ router.get('/alunos/:alunoId/provas', async (req, res) => {
   res.json({ provas: rows, aluno_nome: inscricao.pessoa_id });
 });
 
-// Gerar diploma para aluno
-router.post('/alunos/:alunoId/diploma', async (req, res) => {
-  const u = req.usuario;
-  const inscricao = (await db.query(
-    `SELECT it.*, t.id AS turma_id, p.nome AS pessoa_nome, p.cpf, p.foto
-     FROM inscricoes_turma it
-     JOIN turmas t ON t.id = it.turma_id
-     JOIN pessoas p ON p.id = it.pessoa_id
-     WHERE it.id = $1 AND t.denominacao_id = $2`,
-    [req.params.alunoId, u.denominacao_id]
-  )).rows[0];
-  
-  if (!inscricao) return res.status(404).json({ erro: 'Aluno não encontrado.' });
-  
-  if (inscricao.status !== 'CONCLUIDO') 
-    return res.status(400).json({ erro: 'Aluno ainda não concluiu o discipulado.' });
-  
-  try {
-    const numero = `DIP-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    
-    const { rows } = await db.query(
-      `INSERT INTO diplomas (inscricao_id, turma_id, pessoa_id, curriculo_id, numero_diploma, 
-                            data_conclusao, presenca_percentual, nota_final)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 
-               (SELECT ROUND(COUNT(*)::numeric / 
-                       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $2) * 100, 2)
-                FROM presenca_aulas pa
-                WHERE pa.inscricao_id = $1 AND pa.presente),
-               $6)
-       RETURNING id, numero_diploma`,
-      [inscricao.id, inscricao.turma_id, inscricao.pessoa_id, 
-       (await carregarTurma(u, inscricao.turma_id)).curriculo_id,
-       numero, inscricao.nota_prova || 0]
-    );
-    
-    res.status(201).json({ diploma_id: rows[0].id, numero: rows[0].numero_diploma });
-  } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ erro: 'Diploma já gerado para este aluno.' });
-    throw e;
-  }
+// Emissão idempotente: o bloqueio da matrícula serializa pedidos simultâneos.
+router.post('/alunos/:alunoId/diploma',async(req,res)=>{
+  const diploma=await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
+    const anterior=(await client.query(`SELECT id,numero_diploma,data_emissao,data_conclusao,presenca_percentual,nota_final,carga_horaria_minutos,dados_emissao
+      FROM diplomas WHERE inscricao_id=$1 ORDER BY id LIMIT 1`,[x.r.id])).rows[0];
+    if(anterior?.dados_emissao)return {...anterior.dados_emissao,diploma_id:anterior.id,numero:anterior.numero_diploma,reemissao:true};
+    if(x.r.status!=='CONCLUIDO')throw erro(400,'Aluno ainda não concluiu o discipulado.');
+    if(!anterior&&(!x.aprovado||!x.totalLicoes||!x.aulas.total||x.aulas.licoes_ministradas<x.totalLicoes||x.freq<x.cur.frequencia_minima))
+      throw erro(400,'A matrícula não atende aos critérios de conclusão do currículo.');
+    const nomes=(await client.query(`SELECT d.nome AS denominacao,u.nome AS professor,c.nome AS cidade,
+      g.nome AS congregacao FROM turmas t JOIN denominacoes d ON d.id=t.denominacao_id
+      JOIN usuarios u ON u.id=t.professor_id JOIN cidades c ON c.id=t.cidade_id
+      LEFT JOIN congregacoes g ON g.id=t.congregacao_id WHERE t.id=$1`,[x.turma.id])).rows[0];
+    const datas=(await client.query("SELECT to_char(CURRENT_DATE,'YYYY-MM-DD') AS hoje,to_char($1::date,'YYYY-MM-DD') AS conclusao",[x.r.data_conclusao])).rows[0];
+    const snapshot={aluno:x.r.aluno_nome,curriculo:x.cur.nome,turma:x.turma.nome,...nomes,
+      data_conclusao:anterior?.data_conclusao||datas.conclusao||datas.hoje,
+      data_emissao:anterior?.data_emissao||datas.hoje,
+      frequencia:anterior?anterior.presenca_percentual:x.freq,
+      nota:anterior?anterior.nota_final:x.r.nota_prova};
+    if(anterior){
+      await client.query('UPDATE diplomas SET dados_emissao=$2::jsonb WHERE id=$1',[anterior.id,JSON.stringify(snapshot)]);
+      return {...snapshot,diploma_id:anterior.id,numero:anterior.numero_diploma,reemissao:true};
+    }
+    const numero='DIP-'+datas.hoje.slice(0,4)+'-'+require('node:crypto').randomBytes(10).toString('hex').toUpperCase();
+    const novo=(await client.query(`INSERT INTO diplomas(inscricao_id,turma_id,pessoa_id,curriculo_id,numero_diploma,
+      data_emissao,data_conclusao,presenca_percentual,nota_final,dados_emissao)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING id`,
+      [x.r.id,x.turma.id,x.r.pessoa_id,x.cur.id,numero,snapshot.data_emissao,snapshot.data_conclusao,snapshot.frequencia,snapshot.nota,JSON.stringify(snapshot)])).rows[0];
+    return {...snapshot,diploma_id:novo.id,numero,reemissao:false};
+  });
+  res.status(diploma.reemissao?200:201).json(diploma);
 });
 
 // ======================== RELATÓRIOS ========================
