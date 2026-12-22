@@ -16,6 +16,7 @@ import 'followup.dart';
 import 'vendor.dart';
 import 'setup_guide.dart';
 import 'agenda.dart';
+import 'avisos.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
@@ -161,6 +162,9 @@ class _SessionPageState extends State<SessionPage> {
   int sessionGeneration = 0;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
   String? error, summaryError;
+  String initialFollowFilter='PENDENTES',initialAgendaType='TODOS';
+  bool initialAgendaToday=false;
+  int avisosNavigation=0;
   bool peopleMode = false, usersMode = false, rolesMode = false, structureMode = false, studyMode = false, campaignsMode = false, reportsMode = false, settingsMode = false, profileMode = false, followMode = false, vendorMode = false, agendaMode = false;
   bool get canCreatePeople => level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.cadastrar'));
   int get level => int.tryParse('${profile?['nivel']}') ?? -1;
@@ -364,6 +368,19 @@ class _SessionPageState extends State<SessionPage> {
     });
   }
 
+  Future<void> openAvisos()async{
+    if(profile==null||level<1||level>4)return;
+    final session=api.token;
+    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));
+    if(!mounted||api.token!=session||target==null||profile==null)return;
+    setState((){
+      avisosNavigation++;
+      peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;reportsMode=false;settingsMode=false;profileMode=false;vendorMode=false;
+      agendaMode=target.startsWith('AGENDA_');studyMode=target=='TURMAS';followMode=!agendaMode&&!studyMode;
+      initialFollowFilter=followMode?target:'PENDENTES';
+      initialAgendaToday=agendaMode;initialAgendaType=target=='AGENDA_HOJE_AULA'?'AULA':target=='AGENDA_HOJE_CAMPANHA'?'CAMPANHA':'TODOS';
+    });
+  }
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -381,9 +398,10 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.assignment_outlined), title: const Text('Acompanhamento'), selected: followMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { followMode = true; profileMode = false; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialFollowFilter='PENDENTES'; avisosNavigation++; followMode = true; profileMode = false; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
+    if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.notifications_none), title: const Text('Central de avisos'), onTap: () { if (!desktop) Navigator.pop(context); openAvisos(); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.groups_outlined), title: Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
@@ -418,13 +436,14 @@ class _SessionPageState extends State<SessionPage> {
     return Scaffold(
       appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? 'IDE+ · Configurações' : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, actions: [
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
+        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:const Icon(Icons.notifications_none)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
       drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
