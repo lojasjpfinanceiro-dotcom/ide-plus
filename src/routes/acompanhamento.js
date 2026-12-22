@@ -89,6 +89,38 @@ router.get('/agenda',async(req,res)=>{
     [...e.valores,inicio,fim,cidade,u.nivel===4||pode(u,'discipulado.turmas')]);
   res.json({inicio,fim,total:rows[0]?.total??0,eventos:rows.map(({total,...r})=>r)});
 });
+// Avisos operacionais: contadores atuais, sem armazenar cópias de dados pessoais.
+router.get('/avisos',async(req,res)=>{
+  const u=req.usuario,e=escopoPessoa(u);
+  const {rows}=await db.query(`WITH hoje AS (SELECT (NOW() AT TIME ZONE 'America/Recife')::date AS dia),
+    pessoas_base AS (
+      SELECT p.id,p.responsavel_id,p.proxima_acao_data,p.data_conversao,c.prazo_contato_dias,
+        COALESCE(r.ativo,FALSE) AS responsavel_ativo,${CONTATO} AS ultimo_contato
+      FROM pessoas p JOIN cidades c ON c.id=p.cidade_id LEFT JOIN usuarios r ON r.id=p.responsavel_id
+      WHERE ${e.sql} AND p.status NOT IN ('BATIZADO','AFASTADO')
+    ), pessoas_contagem AS (
+      SELECT COUNT(*) FILTER(WHERE p.proxima_acao_data=h.dia)::int AS acoes_hoje,
+        COUNT(*) FILTER(WHERE p.proxima_acao_data<h.dia OR (p.ultimo_contato IS NULL AND h.dia>p.data_conversao+p.prazo_contato_dias))::int AS atrasados,
+        COUNT(*) FILTER(WHERE NOT p.responsavel_ativo)::int AS sem_responsavel,
+        COUNT(*) FILTER(WHERE p.ultimo_contato IS NULL)::int AS primeiro_contato
+      FROM pessoas_base p CROSS JOIN hoje h
+    ), aulas_contagem AS (
+      SELECT COUNT(*) FILTER(WHERE a.data_aula=h.dia)::int AS aulas_hoje,
+        COUNT(*) FILTER(WHERE a.data_aula<h.dia)::int AS aulas_atrasadas,
+        COUNT(*) FILTER(WHERE a.data_aula>h.dia AND a.data_aula<=h.dia+7)::int AS aulas_proximas
+      FROM aulas_ministradas a JOIN turmas t ON t.id=a.turma_id CROSS JOIN hoje h
+      WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
+        AND ($3::bigint IS NULL OR t.professor_id=$3 OR t.co_professor_id=$3)
+        AND $4::boolean AND t.status IN ('ATIVA','PLANEJAMENTO') AND NOT a.professora_confirmou
+    ), campanhas_contagem AS (
+      SELECT COUNT(*)::int AS campanhas_hoje FROM campanhas c CROSS JOIN hoje h
+      WHERE c.denominacao_id=$1 AND ($2::bigint IS NULL OR c.cidade_id=$2)
+        AND ($3::bigint IS NULL OR c.criado_por=$3 OR c.responsavel_id=$3 OR EXISTS(SELECT 1 FROM campanha_colaboradores cc WHERE cc.campanha_id=c.id AND cc.usuario_id=$3))
+        AND c.status IN ('PLANEJADA','EM_ANDAMENTO') AND c.inicio<=h.dia AND GREATEST(c.inicio,COALESCE(c.fim,c.inicio))>=h.dia
+    ) SELECT h.dia, p.*, a.*, c.* FROM hoje h CROSS JOIN pessoas_contagem p CROSS JOIN aulas_contagem a CROSS JOIN campanhas_contagem c`,
+    [...e.valores,u.nivel===4||pode(u,'discipulado.turmas')]);
+  res.json(rows[0]);
+});
 router.get('/responsaveis', async(req,res)=>{
   const e=escopoPessoa(req.usuario);
   const cidade=id(req.query.cidade_id,'Cidade',true),cong=id(req.query.congregacao_id,'Congregação',true);
