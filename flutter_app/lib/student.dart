@@ -18,14 +18,23 @@ class StudentArea extends StatefulWidget{
 class _StudentAreaState extends State<StudentArea>{
   Map<String,dynamic> data={};
   bool loading=true;
+  int? unread;
   String? error;
   @override
   void initState(){super.initState();load();}
   Future<void> load()async{
     setState((){loading=true;error=null;data={};});
-    try{final r=await widget.request('/nivel4/aluno/me','GET',null);if(mounted)setState(()=>data=r);}
+    try{final r=await widget.request('/nivel4/aluno/me','GET',null);if(mounted)setState(()=>data=r);await refreshUnread();}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> refreshUnread()async{
+    try{final r=await widget.request('/nivel4/comunicados','GET',null);if(mounted)setState(()=>unread=int.tryParse(r['nao_lidos'].toString()));}
+    catch(_){if(mounted)setState(()=>unread=null);}
+  }
+  Future<void> inbox()async{
+    await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request));
+    if(mounted)await refreshUnread();
   }
   Future<void> open(Uri url)async{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
@@ -52,7 +61,7 @@ class _StudentAreaState extends State<StudentArea>{
   Widget build(BuildContext context){
     final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
     final content=SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request)),icon:const Icon(Icons.mail_outline),label:const Text('Comunicados')),
+        OutlinedButton.icon(onPressed:inbox,icon:const Icon(Icons.mail_outline),label:Text(unread==null?'Comunicados':'Comunicados ($unread não lidos)')),
         OutlinedButton.icon(onPressed:loading?null:notices,icon:const Icon(Icons.notifications_outlined),label:const Text('Meus avisos')),
         if(loading)const LinearProgressIndicator(),
         if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],

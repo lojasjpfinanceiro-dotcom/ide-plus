@@ -208,8 +208,35 @@ router.get('/comunicados',async(req,res)=>{
     FROM comunicado_destinatarios d JOIN comunicados c ON c.id=d.comunicado_id
     LEFT JOIN usuarios a ON a.id=c.autor_id
     WHERE d.usuario_id=$1 AND c.denominacao_id=$2 ORDER BY c.id DESC LIMIT 200`,[u.id,u.denominacao_id]);
-  res.json({comunicados:rows});
+  const count=(await db.query(`SELECT COUNT(*)::int AS nao_lidos FROM comunicado_destinatarios d JOIN comunicados c ON c.id=d.comunicado_id
+    WHERE d.usuario_id=$1 AND c.denominacao_id=$2 AND d.lido_em IS NULL`,[u.id,u.denominacao_id])).rows[0];
+  res.json({comunicados:rows,nao_lidos:count.nao_lidos});
 });
+// Histórico restrito ao autor original; dados de leitura não são públicos.
+router.get('/comunicados/enviados',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel<1||u.nivel>4)throw erro(403,'Acesso restrito.');
+  const antes=id(req.query.antes,'Comunicado',true);
+  const {rows}=await db.query(`SELECT c.id,c.titulo,c.mensagem,c.criado_em,
+    COUNT(d.usuario_id)::int AS destinatarios,COUNT(d.lido_em)::int AS lidos,
+    COUNT(d.usuario_id) FILTER(WHERE d.lido_em IS NULL)::int AS nao_lidos
+    FROM comunicados c LEFT JOIN comunicado_destinatarios d ON d.comunicado_id=c.id
+    WHERE c.autor_id=$1 AND c.denominacao_id=$2 AND ($3::bigint IS NULL OR c.id<$3)
+    GROUP BY c.id ORDER BY c.id DESC LIMIT 51`,[u.id,u.denominacao_id,antes]);
+  const page=rows.slice(0,50);
+  res.json({comunicados:page,proximo:rows.length>50?page[page.length-1].id:null});
+});
+router.get('/comunicados/enviados/:id',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel<1||u.nivel>4)throw erro(403,'Acesso restrito.');
+  const c=(await db.query('SELECT id,titulo,mensagem,criado_em FROM comunicados WHERE id=$1 AND autor_id=$2 AND denominacao_id=$3',[id(req.params.id),u.id,u.denominacao_id])).rows[0];
+  if(!c)throw erro(404,'Comunicado não encontrado.');
+  const {rows}=await db.query(`SELECT a.nome,d.lido_em FROM comunicado_destinatarios d JOIN usuarios a ON a.id=d.usuario_id
+    WHERE d.comunicado_id=$1 AND a.denominacao_id=$2 AND ($3::bigint IS NULL OR a.cidade_id=$3)
+    ORDER BY d.lido_em NULLS FIRST,a.nome,a.id`,[c.id,u.denominacao_id,u.nivel===1?null:u.cidade_id]);
+  res.json({comunicado:c,destinatarios:rows});
+});
+
 router.put('/comunicados/:id/ler',async(req,res)=>{
   const u=req.usuario;
   const r=await db.query(`UPDATE comunicado_destinatarios d SET lido_em=COALESCE(d.lido_em,NOW())

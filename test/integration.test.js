@@ -216,7 +216,17 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal(message.status,201,JSON.stringify(message.data));assert.equal(message.data.destinatarios,1);
   const inbox=await api('/nivel4/comunicados',aluno);assert.equal(inbox.status,200);assert.ok(inbox.data.comunicados.some(c=>String(c.id)===String(message.data.id)));
   assert.equal((await api('/nivel4/comunicados/'+message.data.id+'/ler',other,'PUT',{})).status,404);
+  assert.equal(inbox.data.nao_lidos,1);
+  const sent=await api('/nivel4/comunicados/enviados',teacher);
+  assert.equal(sent.status,200,JSON.stringify(sent.data));
+  assert.equal(sent.data.comunicados[0].destinatarios,1);assert.equal(sent.data.comunicados[0].nao_lidos,1);
+  assert.equal((await api('/nivel4/comunicados/enviados/'+message.data.id,other)).status,404);
+  assert.equal((await api('/nivel4/comunicados/enviados',aluno)).status,403);
   assert.equal((await api('/nivel4/comunicados/'+message.data.id+'/ler',aluno,'PUT',{})).status,200);
+  const receipt=await api('/nivel4/comunicados/enviados/'+message.data.id,teacher);
+  assert.equal(receipt.status,200,JSON.stringify(receipt.data));assert.equal(receipt.data.destinatarios.length,1);assert.ok(receipt.data.destinatarios[0].lido_em);
+  assert.equal((await api('/nivel4/comunicados',aluno)).data.nao_lidos,0);
+  assert.equal((await api('/nivel4/comunicados/enviados',teacher)).data.comunicados[0].lidos,1);
   assert.equal((await api('/nivel4/comunicados',aluno,'POST',{tipo:'TURMA',destino_id:t.data.id,titulo:'x',mensagem:'x'})).status,403);
   await db.query("UPDATE inscricoes_turma SET status='CONCLUIDO' WHERE id=$1",[enrolled.data.id]);
   const finalNotices=await api('/nivel4/aluno/me/avisos',aluno);

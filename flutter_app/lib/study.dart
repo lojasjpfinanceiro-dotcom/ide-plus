@@ -76,6 +76,7 @@ class _StudyPageState extends State<StudyPage>{
       ChoiceChip(label:const Text('Turmas'),selected:showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=true;showTeacher=false;})),
       ChoiceChip(label:const Text('Currículos'),selected:!showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=false;showTeacher=false;})),
       ChoiceChip(label:const Text('Meu painel'),selected:showTeacher,onSelected:(_)=>setState(()=>showTeacher=true)),
+      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
       if(!showTeacher&&showClasses&&canCreateClass)FilledButton.icon(onPressed:loading||error!=null?null:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
       if(!showTeacher&&!showClasses&&canCreate)FilledButton.icon(onPressed:loading||error!=null?null:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Novo currículo')),
     ]),
