@@ -243,9 +243,10 @@ class _PersonFormState extends State<PersonForm> {
 }
 
 class PersonDetail extends StatefulWidget {
-  const PersonDetail({super.key, required this.load, this.edit, this.action});
+  const PersonDetail({super.key, required this.load, this.edit, this.action, this.assign});
   final Future<Map<String,dynamic>> Function() load;
   final Future<bool> Function()? edit;
+  final Future<bool> Function()? assign;
   final Future<void> Function(String kind, Map<String,dynamic> data)? action;
   @override
   State<PersonDetail> createState() => _PersonDetailState();
@@ -268,6 +269,15 @@ class _PersonDetailState extends State<PersonDetail> {
     setState(() { editing = true; error = null; });
     try {
       final saved = await widget.edit!();
+      if (!mounted) return;
+      if (saved) { changed = true; await reload(); }
+    } catch(e) { if (mounted) setState(() { error = e.toString(); }); }
+    finally { if (mounted) setState(() { editing = false; }); }
+  }
+  Future<void> assignPerson() async {
+    setState(() { editing = true; error = null; });
+    try {
+      final saved = await widget.assign!();
       if (!mounted) return;
       if (saved) { changed = true; await reload(); }
     } catch(e) { if (mounted) setState(() { error = e.toString(); }); }
@@ -312,6 +322,7 @@ class _PersonDetailState extends State<PersonDetail> {
                 FilledButton.icon(onPressed: loading || editing ? null : () => followUp(false), icon: const Icon(Icons.add_comment_outlined), label: const Text('Registrar atividade')),
                 OutlinedButton.icon(onPressed: loading || editing ? null : () => followUp(true), icon: const Icon(Icons.event_outlined), label: const Text('Planejar próxima ação')),
               ])),
+            if (data?['pode_encaminhar'] == true && widget.assign != null) OutlinedButton.icon(onPressed: loading || editing ? null : assignPerson, icon: const Icon(Icons.assignment_ind_outlined), label: const Text('Encaminhar / definir responsável')),
             const Divider(),
             Text('Histórico de acompanhamento', style: Theme.of(context).textTheme.titleMedium),
             if (history is! List || history.isEmpty) const Text('Nenhum registro.'),
