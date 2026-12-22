@@ -1,0 +1,344 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+const navy = Color(0xFF13294B);
+const gold = Color(0xFFD9A441);
+const roles = ['Fornecedor', 'Pastor Presidente', 'Pastor Local', 'Coordenador', 'Líder / Equipe'];
+
+void main() => runApp(const IdeApp());
+
+class ApiFailure implements Exception {
+  final String message;
+  final int? status;
+  const ApiFailure(this.message, [this.status]);
+  @override
+  String toString() => message;
+}
+
+class IdeApi {
+  IdeApi({http.Client? client}) : client = client ?? http.Client();
+  final http.Client client;
+  String? token;
+  Uri endpoint(String path) {
+    const configured = String.fromEnvironment('IDE_API_URL');
+    final base = configured.isNotEmpty
+        ? Uri.parse(configured)
+        : (kIsWeb ? Uri.base : null);
+    if (base == null || !base.hasAuthority ||
+        (base.scheme != 'https' &&
+          !(base.scheme == 'http' && ['localhost','127.0.0.1'].contains(base.host)))) {
+      throw const ApiFailure('Configure o endereço HTTPS do servidor IDE+.');
+    }
+    return base.resolve('/api$path');
+  }
+
+  Future<Map<String, dynamic>> request(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    final req = http.Request(method, endpoint(path));
+    req.headers['Accept'] = 'application/json';
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    try {
+      final response = await (() async => http.Response.fromStream(await client.send(req)))()
+          .timeout(const Duration(seconds: 25));
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      } catch (_) {
+        throw ApiFailure('Resposta inválida do servidor (HTTP ${response.statusCode}).', response.statusCode);
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiFailure(decoded is Map ? (decoded['erro']?.toString() ?? 'Falha na solicitação.') : 'Falha na solicitação.', response.statusCode);
+      }
+      if (decoded is! Map<String, dynamic>) {
+        throw const ApiFailure('Resposta inesperada do servidor.');
+      }
+      return decoded;
+    } on TimeoutException {
+      throw const ApiFailure('O servidor demorou mais de 25 segundos. Tente novamente.');
+    } on http.ClientException {
+      throw const ApiFailure('Não foi possível conectar ao servidor. Confira a internet e o endereço.');
+    }
+  }
+}
+
+class IdeApp extends StatelessWidget {
+  const IdeApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'IDE+',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(seedColor: navy, primary: navy, secondary: gold),
+      scaffoldBackgroundColor: const Color(0xFFF4F6FA),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: true, fillColor: Colors.white, border: OutlineInputBorder(),
+      ),
+      cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
+    ),
+    home: const SessionPage(),
+  );
+}
+
+class SessionPage extends StatefulWidget {
+  const SessionPage({super.key});
+  @override
+  State<SessionPage> createState() => _SessionPageState();
+}
+
+class _SessionPageState extends State<SessionPage> {
+  final api = IdeApi();
+  final login = TextEditingController();
+  final password = TextEditingController();
+  final newPassword = TextEditingController();
+  final confirmPassword = TextEditingController();
+  final form = GlobalKey<FormState>();
+  Map<String, dynamic>? profile;
+  Map<String, dynamic>? summary;
+  bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
+  String? error, summaryError;
+  int get level => int.tryParse('${profile?['nivel']}') ?? -1;
+
+  @override
+  void dispose() {
+    api.client.close();
+    login.dispose();
+    password.dispose();
+    newPassword.dispose();
+    confirmPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> signIn() async {
+    if (busy || !(form.currentState?.validate() ?? false)) return;
+    setState(() { busy = true; error = null; });
+    try {
+      final data = await api.request('/auth/login', method: 'POST', body: {'login': login.text.trim(), 'senha': password.text});
+      final token = data['token'];
+      if (token is! String || token.isEmpty) throw const ApiFailure('O servidor não retornou uma sessão válida.');
+      if (!mounted) return;
+      api.token = token;
+      password.clear();
+      forcePassword = data['trocar_senha'] == true;
+      await loadProfile();
+    } on ApiFailure catch (e) {
+      if (mounted) setState(() { error = e.message; });
+    } catch (_) {
+      if (mounted) setState(() { error = 'Falha inesperada ao entrar.'; });
+    } finally {
+      if (mounted) setState(() { busy = false; });
+    }
+  }
+
+  Future<void> loadProfile() async {
+    if (!mounted) return;
+    setState(() { busy = true; error = null; });
+    try {
+      final data = await api.request('/auth/me');
+      if (!mounted) return;
+      setState(() {
+        profile = data;
+        forcePassword = data['trocar_senha'] == true;
+      });
+      if (!forcePassword) unawaited(loadSummary());
+    } on ApiFailure catch (e) {
+      if (!mounted) return;
+      if (e.status == 401) {
+        signOut();
+      }
+      setState(() { error = e.message; });
+    } catch (_) {
+      if (mounted) setState(() { error = 'Não foi possível carregar seu perfil.'; });
+    } finally {
+      if (mounted) setState(() { busy = false; });
+    }
+  }
+
+  Future<void> changePassword() async {
+    if (busy) return;
+    if (newPassword.text.length < 6 || newPassword.text != confirmPassword.text) {
+      setState(() { error = 'Use ao menos 6 caracteres e confirme a mesma senha.'; });
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      await api.request('/auth/me', method: 'PUT', body: {'senha_nova': newPassword.text});
+      if (!mounted) return;
+      newPassword.clear();
+      confirmPassword.clear();
+      setState(() { forcePassword = false; profile = null; });
+      await loadProfile();
+    } on ApiFailure catch (e) {
+      if (mounted) setState(() { error = e.message; });
+    } catch (_) {
+      if (mounted) setState(() { error = 'Não foi possível atualizar a senha.'; });
+    } finally {
+      if (mounted) setState(() { busy = false; });
+    }
+  }
+
+  Future<void> loadSummary() async {
+    if (loadingSummary || forcePassword || profile == null || level < 0 || level > 4) return;
+    final session = api.token;
+    setState(() { loadingSummary = true; summaryError = null; });
+    try {
+      final data = await api.request(level == 0 ? '/fornecedor/resumo' : '/painel/resumo');
+      if (!mounted || api.token != session) return;
+      setState(() { summary = data; });
+    } on ApiFailure catch (e) {
+      if (!mounted || api.token != session) return;
+      if (e.status == 401) {
+        signOut();
+        setState(() { error = e.message; });
+      } else {
+        setState(() { summaryError = e.message; });
+      }
+    } catch (_) {
+      if (mounted && api.token == session) setState(() { summaryError = 'Não foi possível carregar os indicadores.'; });
+    } finally {
+      if (mounted && api.token == session) setState(() { loadingSummary = false; });
+    }
+  }
+
+  void signOut() {
+    api.token = null;
+    password.clear();
+    newPassword.clear();
+    confirmPassword.clear();
+    setState(() {
+      profile = null; summary = null; forcePassword = false; busy = false;
+      loadingSummary = false; error = null; summaryError = null; visible = false;
+    });
+  }
+
+  Widget brand() => Column(children: [
+    RichText(text: const TextSpan(style: TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: navy), children: [
+      TextSpan(text: 'IDE'), TextSpan(text: '+', style: TextStyle(color: gold)),
+    ])),
+    const Text('Fazendo discípulos em todo lugar', textAlign: TextAlign.center),
+    const SizedBox(height: 8),
+    const Text('Versão piloto Flutter', style: TextStyle(color: Colors.grey)),
+  ]);
+
+  Widget message(String? value) => value == null ? const SizedBox.shrink() : Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Text(value, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+  );
+
+  Widget action(String title, VoidCallback callback) => SizedBox(width: double.infinity, child: FilledButton(
+    onPressed: busy ? null : callback,
+    child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: busy
+      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+      : Text(title)),
+  ));
+
+  Widget loginScreen() => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 430), child: Card(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Form(key: form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        brand(), const SizedBox(height: 32),
+        if (api.token == null) ...[
+          TextFormField(controller: login, enabled: !busy, decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
+            autocorrect: false, autofillHints: const [AutofillHints.username],
+            textInputAction: TextInputAction.next, validator: (v) => (v ?? '').trim().isEmpty ? 'Informe seu CPF ou e-mail.' : null),
+          const SizedBox(height: 16),
+          TextFormField(controller: password, enabled: !busy, obscureText: !visible, autofillHints: const [AutofillHints.password],
+            onFieldSubmitted: (_) => signIn(),
+            decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
+              onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
+            validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
+          message(error), action('Entrar', signIn),
+          const SizedBox(height: 16),
+          const Text('Esqueceu a senha? Peça a redefinição a quem cadastrou você.', textAlign: TextAlign.center),
+        ] else ...[
+          const Text('Sessão iniciada. Carregando seu perfil.', textAlign: TextAlign.center),
+          message(error), action('Tentar carregar perfil novamente', loadProfile),
+          TextButton(onPressed: busy ? null : signOut, child: const Text('Voltar ao login')),
+        ],
+      ])),
+    ))),
+  ))));
+
+  Widget passwordScreen() => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 430), child: Card(child: Padding(
+      padding: const EdgeInsets.all(24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        brand(), const SizedBox(height: 24),
+        const Text('Crie sua senha definitiva', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 16),
+        TextField(controller: newPassword, obscureText: true, enabled: !busy, decoration: const InputDecoration(labelText: 'Nova senha')),
+        const SizedBox(height: 16),
+        TextField(controller: confirmPassword, obscureText: true, enabled: !busy, decoration: const InputDecoration(labelText: 'Confirme a nova senha')),
+        message(error), action('Salvar senha', changePassword),
+        TextButton(onPressed: busy ? null : signOut, child: const Text('Sair')),
+      ]),
+    ))),
+  ))));
+
+  Widget metric(String label, dynamic value, IconData icon) => Card(child: Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, color: navy), const SizedBox(height: 10),
+      Text(value?.toString() ?? '—', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: navy)),
+      Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+    ]),
+  ));
+
+  Widget dashboard() {
+    final raw = summary?['funil'];
+    final f = level == 0 ? summary : (raw is Map ? raw : null);
+    final items = level == 0
+      ? [('Clientes ativos', f?['clientes_ativos'], Icons.business), ('Clientes', f?['clientes'], Icons.groups),
+         ('A receber (R\$)', f?['a_receber'], Icons.payments_outlined), ('Vencido (R\$)', f?['vencido'], Icons.warning_amber),
+         ('Recebido no mês (R\$)', f?['recebido_mes'], Icons.check_circle_outline)]
+      : [('Convertidos', f?['convertidos'], Icons.people_outline), ('Discipulados', f?['discipulados'], Icons.menu_book),
+         ('Batizados', f?['batizados'], Icons.water_drop_outlined), ('Afastados', f?['afastados'], Icons.person_off_outlined),
+         ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
+    return Scaffold(
+      appBar: AppBar(title: const Text('IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, actions: [
+        IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
+        IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
+      ]),
+      body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Olá, ${profile?['nome'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 26, color: navy)),
+            Text(level >= 0 && level < roles.length ? 'Nível $level · ${roles[level]}' : 'Nível não reconhecido'),
+            if (profile?['denominacao'] != null) Text('${profile!['denominacao']}'),
+            if (profile?['cidade'] != null) Text('${profile!['cidade']}'),
+            const SizedBox(height: 24),
+            const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            if (loadingSummary) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LinearProgressIndicator()),
+            if (summaryError != null) ...[
+              message(summaryError),
+              OutlinedButton.icon(onPressed: loadSummary, icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
+            ],
+            if (level >= 0 && level <= 4) LayoutBuilder(builder: (context, constraints) => GridView.count(
+              crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 420 ? 2 : 1,
+              childAspectRatio: constraints.maxWidth < 420 ? 2.8 : 1.55,
+              crossAxisSpacing: 12, mainAxisSpacing: 12, shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: items.map((i) => metric(i.$1, i.$2, i.$3)).toList(),
+            )),
+            const SizedBox(height: 24),
+            const Text('Piloto: login, perfil e indicadores. Os outros módulos permanecem disponíveis na versão atual do IDE+.'),
+          ],
+        )),
+      ))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (profile == null) return loginScreen();
+    if (forcePassword) return passwordScreen();
+    return dashboard();
+  }
+}
