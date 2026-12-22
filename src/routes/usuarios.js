@@ -72,6 +72,44 @@ function duplicado(e, res) {
   return res.status(409).json({ erro: /cpf/.test(e.constraint || '') ? 'Este CPF já está cadastrado.' : 'Este e-mail já está em uso.' });
 }
 
+// Busca de pessoas para aproveitar cadastro, restrita à área do gestor.
+router.get('/pessoas-existentes', async (req, res) => {
+  const u = req.usuario;
+  if (!podeGerenciar(u)) return res.status(403).json({ erro: 'Sem permissão para cadastrar usuários.' });
+  if (u.nivel !== 1 && !u.cidade_id) return res.status(403).json({ erro: 'Cidade não definida.' });
+  const busca = String(req.query.busca || '').trim().slice(0, 100);
+  const digitos = busca.replace(/\D/g, '');
+  const { rows } = await db.query(
+    `SELECT p.id, p.nome, p.cidade_id, c.nome AS cidade, p.telefone, p.status,
+       EXISTS (SELECT 1 FROM usuarios x WHERE x.cpf = NULLIF(regexp_replace(p.cpf, '[^0-9]', '', 'g'), '')) AS tem_usuario
+     FROM pessoas p LEFT JOIN cidades c ON c.id = p.cidade_id
+     WHERE p.denominacao_id = $1 AND ($2::bigint IS NULL OR p.cidade_id = $2)
+       AND ($3 = '' OR p.nome ILIKE '%' || $3 || '%' OR
+         ($4 <> '' AND (regexp_replace(p.cpf, '[^0-9]', '', 'g') LIKE '%' || $4 || '%' OR
+         regexp_replace(p.telefone, '[^0-9]', '', 'g') LIKE '%' || $4 || '%')))
+     ORDER BY p.nome, p.id LIMIT 100`, [u.denominacao_id, u.nivel === 1 ? null : u.cidade_id, busca, digitos]);
+  res.json(rows);
+});
+
+router.get('/pessoas-existentes/:id', async (req, res) => {
+  const u = req.usuario;
+  if (!podeGerenciar(u) || (u.nivel !== 1 && !u.cidade_id)) return res.status(403).json({ erro: 'Sem permissão.' });
+  if (!/^[1-9]\d*$/.test(req.params.id)) return res.status(400).json({ erro: 'Pessoa inválida.' });
+  const p = (await db.query(`SELECT id, nome, cpf, telefone, foto, cidade_id FROM pessoas
+     WHERE id = $1 AND denominacao_id = $2 AND ($3::bigint IS NULL OR cidade_id = $3)`,
+    [req.params.id, u.denominacao_id, u.nivel === 1 ? null : u.cidade_id])).rows[0];
+  if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
+  const cpf = limparCpf(p.cpf);
+  if (cpf) {
+    const existente = (await db.query('SELECT id FROM usuarios WHERE cpf = $1', [cpf])).rows[0];
+    if (existente) {
+      const alvo = await buscarNoEscopo(req, existente.id);
+      return res.json({ tem_usuario: true, usuario_id: alvo ? alvo.id : null });
+    }
+  }
+  res.json(p);
+});
+
 router.post('/', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para cadastrar usuários.' });
   const b = { ...req.body };
