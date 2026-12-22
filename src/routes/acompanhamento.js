@@ -161,7 +161,7 @@ router.put('/prazo', async (req,res) => {
 });
 router.get('/pessoas/:id', async (req,res) => {
   const u = req.usuario, p = await pessoa(u,req.params.id);
-  const [historico,campanhas,detalhe] = await Promise.all([
+  const [historico,campanhas,detalhe,resumo,formacao,aulas] = await Promise.all([
     db.query(`SELECT * FROM (
       SELECT a.id::text AS id,a.tipo,a.data,a.observacao,u.nome AS usuario_nome,a.criado_em FROM pessoa_acompanhamentos a
       LEFT JOIN usuarios u ON u.id = a.usuario_id WHERE a.pessoa_id = $1
@@ -173,9 +173,26 @@ router.get('/pessoas/:id', async (req,res) => {
       [p.id,u.denominacao_id,p.cidade_id]),
     db.query(`SELECT u.nome AS responsavel_nome,g.nome AS congregacao,c.nome AS cidade,${CONTATO} AS ultimo_contato
       FROM pessoas p JOIN cidades c ON c.id=p.cidade_id LEFT JOIN usuarios u ON u.id=p.responsavel_id
-      LEFT JOIN congregacoes g ON g.id=p.congregacao_id WHERE p.id=$1`,[p.id])
+      LEFT JOIN congregacoes g ON g.id=p.congregacao_id WHERE p.id=$1`,[p.id]),
+    db.query(`SELECT (SELECT COUNT(*) FROM visitas WHERE pessoa_id=$1)::int AS visitas,
+      (SELECT COUNT(*) FROM pessoa_acompanhamentos WHERE pessoa_id=$1 AND tipo='CONTATO')::int AS contatos,
+      (SELECT COUNT(*) FROM pessoa_acompanhamentos WHERE pessoa_id=$1 AND tipo='AULA')::int AS aulas_individuais`,[p.id]),
+    db.query(`SELECT i.id,t.nome AS turma,i.status,i.data_inscricao,i.data_conclusao,
+      COUNT(pa.id)::int AS frequencia_registrada,COUNT(pa.id) FILTER(WHERE pa.presente)::int AS presencas,
+      COUNT(pa.id) FILTER(WHERE NOT pa.presente)::int AS faltas
+      FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      LEFT JOIN presenca_aulas pa ON pa.inscricao_id=i.id
+      LEFT JOIN aulas_ministradas am ON am.id=pa.aula_id
+      WHERE i.pessoa_id=$1 AND t.denominacao_id=$2 AND t.cidade_id=$3
+      AND (pa.id IS NULL OR am.turma_id=t.id)
+      GROUP BY i.id,t.nome ORDER BY i.data_inscricao DESC,i.id DESC`,[p.id,u.denominacao_id,p.cidade_id]),
+    db.query(`SELECT am.data_aula AS data,l.titulo,t.nome AS turma,pa.presente
+      FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN presenca_aulas pa ON pa.inscricao_id=i.id
+      JOIN aulas_ministradas am ON am.id=pa.aula_id AND am.turma_id=t.id JOIN licoes l ON l.id=am.licao_id
+      WHERE i.pessoa_id=$1 AND t.denominacao_id=$2 AND t.cidade_id=$3
+      ORDER BY am.data_aula DESC,am.id DESC LIMIT 100`,[p.id,u.denominacao_id,p.cidade_id])
   ]);
-  res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,
+  res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,
     pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar'),
     pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:pode(u,'batismo.registrar')});
 });

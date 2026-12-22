@@ -330,6 +330,9 @@ class _PersonDetailState extends State<PersonDetail> {
     final p = raw is Map ? raw : const {};
     final history = data?['historico'];
     final campaigns = data?['campanhas'];
+    final summary = data?['resumo'];
+    final formation = data?['formacao'];
+    final classes = data?['aulas'];
     return PopScope(canPop: false, child: AlertDialog(
       title: Text(p['nome']?.toString() ?? 'Ficha da pessoa'),
       content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(
@@ -341,6 +344,8 @@ class _PersonDetailState extends State<PersonDetail> {
             Center(child:PhotoAvatar(photo:p['foto'],size:100)),
             const SizedBox(height:12),
             Text('Etapa: ${personStatuses[p['status']] ?? p['status'] ?? '—'}'),
+            Text('Conversão: ${p['data_conversao']?.toString().split('T').first ?? '—'}'),
+            Text('Último contato: ${p['ultimo_contato']?.toString().split('T').first ?? '—'}'),
             if(p['data_batismo']!=null)Text('Batismo: ${p['data_batismo']}'),
             if(p['status']=='AFASTADO')...[
               Text('Etapa anterior: ${personStatuses[p['etapa_antes_afastar']]??'—'}'),
@@ -361,7 +366,35 @@ class _PersonDetailState extends State<PersonDetail> {
               ])),
             if (data?['pode_encaminhar'] == true && widget.assign != null) OutlinedButton.icon(onPressed: loading || editing ? null : assignPerson, icon: const Icon(Icons.assignment_ind_outlined), label: const Text('Encaminhar / definir responsável')),
             const Divider(),
+            if(summary is Map)...[
+              Text('Resumo do acompanhamento',style:Theme.of(context).textTheme.titleMedium),
+              Wrap(spacing:8,runSpacing:8,children:[
+                Chip(label:Text("Visitas: ${summary['visitas']??0}")),
+                Chip(label:Text("Contatos: ${summary['contatos']??0}")),
+                Chip(label:Text("Aulas individuais: ${summary['aulas_individuais']??0}")),
+              ]),
+              const Divider(),
+            ],
+            if(formation is List)...[
+              Text('Formação e frequência',style:Theme.of(context).textTheme.titleMedium),
+              if(formation.isEmpty)const Text('Nenhuma turma vinculada.'),
+              for(final f in formation.whereType<Map>())Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(f['turma']?.toString()??'Turma',style:Theme.of(context).textTheme.titleSmall),
+                Text('Situação: ${f['status']}'),
+                Text('Presenças: ${f['presencas']} · Faltas: ${f['faltas']}'),
+                if((num.tryParse(f['frequencia_registrada'].toString())??0)>0)...[
+                  const SizedBox(height:6),
+                  LinearProgressIndicator(value:((num.tryParse(f['presencas'].toString())??0)/(num.tryParse(f['frequencia_registrada'].toString())??1)).clamp(0.0,1.0).toDouble()),
+                  Text('Frequência nas chamadas registradas: ${((num.tryParse(f['presencas'].toString())??0)/(num.tryParse(f['frequencia_registrada'].toString())??1)*100).toStringAsFixed(0)}%'),
+                ]else const Text('Nenhuma chamada registrada.'),
+              ]))),
+              if(classes is List && classes.isNotEmpty)ExpansionTile(title:const Text('Histórico de frequência (até 100 registros)'),children:[
+                for(final a in classes.whereType<Map>())ListTile(contentPadding:EdgeInsets.zero,leading:Icon(a['presente']==true?Icons.check_circle_outline:Icons.cancel_outlined),title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${a['turma']} · ${a['data']?.toString().split('T').first}"),trailing:Text(a['presente']==true?'Presente':'Falta')),
+              ]),
+              const Divider(),
+            ],
             Text('Histórico de acompanhamento', style: Theme.of(context).textTheme.titleMedium),
+            const Text('Até 100 registros mais recentes.'),
             if (history is! List || history.isEmpty) const Text('Nenhum registro.'),
             if (history is List) ...history.whereType<Map>().map((h) => ListTile(
               contentPadding: EdgeInsets.zero, leading: const Icon(Icons.history),

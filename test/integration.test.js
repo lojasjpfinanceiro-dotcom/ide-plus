@@ -358,3 +358,16 @@ test('Evolução mensal de produtividade corresponde aos totais do período',asy
     for(const k of ['visitas','contatos','aulas','atividades','pessoas_acompanhadas'])assert.equal(r.data.produtividade_mensal[0][k],r.data.produtividade[k]);
   }
 });
+
+
+test('Ficha individual agrega acompanhamento e frequência no escopo autorizado',async()=>{
+  const path='/acompanhamento/pessoas/'+fixture.own;
+  const r=await api(path,fixture.pastor);
+  assert.equal(r.status,200,JSON.stringify(r.data));
+  assert.ok(Array.isArray(r.data.formacao));assert.ok(Array.isArray(r.data.aulas));
+  for(const k of ['visitas','contatos','aulas_individuais'])assert.ok(Number.isInteger(r.data.resumo[k]));
+  const count=await db.query('SELECT COUNT(*)::int AS n FROM visitas WHERE pessoa_id=$1',[fixture.own]);
+  assert.equal(r.data.resumo.visitas,count.rows[0].n);
+  for(const f of r.data.formacao)assert.equal(f.presencas+f.faltas,f.frequencia_registrada);
+  assert.equal((await api(path,fixture.external)).status,404);
+});
