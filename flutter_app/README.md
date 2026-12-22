@@ -1,7 +1,6 @@
 # IDE+ — piloto Flutter
 
-Este cliente experimental usa a API Node.js/PostgreSQL existente. A branch main
-e os arquivos do servidor não são modificados. Não contém credenciais nem
+Este cliente experimental usa a API Node.js/PostgreSQL existente. A branch main permanece separada. Alterações da API e migrações aditivas são mantidas na branch flutter-piloto. Não contém credenciais nem
 acesso direto ao banco.
 
 ## Escopo
@@ -10,7 +9,7 @@ acesso direto ao banco.
 - Indicadores do fornecedor ou do painel conforme o nível.
 - Prazo de 25 segundos por requisição e erro visível com opção de tentar novamente.
 - Interface adaptável a computador e celular.
-- Cadastros, discipulado e demais módulos ainda não migrados.
+- Módulos iniciais de pessoas, equipes, cargos, estrutura, campanhas, discipulado, avaliações, materiais, relatórios e certificados implementados; a paridade completa e os testes reais continuam pendentes.
 
 ## Compilar e testar no Windows
 Use Flutter SDK 3.38.9 (a versão fixada para o piloto): https://docs.flutter.dev/install
@@ -41,12 +40,44 @@ A versão original continuará em / e o piloto em /flutter/index.html.
 Não crie um segundo serviço apontado ao banco de produção sem revisar
 as migrações automáticas do servidor. Não use dados reais em ambientes não autorizados.
 
-## Aplicativos nativos
-Gere os arquivos de plataforma com flutter create --platforms=android,ios,windows .
-Para execução nativa, configure --dart-define=IDE_API_URL=https://SEU-SERVIDOR
-(substitua pelo endereço oficial HTTPS do IDE+). Verifique a permissão de internet
-no AndroidManifest.xml de release. iOS exige macOS/Xcode para compilar e assinar.
-A publicação nativa é uma etapa posterior.
+## Aplicativos nativos — piloto Android e iOS
+O workflow **IDE+ - aplicativos móveis piloto** gera um APK Android de depuração
+e compila o aplicativo iOS sem assinatura. Os artefatos ficam no GitHub Actions
+por 14 dias. Execute o workflow manualmente na branch flutter-piloto para gerar
+uma nova versão; o código não é enviado às lojas automaticamente.
+
+Android (Windows com Flutter 3.38.9, Android SDK, Java 17 e Python):
+```powershell
+cd flutter_app
+flutter create --platforms=android --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
+python configure_mobile.py android
+flutter pub get
+flutter build apk --debug --dart-define=IDE_API_URL=https://ide-plus.onrender.com
+```
+Arquivo: build/app/outputs/flutter-apk/app-debug.apk. Use apenas em aparelhos de
+teste autorizados. O pacote e a chave de depuração são provisórios; não use
+esta compilação para distribuição pública ou como atualização de um app oficial.
+Cada ambiente de build pode gerar uma chave de depuração diferente, impedindo
+atualização sobre uma instalação anterior.
+
+iOS (macOS/Xcode e Python):
+```bash
+cd flutter_app
+flutter create --platforms=ios --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
+python3 configure_mobile.py ios
+flutter pub get
+flutter build ios --release --no-codesign --dart-define=IDE_API_URL=https://ide-plus.onrender.com
+```
+O binário sem assinatura não pode ser instalado diretamente no iPhone. Para
+TestFlight/App Store, defina o identificador definitivo, conta Apple Developer,
+equipe, certificados e perfil de provisionamento no Xcode. Para Android público,
+defina o identificador definitivo, assinatura de release, versão e AAB.
+A configuração inclui internet HTTPS, nome IDE+ e justificativas de câmera e
+galeria no iOS. Não solicita acesso ao microfone ou à localização.
+O ícone padrão do Flutter ainda será substituído pelo ícone oficial do IDE+.
+O aplicativo precisa de internet e usa a mesma API; não possui banco offline.
+Antes de distribuir, valide login e níveis de acesso, câmera, galeria,
+materiais, chamada, PDF e certificados com contas de teste autorizadas.
 
 ## Roteiro de validação
 - Entrar com CPF e e-mail válidos; testar senha inválida sem exceder o limite do servidor.
