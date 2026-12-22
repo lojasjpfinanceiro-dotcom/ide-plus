@@ -135,7 +135,9 @@ router.delete('/curriculos/:id', async (req, res) => {
   const c = await carregarCurriculo(u, req.params.id);
   if (!c) return res.status(404).json({ erro: 'Currículo não encontrado.' });
   if (!podeEscrever(u, c)) return negar(res, 'Você só exclui currículos que você mesmo criou.');
-  await db.query('DELETE FROM curriculos WHERE id = $1', [c.id]);
+  const usado=await db.query('SELECT 1 FROM turmas WHERE curriculo_id=$1 LIMIT 1',[c.id]);
+  if(usado.rowCount)return res.status(409).json({erro:'Currículo utilizado por turma. Desative-o ou crie uma cópia para alterações.'});
+  await db.query('DELETE FROM curriculos WHERE id = $1 AND NOT EXISTS(SELECT 1 FROM turmas WHERE curriculo_id=$1)', [c.id]);
   res.json({ ok: true });
 });
 
@@ -219,7 +221,8 @@ router.delete('/modulos/:id', async (req, res) => {
   const r = await carregarModulo(req.usuario, req.params.id);
   if (!r) return res.status(404).json({ erro: 'Módulo não encontrado.' });
   if (!podeEscrever(req.usuario, r.c)) return negar(res);
-  await db.query('DELETE FROM modulos WHERE id = $1', [r.m.id]);
+  if((await db.query('SELECT 1 FROM turmas WHERE curriculo_id=$1 LIMIT 1',[r.c.id])).rowCount)return res.status(409).json({erro:'Módulo de currículo já utilizado por turma. Preserve o histórico e crie uma cópia.'});
+  await db.query('DELETE FROM modulos WHERE id = $1 AND NOT EXISTS(SELECT 1 FROM turmas WHERE curriculo_id=$2)', [r.m.id,r.c.id]);
   res.json({ ok: true });
 });
 
@@ -283,7 +286,8 @@ router.delete('/licoes/:id', async (req, res) => {
   const r = await carregarLicao(u, req.params.id);
   if (!r) return res.status(404).json({ erro: 'Lição não encontrada.' });
   if (!podeEscrever(u, r.c)) return negar(res);
-  await db.query('DELETE FROM licoes WHERE id = $1', [r.l.id]);
+  if((await db.query('SELECT 1 FROM turmas WHERE curriculo_id=$1 LIMIT 1',[r.c.id])).rowCount)return res.status(409).json({erro:'Lição de currículo já utilizado por turma. Preserve o histórico e crie uma cópia.'});
+  await db.query('DELETE FROM licoes WHERE id = $1 AND NOT EXISTS(SELECT 1 FROM turmas WHERE curriculo_id=$2)', [r.l.id,r.c.id]);
   res.json({ ok: true });
 });
 
