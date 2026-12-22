@@ -294,6 +294,25 @@ class _PersonDetailState extends State<PersonDetail> {
     changed = true;
     await reload();
   }
+  List<String> stages(Map p){
+    final status=p['status'];
+    final edit=data?['pode_alterar_etapa']==true;
+    final baptism=data?['pode_registrar_batismo']==true;
+    if(status=='AFASTADO')return edit?['VOLTOU']:[];
+    return [
+      if(edit&&status=='CONVERTIDO')'DISCIPULADO',
+      if(baptism&&status!='BATIZADO')'BATIZADO',
+      if(edit)'AFASTADO',
+      if(edit&&status=='DISCIPULADO')'CONVERTIDO',
+      if(edit&&baptism&&status=='BATIZADO')'DISCIPULADO',
+    ];
+  }
+  Future<void> changeStage(Map p)async{
+    final options=stages(p);
+    if(options.isEmpty||widget.action==null)return;
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonStageForm(person:Map<String,dynamic>.from(p),options:options,save:(body)=>widget.action!('status',body)));
+    if(mounted&&saved==true){changed=true;await reload();}
+  }
   @override
   Widget build(BuildContext context) {
     final raw = data?['pessoa'];
@@ -311,6 +330,13 @@ class _PersonDetailState extends State<PersonDetail> {
             Center(child:PhotoAvatar(photo:p['foto'],size:100)),
             const SizedBox(height:12),
             Text('Etapa: ${personStatuses[p['status']] ?? p['status'] ?? '—'}'),
+            if(p['data_batismo']!=null)Text('Batismo: ${p['data_batismo']}'),
+            if(p['status']=='AFASTADO')...[
+              Text('Etapa anterior: ${personStatuses[p['etapa_antes_afastar']]??'—'}'),
+              Text('Afastamento: ${p['data_afastamento']??'—'}'),
+              if(p['motivo_afastamento']!=null)Text('Motivo: ${p['motivo_afastamento']}'),
+            ],
+            if(widget.action!=null&&stages(p).isNotEmpty)OutlinedButton.icon(onPressed:loading||editing?null:()=>changeStage(p),icon:const Icon(Icons.swap_horiz),label:const Text('Alterar etapa / batismo')),
             Text('Cidade: ${p['cidade'] ?? '—'}'),
             Text('Congregação: ${p['congregacao'] ?? '—'}'),
             Text('Telefone: ${p['telefone'] ?? '—'}'),
@@ -445,4 +471,49 @@ class _FollowUpFormState extends State<FollowUpForm> {
     actions:[TextButton(onPressed:saving ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
       FilledButton(onPressed:saving ? null : submit,child:Text(saving ? 'Salvando…' : 'Salvar'))],
   ));
+}
+
+class PersonStageForm extends StatefulWidget{
+  const PersonStageForm({super.key,required this.person,required this.options,required this.save});
+  final Map<String,dynamic> person;
+  final List<String> options;
+  final SavePerson save;
+  @override
+  State<PersonStageForm> createState()=>_PersonStageFormState();
+}
+class _PersonStageFormState extends State<PersonStageForm>{
+  String? stage,error;
+  final reason=TextEditingController();
+  DateTime day=DateTime.now();
+  bool busy=false;
+  static const labels={'CONVERTIDO':'Corrigir para convertido','DISCIPULADO':'Marcar em discipulado','BATIZADO':'Registrar batismo','AFASTADO':'Registrar afastamento','VOLTOU':'Registrar retorno'};
+  @override
+  void dispose(){reason.dispose();super.dispose();}
+  String iso(DateTime d)=>'${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  Future<void> submit()async{
+    if(stage==null||busy)return;
+    setState((){busy=true;error=null;});
+    try{
+      await widget.save({'status':stage,if(stage=='BATIZADO')'data_batismo':iso(day),if(stage=='AFASTADO')...{'data_afastamento':iso(day),'motivo':reason.text.trim()}});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted){setState((){busy=false;error=e.toString();});}}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(title:const Text('Atualizar etapa'),
+    content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(widget.person['nome']?.toString()??''),
+      const SizedBox(height:12),
+      DropdownButtonFormField<String>(initialValue:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Operação'),items:[for(final s in widget.options)DropdownMenuItem(value:s,child:Text(labels[s]!))],onChanged:busy?null:(v)=>setState(()=>stage=v)),
+      if(stage=='BATIZADO'||stage=='AFASTADO')...[
+        const SizedBox(height:12),OutlinedButton.icon(onPressed:busy?null:()async{
+          final picked=await showDatePicker(context:context,initialDate:day,firstDate:DateTime(1900),lastDate:DateTime.now());
+          if(mounted&&picked!=null)setState(()=>day=picked);
+        },icon:const Icon(Icons.calendar_today_outlined),label:Text('Data: ${iso(day)}')),
+      ],
+      if(stage=='AFASTADO')TextField(controller:reason,enabled:!busy,maxLength:1000,maxLines:3,decoration:const InputDecoration(labelText:'Motivo (opcional)')),
+      if(stage=='VOLTOU')Text('Retornará à etapa anterior: ${personStatuses[widget.person['etapa_antes_afastar']]??'Convertidos'}.'),
+      if(stage=='CONVERTIDO'||(stage=='DISCIPULADO'&&widget.person['status']=='BATIZADO'))const Text('Esta operação corrige a etapa atual. Ao retirar a etapa de batizado, o registro de batismo atual será removido.'),
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(busy)const LinearProgressIndicator(),
+    ]))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:busy||stage==null?null:submit,child:const Text('Confirmar alteração'))]));
 }
