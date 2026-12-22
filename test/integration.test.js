@@ -45,7 +45,7 @@ before(async()=>{
   const outside=await person(d2,foreign,g3,external,'Pessoa D');
   fixture={d,city,other,g,g2,president,pastor,coordinator,leader,missing,external,origin,own,sameCity,another,outside};
   const app=express();app.use(express.json());
-  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento'])app.use('/api/'+route,require('../src/routes/'+route));
+  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento','fornecedor'])app.use('/api/'+route,require('../src/routes/'+route));
   app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500)return res.status(err.status).json({erro:err.message});console.error(err);res.status(500).json({erro:'Erro interno no teste'});});
   await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
   base='http://127.0.0.1:'+server.address().port;
@@ -127,4 +127,30 @@ test('Acompanhamento: filtros, atribuição e preservação do plano',async()=>{
   const done=await api(base+'?filtro=PRIMEIRO_CONTATO',fixture.leader);
   assert.equal(done.status,200,JSON.stringify(done.data));assert.equal(done.data.total,0);
   assert.equal((await api(p,fixture.external)).status,404);
+});
+
+test('Fornecedor: plano, cliente com senha provisória e mensalidade sem duplicação',async()=>{
+  const hash=await bcrypt.hash('senha-fixture',4);
+  const vendor=await insert("INSERT INTO usuarios(nivel,nome,email,senha_hash) VALUES(0,'Fornecedor teste','fornecedor@fixture.invalid',$1)",[hash]);
+  assert.equal((await api('/fornecedor/clientes',fixture.president)).status,403);
+  const invalid=await api('/fornecedor/planos',vendor,'POST',{nome:'Inválido',preco_mensal:-10});
+  assert.equal(invalid.status,400,JSON.stringify(invalid.data));
+  const plan=await api('/fornecedor/planos',vendor,'POST',{nome:'Plano teste',preco_mensal:99.90,max_congregacoes:5});
+  assert.equal(plan.status,201,JSON.stringify(plan.data));
+  const client=await api('/fornecedor/clientes',vendor,'POST',{nome:'Igreja teste fornecedor',plano_id:plan.data.id,admin_nome:'Admin teste',admin_email:'novo@fixture.invalid',admin_senha:'provisoria-teste'});
+  assert.equal(client.status,201,JSON.stringify(client.data));
+  const login=await api('/auth/login',null,'POST',{login:'novo@fixture.invalid',senha:'provisoria-teste'});
+  assert.equal(login.status,200);assert.equal(login.data.trocar_senha,true);
+  const first=await api('/fornecedor/cobrancas/gerar',vendor,'POST',{dia_vencimento:10});
+  assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.geradas,1);
+  const second=await api('/fornecedor/cobrancas/gerar',vendor,'POST',{dia_vencimento:10});
+  assert.equal(second.status,200);assert.equal(second.data.geradas,0);
+  const bills=await api('/fornecedor/cobrancas',vendor);
+  assert.equal(bills.status,200);const bill=bills.data.find(b=>String(b.denominacao_id)===String(client.data.id));assert.ok(bill);assert.equal(Number(bill.valor),99.9);
+  const paid=await api('/fornecedor/cobrancas/'+bill.id,vendor,'PUT',{status:'PAGA'});
+  assert.equal(paid.status,200,JSON.stringify(paid.data));assert.ok(paid.data.pago_em);
+  const summary=await api('/fornecedor/resumo',vendor);assert.equal(summary.status,200);assert.equal(Number(summary.data.recebido_mes),99.9);
+  const reopened=await api('/fornecedor/cobrancas/'+bill.id,vendor,'PUT',{status:'ABERTA'});
+  assert.equal(reopened.status,200);assert.equal(reopened.data.pago_em,null);
+  assert.equal((await api('/fornecedor/planos/'+plan.data.id,vendor,'DELETE')).status,409);
 });
