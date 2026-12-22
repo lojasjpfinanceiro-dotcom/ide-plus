@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
 import 'materials.dart';
+import 'assessments.dart';
 
 List<Map<String,dynamic>> studyRows(dynamic raw) => raw is List ? raw.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList() : [];
 String studyDate(dynamic d) => d?.toString().split('T').first ?? '—';
@@ -157,6 +158,10 @@ class _CurriculumDetailState extends State<CurriculumDetail>{
     catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
+  Future<void> editQuestions(Map<String,dynamic> l)async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>QuestionBank(lesson:l,request:widget.request));
+    if(mounted&&saved==true)await load();
+  }
   Future<void> edit({Map<String,dynamic>? module,Map<String,dynamic>? lesson,bool isLesson=false})async{
     final row=isLesson?lesson:module;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(
@@ -189,6 +194,7 @@ class _CurriculumDetailState extends State<CurriculumDetail>{
             Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               for(final k in ['objetivo','versiculos','resumo'])if(l[k]!=null&&l[k].toString().isNotEmpty)SelectableText(l[k].toString()),
               LessonMaterials(key:ValueKey(l['id']),lesson:l,request:widget.request,upload:widget.upload,resolve:widget.resolve,editable:data['editavel']==true,onChanged:load),
+              if(data['editavel']==true)OutlinedButton.icon(onPressed:()=>editQuestions(l),icon:const Icon(Icons.quiz_outlined),label:Text('Perguntas da lição (${studyRows(l['perguntas']).length})')),
               if(data['editavel']==true)OutlinedButton(onPressed:()=>edit(module:m,lesson:l,isLesson:true),child:const Text('Alterar lição')),
             ])),
           ]),
@@ -296,6 +302,10 @@ class _ClassDetailState extends State<ClassDetail>{
       request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
     if(mounted&&saved==true)await load();
   }
+  Future<void> assessment(Map<String,dynamic> row)async{
+    final changed=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudentAssessment(student:row,request:widget.request));
+    if(mounted&&changed==true)await load();
+  }
   Future<void> attendance(Map<String,dynamic> row)async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AttendanceForm(
       request:widget.request,lesson:row));
@@ -319,7 +329,8 @@ class _ClassDetailState extends State<ClassDetail>{
         if(showStudents)...[
           if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
           for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
-            subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}')),
+            subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}'),
+            trailing:IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
