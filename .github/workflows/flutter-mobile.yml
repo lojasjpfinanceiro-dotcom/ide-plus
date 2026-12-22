@@ -1,0 +1,71 @@
+name: IDE+ - aplicativos móveis piloto
+on:
+  workflow_dispatch:
+  push:
+    branches: [flutter-piloto]
+    paths:
+      - '.github/workflows/flutter-mobile.yml'
+      - 'flutter_app/configure_mobile.py'
+permissions:
+  contents: read
+concurrency:
+  group: ide-mobile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    name: Android APK de teste
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.9'
+          cache: true
+      - run: flutter create --platforms=android --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
+      - run: python3 configure_mobile.py android
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --dart-define=IDE_API_URL=https://example.com
+      - run: flutter build apk --debug --dart-define=IDE_API_URL=https://ide-plus.onrender.com
+      - run: cp build/app/outputs/flutter-apk/app-debug.apk IDE-plus-piloto-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDE-plus-piloto-Android
+          path: flutter_app/IDE-plus-piloto-android.apk
+          if-no-files-found: error
+          retention-days: 14
+  ios:
+    name: iOS compilação sem assinatura
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.9'
+          cache: true
+      - run: xcodebuild -version
+      - run: flutter create --platforms=ios --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
+      - run: python3 configure_mobile.py ios
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign --dart-define=IDE_API_URL=https://ide-plus.onrender.com
+      - run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app IDE-plus-ios-sem-assinatura.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDE-plus-iOS-sem-assinatura
+          path: flutter_app/IDE-plus-ios-sem-assinatura.zip
+          if-no-files-found: error
+          retention-days: 14
