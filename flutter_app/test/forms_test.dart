@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ide_plus_flutter/people.dart';
 import 'package:ide_plus_flutter/vendor.dart';
+import 'package:ide_plus_flutter/users.dart';
 
 Future<void> openForm(WidgetTester tester, Widget child, {double width=320})async{
   tester.view.devicePixelRatio=1;
@@ -99,4 +100,44 @@ void main(){
     expect(find.byType(AlertDialog),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
+  testWidgets('CPF de conta existente abre edição sem criar novo login',(tester)async{
+    final calls=<String>[];
+    Map<String,dynamic>? sent;
+    await openForm(tester,UserForm(initial:{'nome':'Pessoa teste','cpf':'52998224725','cidade_id':'20'},profile:{'id':'2','nivel':2,'cidade_id':'20'},
+      cities:const [{'id':'20','nome':'Cidade teste'}],cargos:const [{'id':'40','nome':'Professor','nivel':4,'ativo':true}],
+      request:(path,method,body)async{
+        calls.add('$method $path');
+        if(path=='/usuarios/localizar-cpf')return {'encontrado':true,'usuario':{'id':'15','nome':'Conta existente','cpf':'52998224725','tem_cpf':true,'nivel':4,'cidade_id':'20','cargo_id':'40','ativo':true}};
+        expect(path,'/usuarios/15');expect(method,'PUT');sent=body;return {};
+      }));
+    await saveForm(tester,'Cadastrar');
+    expect(calls,['POST /usuarios/localizar-cpf']);
+    expect(find.text('Alterar usuário'),findsOneWidget);
+    await saveForm(tester,'Salvar alterações');
+    expect(calls,['POST /usuarios/localizar-cpf','PUT /usuarios/15']);
+    expect(sent!['cargo_id'],'40');
+    expect(sent!.containsKey('senha'),false);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Permissões individuais preservam padrão e exceções',(tester)async{
+    Map<String,dynamic>? sent;
+    await openForm(tester,IndividualPermissions(user:{'id':'15','nome':'Professor teste'},
+      request:(path,method,body)async{
+        expect(path,'/usuarios/15/permissoes');
+        if(method=='GET')return {'acesso_total':false,'permissoes':[
+          {'codigo':'pessoas.cadastrar','descricao':'Cadastrar pessoas','modulo':'Pessoas','padrao':true,'individual':null},
+          {'codigo':'pessoas.editar','descricao':'Alterar pessoas','modulo':'Pessoas','padrao':false,'individual':true},
+          {'codigo':'pessoas.excluir','descricao':'Excluir pessoas','modulo':'Pessoas','padrao':false,'individual':false}
+        ]};
+        sent=body;return {};
+      }));
+    await saveForm(tester,'Salvar acessos');
+    expect(sent!['permissoes'],[
+      {'codigo':'pessoas.cadastrar','individual':null},
+      {'codigo':'pessoas.editar','individual':true},
+      {'codigo':'pessoas.excluir','individual':false}
+    ]);
+    expect(tester.takeException(),isNull);
+  });
+
 }
