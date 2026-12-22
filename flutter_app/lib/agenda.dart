@@ -9,12 +9,14 @@ const agendaTypes={'ACAO':'Acompanhamento','CAMPANHA':'Campanha','AULA':'Aula'};
 const agendaWeek=['D','S','T','Q','Q','S','S'];
 const agendaMonths=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 class AgendaPage extends StatefulWidget{
-  const AgendaPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
+  const AgendaPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve,this.todayOnly=false,this.initialType='TODOS'});
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
   final MaterialUpload upload;
   final MaterialLink resolve;
+  final bool todayOnly;
+  final String initialType;
   @override
   State<AgendaPage> createState()=>_AgendaPageState();
 }
@@ -27,7 +29,7 @@ class _AgendaPageState extends State<AgendaPage>{
   bool loading=true,opening=false;
   int sequence=0,total=0;
   @override
-  void initState(){super.initState();load();if(userLevel(widget.profile['nivel'])==1){loadCities();}}
+  void initState(){super.initState();if(widget.todayOnly){selected=DateTime.now();}type=agendaTypes.containsKey(widget.initialType)?widget.initialType:'TODOS';load();if(userLevel(widget.profile['nivel'])==1){loadCities();}}
   Future<void> loadCities()async{
     try{final r=await widget.read('/estrutura/cidades');if(mounted){setState((){cities=r;optionsError=null;});}}
     catch(e){if(mounted){setState(()=>optionsError=e.toString());}}
