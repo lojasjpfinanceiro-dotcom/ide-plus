@@ -19,13 +19,14 @@ import 'setup_guide.dart';
 import 'agenda.dart';
 import 'tasks.dart';
 import 'pastoral_panel.dart';
+import 'system_overview.dart';
 import 'care.dart';
 import 'avisos.dart';
 import 'device_push.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
-const roles = ['Fornecedor', 'Pastor Presidente', 'Pastor Local', 'Coordenador', 'Líder / Equipe'];
+const roles = ['Fornecedor', 'Pastor Presidente', 'Pastor Local', 'Coordenador', 'Líder / Equipe', 'Aluno / Discípulo'];
 
 void main() => runApp(const IdeApp());
 
@@ -427,6 +428,7 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
+    if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);showDialog<void>(context:context,builder:(_)=>SystemOverview(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,level:level));}),
     if(level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,

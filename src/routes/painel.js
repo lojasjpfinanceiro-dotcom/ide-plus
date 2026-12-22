@@ -160,6 +160,35 @@ router.put('/metas',async(req,res)=>{
  res.json({id:r.rows[0].id});
 });
 
+// Supervisão presidencial: níveis da própria denominação, sem trocar identidade.
+router.get('/niveis',exigirNivel(1),async(req,res)=>{
+ const u=req.usuario;
+ const {rows}=await db.query(`SELECT n.nivel,COUNT(a.id)::int AS usuarios,
+ COUNT(a.id) FILTER(WHERE a.ativo)::int AS ativos
+ FROM generate_series(1,5) n(nivel) LEFT JOIN usuarios a ON a.nivel=n.nivel AND a.denominacao_id=$1
+ GROUP BY n.nivel ORDER BY n.nivel`,[u.denominacao_id]);
+ res.json({niveis:rows});
+});
+router.get('/alunos-supervisao',exigirNivel(1),async(req,res)=>{
+ const u=req.usuario;
+ const {id,texto}=require('../acompanhamento');
+ const cidade=id(req.query.cidade_id,'Cidade',true),busca=texto(req.query.busca,160,'Busca');
+ const {rows}=await db.query(`SELECT i.id,p.nome AS aluno,t.nome AS turma,c.nome AS cidade,cu.nome AS curriculo,
+ i.status,i.nota_prova,i.prova_concluida,i.data_conclusao,
+ (a.id IS NOT NULL AND a.ativo) AS acesso_ativo,
+ (SELECT COUNT(*) FROM aulas_ministradas l WHERE l.turma_id=t.id AND l.professora_confirmou)::int AS aulas,
+ (SELECT COUNT(*) FROM presenca_aulas pa JOIN aulas_ministradas l ON l.id=pa.aula_id
+ WHERE pa.inscricao_id=i.id AND pa.presente AND l.turma_id=t.id AND l.professora_confirmou)::int AS presencas,
+ EXISTS(SELECT 1 FROM diplomas d WHERE d.inscricao_id=i.id AND d.pessoa_id=p.id AND d.turma_id=t.id) AS certificado
+ FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
+ JOIN cidades c ON c.id=t.cidade_id JOIN curriculos cu ON cu.id=t.curriculo_id
+ LEFT JOIN usuarios a ON a.id=i.usuario_aluno_id AND a.nivel=5 AND a.denominacao_id=t.denominacao_id AND a.cidade_id=t.cidade_id
+ WHERE t.denominacao_id=$1 AND p.denominacao_id=$1 AND p.cidade_id=t.cidade_id
+ AND ($2::bigint IS NULL OR t.cidade_id=$2) AND ($3::text IS NULL OR p.nome ILIKE $3 OR t.nome ILIKE $3)
+ ORDER BY p.nome,i.id DESC LIMIT 500`,[u.denominacao_id,cidade,busca?'%'+busca+'%':null]);
+ res.json({alunos:rows});
+});
+
 // Relatório filtrado: eventos do período e situação atual são métricas distintas.
 router.get('/relatorio', async (req,res) => {
   const u=req.usuario;

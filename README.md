@@ -8,6 +8,16 @@ Plataforma configurável de evangelismo, discipulado e congregações (v2).
 - **2 – Pastor Local:** congregações da cidade (dirigentes), usuários e cargos da cidade, batismo, configurações próprias.
 - **3 – Coordenador:** equipe (Nível 4), pessoas, campanhas e discipulado.
 - **4 – Líder / Equipe:** pessoas e atividades.
+- **5 – Aluno / Discípulo:** acesso pessoal a aulas, materiais, frequência, avaliações, comunicados e certificado.
+
+## Encerramento do escopo
+Evangelismo → cadastro → acompanhamento → matrícula → aulas, frequência e avaliação → conclusão do discipulado → registro de batismo. Cuidado pastoral e retorno quando necessário. O batismo não é automático pela conclusão do curso.
+
+## Acesso do fornecedor
+A mesma tela de login aceita a conta de nível 0. As variáveis `FORNECEDOR_EMAIL` e `FORNECEDOR_SENHA` criam a primeira conta de fornecedor quando ainda não existe. Alterá-las não redefine a senha existente. Não compartilhe credenciais em documentação ou conversas.
+
+## Supervisão presidencial (Flutter)
+Menu Organograma e visão do sistema: níveis 1 a 5, quantidade de contas ativas e supervisão de matrículas com busca e cidade. Não há impersonação nem acesso a provas como outro aluno. Nível 0 é separado da administração pastoral.
 
 ## Rodar
 ```

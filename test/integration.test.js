@@ -534,3 +534,13 @@ test('Visão territorial inclui cidades sem campanha e respeita escopo',async()=
  assert.equal((await api(path,fixture.leader)).status,403);
  const general=await api(path,fixture.president);assert.equal(general.status,200);assert.ok(general.data.cidades.length>=r.data.cidades.length);
 });
+
+test('Supervisão presidencial: níveis e matrículas sem impersonação',async()=>{
+ const levels=await api('/painel/niveis',fixture.president);assert.equal(levels.status,200,JSON.stringify(levels.data));
+ assert.deepEqual(levels.data.niveis.map(x=>x.nivel),[1,2,3,4,5]);
+ const students=await api('/painel/alunos-supervisao',fixture.president);assert.equal(students.status,200,JSON.stringify(students.data));
+ assert.ok(students.data.alunos.every(x=>!('senha_hash' in x)&&!('cpf' in x)));
+ for(const u of [fixture.pastor,fixture.coordinator,fixture.leader]){
+ assert.equal((await api('/painel/niveis',u)).status,403);assert.equal((await api('/painel/alunos-supervisao',u)).status,403);
+ }
+});
