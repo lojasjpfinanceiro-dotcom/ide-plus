@@ -43,7 +43,7 @@ class _TaskFormState extends State<TaskForm>{
  @override void initState(){super.initState();city=userId(widget.profile['cidade_id']);init();}
  @override void dispose(){title.dispose();description.dispose();super.dispose();}
  Future<void> init()async{
- try{if(userLevel(widget.profile['nivel'])==1){final r=await widget.read('/estrutura/cidades');if(mounted)setState(()=>cities=r);}if(city!=null){await options();}else if(mounted)setState(()=>loading=false);}
+ try{if(userLevel(widget.profile['nivel'])==1){final r=await widget.read('/estrutura/cidades');if(mounted)setState(()=>cities=r);}if(city!=null){await options();}else if(mounted){setState(()=>loading=false);}}
  catch(e){if(mounted)setState((){error=e.toString();loading=false;});}
  }
  Future<void> options()async{

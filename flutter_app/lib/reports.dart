@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'report_pdf.dart';
+import 'task_performance.dart';
 import 'users.dart';
 import 'study.dart' show studyRows, isoDate;
 
@@ -105,6 +106,7 @@ class _ReportsPageState extends State<ReportsPage>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
+        OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>TaskPerformance(request:widget.request,start:start,end:end,city:city,responsible:responsible)),icon:const Icon(Icons.task_alt),label:const Text('Desempenho de tarefas')),
         FilledButton.icon(onPressed:loading||exporting||report==null||error!=null?null:exportPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(exporting?'Gerando PDF…':'Exportar PDF')),
       ]),
       const SizedBox(height:8),

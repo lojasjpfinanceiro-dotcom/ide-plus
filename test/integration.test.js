@@ -480,4 +480,9 @@ test('Tarefas delegadas: escopo, execução, histórico e agenda',async()=>{
  assert.equal((await api(ep+'/status',fixture.leader,'PUT',{status:'ANDAMENTO'})).status,200);
  assert.equal((await api(ep+'/status',fixture.leader,'PUT',{status:'CONCLUIDA',observacao:'Executada'})).status,200);
  const detail=await api(ep,fixture.leader);assert.equal(detail.data.tarefa.status,'CONCLUIDA');assert.equal(detail.data.historico.length,3);
+ const performance=await api('/acompanhamento/tarefas/desempenho?inicio='+today+'&fim='+today+'&responsavel_id='+fixture.leader,fixture.pastor);
+ assert.equal(performance.status,200,JSON.stringify(performance.data));assert.equal(performance.data.resumo.concluidas,1);assert.equal(performance.data.resumo.no_prazo,1);
+ assert.equal(Number(performance.data.resumo.taxa_prazo),100);
+ assert.equal((await api('/acompanhamento/tarefas/desempenho?inicio='+today+'&fim='+today,fixture.leader)).status,403);
+
 });

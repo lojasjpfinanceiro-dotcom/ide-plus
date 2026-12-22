@@ -205,6 +205,36 @@ router.post('/tarefas',async(req,res)=>{
  return t;
  });res.status(201).json(result);
 });
+// Desempenho por vencimento; situação atual, sem canceladas.
+router.get('/tarefas/desempenho',async(req,res)=>{
+ const u=req.usuario;
+ if(!gerenciaTarefas(u)&&!(u.nivel<=3&&pode(u,'relatorios.ver')))throw erro(403,'Sem permissão para consultar desempenho.');
+ const inicio=data(req.query.inicio,'Início',true),fim=data(req.query.fim,'Fim',true);
+ if(fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>366)throw erro(400,'Escolha um período de até 367 dias.');
+ const cidade=id(req.query.cidade_id,'Cidade',true),responsavel=id(req.query.responsavel_id,'Responsável',true);
+ const {rows}=await db.query(`WITH base AS (
+ SELECT t.*,c.nome AS cidade,COALESCE(r.nome,'Sem responsável') AS responsavel,
+ t.status='CONCLUIDA' AS concluida,
+ (t.status='CONCLUIDA' AND (t.concluido_em AT TIME ZONE 'America/Recife')::date<=t.prazo) AS no_prazo,
+ (t.status IN ('PENDENTE','ANDAMENTO') AND t.prazo<(NOW() AT TIME ZONE 'America/Recife')::date) AS atrasada
+ FROM tarefas_equipes t JOIN cidades c ON c.id=t.cidade_id LEFT JOIN usuarios r ON r.id=t.responsavel_id
+ WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
+ AND t.prazo BETWEEN $3 AND $4 AND ($5::bigint IS NULL OR t.cidade_id=$5)
+ AND ($6::bigint IS NULL OR t.responsavel_id=$6) AND t.status<>'CANCELADA'
+ ), agrupado AS (
+ SELECT CASE WHEN GROUPING(cidade_id)=1 THEN 'TOTAL' WHEN GROUPING(responsavel_id)=1 THEN 'CIDADE' ELSE 'RESPONSAVEL' END AS grupo,
+ cidade_id,cidade,responsavel_id,responsavel,
+ COUNT(*)::int AS total,COUNT(*) FILTER(WHERE concluida)::int AS concluidas,
+ COUNT(*) FILTER(WHERE no_prazo)::int AS no_prazo,COUNT(*) FILTER(WHERE atrasada)::int AS atrasadas,
+ COUNT(*) FILTER(WHERE status='PENDENTE' AND NOT atrasada)::int AS pendentes,
+ COUNT(*) FILTER(WHERE status='ANDAMENTO' AND NOT atrasada)::int AS andamento,
+ ROUND(100.0*COUNT(*) FILTER(WHERE concluida)/NULLIF(COUNT(*),0),1) AS taxa_conclusao,
+ ROUND(100.0*COUNT(*) FILTER(WHERE no_prazo)/NULLIF(COUNT(*) FILTER(WHERE concluida),0),1) AS taxa_prazo
+ FROM base GROUP BY GROUPING SETS ((),(cidade_id,cidade),(cidade_id,cidade,responsavel_id,responsavel))
+ ) SELECT * FROM agrupado ORDER BY grupo,concluidas DESC,cidade,responsavel`,[u.denominacao_id,u.nivel===1?null:u.cidade_id,inicio,fim,cidade,responsavel]);
+ res.json({inicio,fim,resumo:rows.find(r=>r.grupo==='TOTAL'),cidades:rows.filter(r=>r.grupo==='CIDADE'),responsaveis:rows.filter(r=>r.grupo==='RESPONSAVEL')});
+});
+
 router.get('/tarefas/:id',async(req,res)=>{
  const u=req.usuario,t=await tarefa(u,req.params.id);
  const {rows}=await db.query(`SELECT h.status,h.observacao,h.criado_em,a.nome AS autor FROM tarefas_historico h
@@ -219,9 +249,9 @@ router.put('/tarefas/:id/status',async(req,res)=>{
  const allowed={PENDENTE:['ANDAMENTO','CANCELADA'],ANDAMENTO:['CONCLUIDA','CANCELADA'],CONCLUIDA:[],CANCELADA:[]};
  if(!allowed[t.status].includes(b.status))throw erro(409,'Transição de situação inválida.');
  if(b.status==='CANCELADA'&&!gestor)throw erro(403,'Somente a gestão pode cancelar.');
- await client.query(`UPDATE tarefas_equipes SET status=$2,
- iniciado_em=CASE WHEN $2='ANDAMENTO' THEN NOW() ELSE iniciado_em END,
- concluido_em=CASE WHEN $2='CONCLUIDA' THEN NOW() ELSE concluido_em END WHERE id=$1`,[t.id,b.status]);
+ await client.query(`UPDATE tarefas_equipes SET status=$2::varchar,
+ iniciado_em=CASE WHEN $2::varchar='ANDAMENTO' THEN NOW() ELSE iniciado_em END,
+ concluido_em=CASE WHEN $2::varchar='CONCLUIDA' THEN NOW() ELSE concluido_em END WHERE id=$1`,[t.id,b.status]);
  await client.query('INSERT INTO tarefas_historico(tarefa_id,usuario_id,status,observacao) VALUES($1,$2,$3,$4)',[t.id,u.id,b.status,texto(b.observacao,4000,'Observação')]);
  });res.json({ok:true});
 });
