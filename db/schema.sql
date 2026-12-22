@@ -516,3 +516,6 @@ CREATE TABLE IF NOT EXISTS resumos_turma (
   media_nota_prova NUMERIC(5,2),
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Preserva a identificação e o conteúdo do diploma emitido, inclusive nas reimpressões.
+ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS dados_emissao JSONB;
