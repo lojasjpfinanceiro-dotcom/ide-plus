@@ -271,3 +271,23 @@ test('Protege estrutura, formação e cargos de outra cidade',async()=>{
   const malformed=await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'PUT',{permissoes:[{codigo:'inexistente',individual:true}]});
   assert.equal(malformed.status,400,JSON.stringify(malformed.data));
 });
+
+test('Agenda reúne compromissos sem cruzar denominações ou cidades',async()=>{
+  const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+  const p='/acompanhamento/pessoas/'+fixture.own+'/plano';
+  const plan=await api(p,fixture.pastor,'PUT',{proxima_acao:'Visita agendada na homologação',proxima_acao_data:today,responsavel_id:fixture.leader});
+  assert.equal(plan.status,200,JSON.stringify(plan.data));
+  const path='/acompanhamento/agenda?inicio='+today+'&fim='+today;
+  const result=await api(path,fixture.pastor);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.ok(result.data.eventos.some(e=>e.tipo==='ACAO'&&e.referencia===fixture.own));
+  assert.ok(result.data.eventos.some(e=>e.tipo==='AULA'));
+  const leader=await api(path,fixture.leader);
+  assert.equal(leader.status,200);
+  assert.ok(leader.data.eventos.some(e=>e.tipo==='ACAO'&&e.referencia===fixture.own));
+  const other=await api(path,fixture.external);
+  assert.equal(other.status,200);assert.equal(other.data.total,0);
+  const city=await api(path+'&cidade_id='+fixture.other,fixture.pastor);
+  assert.equal(city.status,200);assert.equal(city.data.total,0);
+  assert.equal((await api('/acompanhamento/agenda?inicio=2026-01-01&fim=2026-12-31',fixture.pastor)).status,400);
+});
