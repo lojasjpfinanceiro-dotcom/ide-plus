@@ -1,0 +1,100 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const express=require('express');
+const bcrypt=require('bcryptjs');
+
+// Safety: refuse every non-test database, including a production DATABASE_URL.
+const expected='postgresql://ide_test:ide_test@127.0.0.1:5432/ide_test';
+if(process.env.DATABASE_URL!==expected||process.env.NODE_ENV!=='test')throw new Error('Use somente o PostgreSQL isolado de testes.');
+process.env.JWT_SECRET='fixture-local-only-not-production';
+const db=require('../src/db');
+const {gerarToken,BASE_POR_NIVEL}=require('../src/auth');
+let server,base,fixture={};
+const insert=async(sql,params=[])=>(await db.query(sql+' RETURNING id',params)).rows[0].id;
+async function api(path,user,method='GET',body){
+  const r=await fetch(base+'/api'+path,{method,headers:{...(user?{Authorization:'Bearer '+gerarToken({id:user})}:{}),'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return {status:r.status,data:await r.json()};
+}
+before(async()=>{
+  await db.query(fs.readFileSync('db/schema.sql','utf8'));
+  for(const code of new Set(Object.values(BASE_POR_NIVEL).flat())){
+    await db.query("INSERT INTO permissoes(codigo,modulo,descricao,ordem) VALUES($1,'Teste',$1,1) ON CONFLICT DO NOTHING",[code]);
+  }
+  const d=await insert("INSERT INTO denominacoes(nome) VALUES('Denominação teste A')");
+  const d2=await insert("INSERT INTO denominacoes(nome) VALUES('Denominação teste B')");
+  const city=await insert("INSERT INTO cidades(denominacao_id,nome,estado) VALUES($1,'Cidade A','PE')",[d]);
+  const other=await insert("INSERT INTO cidades(denominacao_id,nome,estado) VALUES($1,'Cidade B','PE')",[d]);
+  const foreign=await insert("INSERT INTO cidades(denominacao_id,nome,estado) VALUES($1,'Cidade C','PE')",[d2]);
+  const g=await insert("INSERT INTO congregacoes(denominacao_id,cidade_id,nome) VALUES($1,$2,'Sede')",[d,city]);
+  const g2=await insert("INSERT INTO congregacoes(denominacao_id,cidade_id,nome) VALUES($1,$2,'Outra')",[d,other]);
+  const g3=await insert("INSERT INTO congregacoes(denominacao_id,cidade_id,nome) VALUES($1,$2,'Externa')",[d2,foreign]);
+  const hash=await bcrypt.hash('senha-fixture',4);
+  const user=async(n,c,mail,den=d)=>insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,$2,$3,$4,$5,$6)",[den,n,c,'Usuário '+n,mail,hash]);
+  const president=await user(1,city,'presidente@fixture.invalid');
+  const pastor=await user(2,city,'pastor@fixture.invalid');
+  const coordinator=await user(3,city,'coordenador@fixture.invalid');
+  const leader=await user(4,city,'lider@fixture.invalid');
+  const missing=await user(2,null,'semcidade@fixture.invalid');
+  const external=await user(1,foreign,'externo@fixture.invalid',d2);
+  const origin=await insert("INSERT INTO config_itens(denominacao_id,tipo,nome) VALUES($1,'COMO_CHEGOU','Convite')",[d]);
+  const person=async(den,c,cong,creator,name)=>insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,criado_por,nome,data_conversao) VALUES($1,$2,$3,$4,$5,'2026-01-05')",[den,c,cong,creator,name]);
+  const own=await person(d,city,g,leader,'Pessoa A');
+  const sameCity=await person(d,city,g,pastor,'Pessoa B');
+  const another=await person(d,other,g2,president,'Pessoa C');
+  const outside=await person(d2,foreign,g3,external,'Pessoa D');
+  fixture={d,city,other,g,g2,president,pastor,coordinator,leader,missing,external,origin,own,sameCity,another,outside};
+  const app=express();app.use(express.json());
+  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4'])app.use('/api/'+route,require('../src/routes/'+route));
+  app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500)return res.status(err.status).json({erro:err.message});console.error(err);res.status(500).json({erro:'Erro interno no teste'});});
+  await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
+  base='http://127.0.0.1:'+server.address().port;
+});
+after(async()=>{if(server)await new Promise(resolve=>server.close(resolve));await db.end();});
+test('Login e perfil real; usuário sem cidade não obtém escopo geral',async()=>{
+  const r=await api('/auth/login',null,'POST',{login:'presidente@fixture.invalid',senha:'senha-fixture'});
+  assert.equal(r.status,200,JSON.stringify(r.data));assert.ok(r.data.token);
+  assert.equal((await api('/auth/login',null,'POST',{login:'presidente@fixture.invalid',senha:'incorreta'})).status,401);
+  assert.equal((await api('/auth/me',fixture.missing)).status,200);
+  assert.equal((await api('/painel/resumo',fixture.missing)).status,409);
+  assert.equal((await api('/pessoas',null)).status,401);
+});
+test('Pessoas respeitam denominação, cidade e atribuição do nível 4',async()=>{
+  for(const [user,expected] of [[fixture.president,3],[fixture.pastor,2],[fixture.coordinator,2],[fixture.leader,1],[fixture.external,1]]){
+    const r=await api('/pessoas',user);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.length,expected);
+  }
+  assert.equal((await api('/pessoas/'+fixture.outside,fixture.president)).status,404);
+  assert.equal((await api('/pessoas/'+fixture.sameCity,fixture.leader)).status,404);
+});
+test('Configuração local não altera padrão geral e filtra opções desativadas',async()=>{
+  const x=await api('/config/'+fixture.origin+'/cidade',fixture.pastor,'POST',{ativo:false});
+  assert.equal(x.status,200,JSON.stringify(x.data));
+  const geral=await api('/config?tipo=COMO_CHEGOU&ativos=1',fixture.president);
+  assert.ok(geral.data.some(i=>i.id===fixture.origin));
+  const local=await api('/config?tipo=COMO_CHEGOU&ativos=1&cidade_id='+fixture.city,fixture.president);
+  assert.equal(local.status,200,JSON.stringify(local.data));assert.ok(!local.data.some(i=>i.id===fixture.origin));
+  assert.equal((await api('/config/'+fixture.origin,fixture.leader,'PUT',{nome:'Não autorizado'})).status,403);
+  assert.equal((await api('/config/'+fixture.origin+'/cidade',fixture.pastor,'POST',{ativo:true})).status,200);
+});
+test('Relatório por período e congregação concilia totais e preserva escopo',async()=>{
+  const path='/painel/relatorio?inicio=2026-01-01&fim=2026-02-28';
+  const r=await api(path,fixture.president);
+  assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.totais.conversoes_periodo,3);
+  assert.equal(r.data.mensal.reduce((a,v)=>a+v.convertidos,0),3);
+  const local=await api(path+'&congregacao_id='+fixture.g,fixture.pastor);
+  assert.equal(local.status,200,JSON.stringify(local.data));assert.equal(local.data.totais.convertidos,2);
+  assert.equal((await api(path+'&cidade_id='+fixture.other,fixture.pastor)).status,403);
+  assert.equal((await api(path,fixture.leader)).data.totais.convertidos,1);
+});
+test('Cadastrar convertido e reutilizar cadastro em campanha sem duplicar vínculo',async()=>{
+  const p=await api('/pessoas',fixture.pastor,'POST',{nome:'Novo convertido teste',congregacao_id:fixture.g,como_chegou_id:fixture.origin,endereco:'Rua teste',numero:'S/N',data_conversao:'2026-01-10',cpf:'12345678901'});
+  assert.equal(p.status,201,JSON.stringify(p.data));
+  const duplicate=await api('/pessoas',fixture.pastor,'POST',{nome:'Duplicado',congregacao_id:fixture.g,como_chegou_id:fixture.origin,endereco:'Rua teste',numero:'S/N',data_conversao:'2026-01-10',cpf:'12345678901'});
+  assert.equal(duplicate.status,409);
+  const c=await api('/campanhas',fixture.pastor,'POST',{nome:'Campanha teste',local:'Sede',inicio:'2026-01-10',responsavel_id:fixture.pastor,equipe_ids:[fixture.pastor],congregacao_ids:[fixture.g]});
+  assert.equal(c.status,201,JSON.stringify(c.data));
+  const link='/campanhas/'+c.data.id+'/pessoas';
+  assert.equal((await api(link,fixture.pastor,'POST',{pessoa_id:p.data.id})).status,201);
+  assert.equal((await api(link,fixture.pastor,'POST',{pessoa_id:p.data.id})).status,200);
+  assert.notEqual((await api(link,fixture.pastor,'POST',{pessoa_id:fixture.outside})).status,201);
+});
