@@ -64,7 +64,7 @@ class _FollowUpPageState extends State<FollowUpPage>{
     final id=p['id'].toString();
     final changed=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonDetail(
       load:()=>widget.request('/acompanhamento/pessoas/$id','GET',null),
-      action:(kind,data)async{await widget.request('/acompanhamento/pessoas/$id/$kind',kind=='plano'?'PUT':'POST',data);},
+      action:(kind,data)async{await widget.request(kind=='status'?'/pessoas/$id/status':'/acompanhamento/pessoas/$id/$kind',kind=='plano'?'PUT':'POST',data);},
       assign:manage?()async{
         final data=await widget.request('/acompanhamento/pessoas/$id','GET',null);
         final people=await widget.request('/acompanhamento/pessoas/$id/responsaveis','GET',null);
