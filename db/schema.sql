@@ -598,3 +598,15 @@ CREATE TABLE IF NOT EXISTS tarefas_historico (
  usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL, status VARCHAR(15) NOT NULL,
  observacao TEXT, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Metas independentes por escopo e período, sem somar metas globais e locais.
+CREATE TABLE IF NOT EXISTS metas_estrategicas (
+ id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+ cidade_id BIGINT REFERENCES cidades(id) ON DELETE CASCADE,
+ indicador VARCHAR(30) NOT NULL CHECK(indicador IN ('CONVERSOES','BATISMOS','DISCIPULADO_CONCLUIDO','VISITAS','CONTATOS','TAREFAS_CONCLUIDAS')),
+ inicio DATE NOT NULL, fim DATE NOT NULL CHECK(fim>=inicio),
+ meta INTEGER NOT NULL CHECK(meta>0 AND meta<=1000000),
+ criado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS metas_estrategicas_escopo_unq ON metas_estrategicas(denominacao_id,COALESCE(cidade_id,0),indicador,inicio,fim);

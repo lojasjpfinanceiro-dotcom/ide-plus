@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'goals.dart';
 import 'study.dart' show studyDate;
 
 class PastoralPanel extends StatefulWidget{
@@ -32,6 +33,7 @@ class _PastoralPanelState extends State<PastoralPanel>{
  final done=num.tryParse(t['concluidas_mes'].toString())??0,onTime=num.tryParse(t['concluidas_no_prazo'].toString())??0;
  return AlertDialog(title:const Text('Painel estratégico pastoral'),content:SizedBox(width:650,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
  if(cities.isNotEmpty)DropdownButtonFormField<String>(key:ValueKey(city),initialValue:city??'',isExpanded:true,decoration:const InputDecoration(labelText:'Cidade'),items:[const DropdownMenuItem(value:'',child:Text('Todas as cidades')),for(final c in cities)DropdownMenuItem(value:userId(c['id']),child:Text(c['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:loading?null:(v){setState(()=>city=userId(v));load();}),
+ OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>GoalsDialog(request:widget.request,city:city)),icon:const Icon(Icons.flag_outlined),label:const Text('Metas estratégicas')),
  if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),
  if(!loading&&error==null)...[
  Text('Mês atual: ${studyDate(data['inicio'])} a ${studyDate(data['hoje'])}'),

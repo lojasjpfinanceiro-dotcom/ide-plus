@@ -497,3 +497,18 @@ test('Painel pastoral: indicadores reais e escopo por cidade',async()=>{
  assert.equal((await api(path,fixture.leader)).status,403);
  const summary=await api('/painel/resumo?compacto=1',fixture.pastor);assert.equal(local.data.pessoas.convertidos,summary.data.funil.convertidos);
 });
+
+test('Metas estratégicas: resultado automático e isolamento por cidade',async()=>{
+ const path='/painel/metas';
+ const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+ const body={cidade_id:fixture.city,indicador:'CONVERSOES',inicio:today,fim:today,meta:10};
+ assert.equal((await api(path,fixture.leader,'PUT',body)).status,403);
+ const a=await api(path,fixture.pastor,'PUT',body);assert.equal(a.status,200,JSON.stringify(a.data));
+ const b=await api(path,fixture.pastor,'PUT',{...body,meta:12});assert.equal(b.status,200);assert.equal(String(a.data.id),String(b.data.id));
+ const local=await api(path,fixture.pastor);assert.equal(local.status,200,JSON.stringify(local.data));assert.equal(local.data.metas.length,1);assert.equal(local.data.metas[0].meta,12);
+ const expected=(await db.query('SELECT COUNT(*)::int n FROM pessoas WHERE denominacao_id=$1 AND cidade_id=$2 AND data_conversao=$3',[fixture.d,fixture.city,today])).rows[0].n;
+ assert.equal(local.data.metas[0].realizado,expected);
+ assert.equal((await api(path+'?cidade_id='+fixture.other,fixture.pastor)).status,403);
+ assert.equal((await api(path,fixture.president)).data.metas.length,0);
+ assert.equal((await api(path+'?cidade_id='+fixture.city,fixture.president)).data.metas.length,1);
+});
