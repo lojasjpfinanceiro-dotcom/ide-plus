@@ -124,11 +124,11 @@ void main(){
     await openForm(tester,IndividualPermissions(user:{'id':'15','nome':'Professor teste'},
       request:(path,method,body)async{
         expect(path,'/usuarios/15/permissoes');
-        if(method=='GET')return {'acesso_total':false,'permissoes':[
+        if(method=='GET'){return {'acesso_total':false,'permissoes':[
           {'codigo':'pessoas.cadastrar','descricao':'Cadastrar pessoas','modulo':'Pessoas','padrao':true,'individual':null},
           {'codigo':'pessoas.editar','descricao':'Alterar pessoas','modulo':'Pessoas','padrao':false,'individual':true},
           {'codigo':'pessoas.excluir','descricao':'Excluir pessoas','modulo':'Pessoas','padrao':false,'individual':false}
-        ]};
+        ]};}
         sent=body;return {};
       }));
     await saveForm(tester,'Salvar acessos');
