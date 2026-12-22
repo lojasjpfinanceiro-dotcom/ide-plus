@@ -122,7 +122,8 @@ class IdeApi {
 }
 
 class IdeApp extends StatelessWidget {
-  const IdeApp({super.key});
+  const IdeApp({super.key, this.api});
+  final IdeApi? api;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'IDE+',
@@ -136,18 +137,19 @@ class IdeApp extends StatelessWidget {
       ),
       cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
     ),
-    home: const SessionPage(),
+    home: SessionPage(api: api),
   );
 }
 
 class SessionPage extends StatefulWidget {
-  const SessionPage({super.key});
+  const SessionPage({super.key, this.api});
+  final IdeApi? api;
   @override
   State<SessionPage> createState() => _SessionPageState();
 }
 
 class _SessionPageState extends State<SessionPage> {
-  final api = IdeApi();
+  late final IdeApi api = widget.api ?? IdeApi();
   final login = TextEditingController();
   final password = TextEditingController();
   final newPassword = TextEditingController();
@@ -164,7 +166,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
-    api.client.close();
+    if(widget.api==null)api.client.close();
     login.dispose();
     password.dispose();
     newPassword.dispose();
@@ -346,7 +348,7 @@ class _SessionPageState extends State<SessionPage> {
     padding: const EdgeInsets.all(16),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
       Icon(icon, color: navy), const SizedBox(height: 10),
-      Text(value?.toString() ?? '—', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: navy)),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value?.toString() ?? '—', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: navy))),
       Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
     ]),
   ));
@@ -415,7 +417,7 @@ class _SessionPageState extends State<SessionPage> {
       drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
-        Expanded(child: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
+        Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,
           readDetail: (path) => api.request(path),
@@ -443,13 +445,13 @@ class _SessionPageState extends State<SessionPage> {
             ],
             if (level >= 0 && level <= 4) LayoutBuilder(builder: (context, constraints) => GridView.count(
               crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 420 ? 2 : 1,
-              childAspectRatio: constraints.maxWidth < 420 ? 2.8 : 1.55,
+              mainAxisExtent: 164 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
               crossAxisSpacing: 12, mainAxisSpacing: 12, shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: items.map((i) => metric(i.$1, i.$2, i.$3)).toList(),
             )),
             const SizedBox(height: 24),
-            const Text('Login, indicadores, pessoas, acompanhamento, equipes, cargos, estrutura, discipulado, campanhas e painel gerencial. Os demais módulos continuam disponíveis na versão tradicional.'),
+            const Text('IDE+ · Fazendo discípulos em todo lugar'),
           ],
         )),
       )))),
