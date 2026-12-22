@@ -303,7 +303,22 @@ class _SessionPageState extends State<SessionPage> {
     ]),
   ));
 
+  Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
+    DrawerHeader(decoration: const BoxDecoration(color: navy), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32)),
+      Text(profile?['nome']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+      if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
+    ])),
+    ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode,
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; }); loadSummary(); }),
+    if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; }); }),
+    const Divider(),
+    ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
+  ]));
+
   Widget dashboard() {
+    final desktop = MediaQuery.sizeOf(context).width >= 900;
     final raw = summary?['funil'];
     final f = level == 0 ? summary : (raw is Map ? raw : null);
     final items = level == 0
@@ -318,21 +333,14 @@ class _SessionPageState extends State<SessionPage> {
         if (!peopleMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
-      drawer: Drawer(child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-        DrawerHeader(decoration: const BoxDecoration(color: navy), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32)),
-          Text(profile?['nome']?.toString() ?? '', style: const TextStyle(color: Colors.white)),
-        ])),
-        ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode,
-          onTap: () { Navigator.pop(context); setState(() { peopleMode = false; }); loadSummary(); }),
-        if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
-          onTap: () { Navigator.pop(context); setState(() { peopleMode = true; }); }),
-        ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { Navigator.pop(context); signOut(); }),
-      ]))),
-      body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
+      drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
+      body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
+        Expanded(child: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,
           readDetail: (path) => api.request(path),
+          action: (id, kind, data) async { await api.request('/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
           canEdit: level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.editar')),
           edit: (id, data) async { await api.request('/pessoas/$id', method: 'PUT', body: data); },
           save: (data) async { await api.request('/pessoas', method: 'POST', body: data); },
@@ -361,10 +369,11 @@ class _SessionPageState extends State<SessionPage> {
               children: items.map((i) => metric(i.$1, i.$2, i.$3)).toList(),
             )),
             const SizedBox(height: 24),
-            const Text('Piloto: login, perfil, indicadores e pessoas. Os demais módulos continuam disponíveis na versão tradicional.'),
+            const Text('Login, indicadores, pessoas e acompanhamento. Os demais módulos continuam disponíveis na versão tradicional.'),
           ],
         )),
-      ))),
+      )))),
+      ]),
     );
   }
 
