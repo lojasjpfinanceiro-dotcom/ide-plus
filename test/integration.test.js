@@ -190,7 +190,17 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const wrong=await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[1,0]});
   assert.equal(wrong.status,201,JSON.stringify(wrong.data));assert.equal(wrong.data.nota,0);assert.equal(wrong.data.aprovado,false);
   assert.equal((await api(ep+'/concluir',teacher,'POST',{})).status,400);
-  const right=await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[0,1]});
+  const hash=await bcrypt.hash('aluno-prova-fixture',4);
+  const aluno=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,5,$2,'Aluno prova','aluno-prova@fixture.invalid',$3)",[fixture.d,fixture.city,hash]);
+  await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[aluno,enrolled.data.id]);
+  const digital='/nivel4/aluno/me/avaliacao/'+enrolled.data.id;
+  const locked=await api(digital,aluno);assert.equal(locked.status,200);assert.equal(locked.data.pode_aplicar,false);assert.equal(locked.data.perguntas.length,0);
+  assert.equal((await api(digital,other)).status,404);
+  assert.equal((await api(ep+'/avaliacao-digital',teacher,'PUT',{liberada:true})).status,200);
+  const notices=await api('/nivel4/aluno/me/avisos',aluno);assert.equal(notices.status,200,JSON.stringify(notices.data));assert.ok(notices.data.avisos.some(a=>a.tipo==='AVALIACAO'));
+  const unlocked=await api(digital,aluno);assert.equal(unlocked.status,200);assert.equal(unlocked.data.pode_aplicar,true);assert.ok(unlocked.data.perguntas.every(q=>!('correta' in q)));
+  const right=await api(digital,aluno,'POST',{versao:unlocked.data.versao,respostas:[0,1]});
+  assert.equal((await api(digital,aluno,'POST',{versao:unlocked.data.versao,respostas:[0,1]})).status,409);
   assert.equal(right.status,201,JSON.stringify(right.data));assert.equal(right.data.nota,100);assert.equal(right.data.aprovado,true);
   assert.equal((await api(ep+'/avaliacao',teacher,'POST',{versao:assessment.data.versao,respostas:[0,1]})).status,409);
   const finish=await api(ep+'/concluir',teacher,'POST',{});
@@ -200,6 +210,10 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const again=await api(ep+'/diploma',teacher,'POST',{});
   assert.equal(again.status,200,JSON.stringify(again.data));assert.equal(again.data.numero,diploma.data.numero);
   assert.equal((await api(ep+'/diploma',other,'POST',{})).status,404);
+  const finalNotices=await api('/nivel4/aluno/me/avisos',aluno);
+  assert.equal(finalNotices.status,200);assert.ok(finalNotices.data.avisos.some(a=>a.tipo==='CERTIFICADO'));assert.ok(finalNotices.data.avisos.some(a=>a.tipo==='RESULTADO'));
+  const foreignNotices=await api('/nivel4/aluno/me/avisos',other);assert.equal(foreignNotices.status,200);assert.equal(foreignNotices.data.avisos.length,0);
+  await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=NULL WHERE id=$1',[enrolled.data.id]);
   assert.equal((await fetch(base+'/api/nivel4/seed-test',{headers:{Authorization:'Bearer '+gerarToken({id:teacher})}})).status,404);
 });
 

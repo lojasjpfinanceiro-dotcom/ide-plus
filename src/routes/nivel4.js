@@ -121,6 +121,39 @@ router.get('/aluno/me',async(req,res)=>{
   res.json({matriculas:matriculas.rows,aulas:aulas.rows,materiais:materiais.rows});
 });
 
+// Avisos pessoais derivados dos registros atuais, sem duplicar dados.
+router.get('/aluno/me/avisos',async(req,res)=>{
+  const u=req.usuario;
+  const params=[u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id];
+  const {rows}=await db.query(`WITH matriculas AS (
+    SELECT i.*,t.nome AS turma,t.status AS turma_status,cu.tentativas_prova AS tentativas_prova_max
+    FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+    JOIN pessoas p ON p.id=i.pessoa_id JOIN curriculos cu ON cu.id=t.curriculo_id
+    WHERE i.usuario_aluno_id=$1 AND t.denominacao_id=$2 AND p.denominacao_id=$2
+      AND p.cidade_id=t.cidade_id AND ($3::bigint IS NULL OR t.cidade_id=$3)
+  ), avisos AS (
+    SELECT i.id AS matricula_id,'AULA'::text AS tipo,l.titulo AS titulo,i.turma,a.data_aula::text AS data,
+      CASE WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'Aula hoje' ELSE 'Próxima aula' END AS detalhe
+    FROM matriculas i JOIN aulas_ministradas a ON a.turma_id=i.turma_id JOIN licoes l ON l.id=a.licao_id
+    WHERE i.status IN ('INSCRITO','ATIVO') AND i.turma_status IN ('ATIVA','PLANEJAMENTO')
+      AND NOT a.professora_confirmou AND a.data_aula BETWEEN (NOW() AT TIME ZONE 'America/Recife')::date AND (NOW() AT TIME ZONE 'America/Recife')::date+7
+    UNION ALL
+    SELECT i.id,'AVALIACAO','Avaliação liberada',i.turma,NULL::text,'Confira os requisitos para iniciar a prova.'
+    FROM matriculas i WHERE i.status IN ('INSCRITO','ATIVO') AND i.turma_status IN ('ATIVA','PLANEJAMENTO')
+      AND i.avaliacao_digital_liberada AND NOT i.prova_concluida AND i.tentativas_prova<i.tentativas_prova_max
+    UNION ALL
+    SELECT i.id,'RESULTADO','Resultado da avaliação',i.turma,r.respondida_em::date::text,
+      'Nota: '||r.percentual::text||'% · '||CASE WHEN r.aprovado THEN 'Aprovado' ELSE 'Não aprovado' END
+    FROM matriculas i JOIN LATERAL (SELECT rp.percentual,rp.aprovado,rp.respondida_em
+      FROM respostas_prova rp JOIN provas pr ON pr.id=rp.prova_id WHERE rp.inscricao_id=i.id AND pr.turma_id=i.turma_id
+      ORDER BY rp.respondida_em DESC,rp.id DESC LIMIT 1) r ON TRUE
+    UNION ALL
+    SELECT i.id,'CERTIFICADO','Certificado disponível',i.turma,d.data_emissao::text,'Seu certificado já foi emitido.'
+    FROM matriculas i JOIN LATERAL (SELECT data_emissao FROM diplomas WHERE inscricao_id=i.id AND pessoa_id=i.pessoa_id AND turma_id=i.turma_id AND dados_emissao IS NOT NULL ORDER BY id LIMIT 1) d ON TRUE
+  ) SELECT * FROM avisos ORDER BY CASE tipo WHEN 'AULA' THEN 0 WHEN 'AVALIACAO' THEN 1 WHEN 'RESULTADO' THEN 2 ELSE 3 END,data NULLS LAST,matricula_id LIMIT 200`,params);
+  res.json({avisos:rows});
+});
+
 // Coordenação habilita acesso exclusivamente para a pessoa da matrícula.
 router.post('/alunos/:alunoId/acesso',async(req,res)=>{
   const u=req.usuario;

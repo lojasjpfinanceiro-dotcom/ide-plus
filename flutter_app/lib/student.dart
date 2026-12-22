@@ -30,6 +30,15 @@ class _StudentAreaState extends State<StudentArea>{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> notices()async{
+    final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request));
+    if(!mounted||selected==null)return;
+    final row=studyRows(data['matriculas']).where((r)=>r['id'].toString()==selected['matricula_id'].toString()).firstOrNull;
+    if(row==null){await load();return;}
+    if(selected['tipo']=='CERTIFICADO'){await certificate(row);}
+    else if(selected['tipo']=='AVALIACAO'||selected['tipo']=='RESULTADO'){await assessment(row);}
+    else{await load();}
+  }
   Future<void> assessment(Map<String,dynamic> row)async{
     await showDialog<void>(context:context,builder:(_)=>StudentDigitalExam(request:widget.request,id:row['id'].toString()));
     if(mounted)await load();
@@ -42,6 +51,7 @@ class _StudentAreaState extends State<StudentArea>{
   Widget build(BuildContext context){
     final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
     final content=SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        OutlinedButton.icon(onPressed:loading?null:notices,icon:const Icon(Icons.notifications_outlined),label:const Text('Meus avisos')),
         if(loading)const LinearProgressIndicator(),
         if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
         if(!loading&&error==null)...[
@@ -117,5 +127,35 @@ class _StudentDigitalExamState extends State<StudentDigitalExam>{
       else if(data['aprovado']!=true)const Text('Confira a liberação, frequência, lições ministradas e tentativas disponíveis.'),
       for(final h in studyRows(data['historico']))ListTile(contentPadding:EdgeInsets.zero,title:Text("Tentativa ${h['numero_tentativa']}: ${h['percentual']}%"),subtitle:Text(h['aprovado']==true?'Aprovado':'Não aprovado')),
     ],
+  ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+}
+
+class StudentNotices extends StatefulWidget{
+  const StudentNotices({super.key,required this.request});
+  final UserRequest request;
+  @override
+  State<StudentNotices> createState()=>_StudentNoticesState();
+}
+class _StudentNoticesState extends State<StudentNotices>{
+  List<Map<String,dynamic>> rows=[];
+  bool loading=true;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;rows=[];});
+    try{final r=await widget.request('/nivel4/aluno/me/avisos','GET',null);if(mounted)setState(()=>rows=studyRows(r['avisos']));}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  IconData icon(String type)=>switch(type){'AULA'=>Icons.event_outlined,'AVALIACAO'=>Icons.quiz_outlined,'RESULTADO'=>Icons.fact_check_outlined,_=>Icons.workspace_premium_outlined};
+  @override
+  Widget build(BuildContext context)=>AlertDialog(title:const Text('Meus avisos'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Text('Avisos atuais de suas matrículas. A avaliação liberada ainda depende dos requisitos de frequência e lições.'),
+    if(loading)const LinearProgressIndicator(),
+    if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+    if(!loading&&error==null&&rows.isEmpty)const Text('Nenhum aviso disponível.'),
+    for(final r in rows)Card(child:ListTile(leading:Icon(icon(r['tipo'].toString())),title:Text(r['titulo']?.toString()??'Aviso'),subtitle:Text([r['turma'],r['data'],r['detalhe']].where((x)=>x!=null).join(' · ')),
+      onTap:r['tipo']=='AULA'?null:()=>Navigator.pop(context,r),trailing:r['tipo']=='AULA'?null:const Icon(Icons.chevron_right))),
   ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
