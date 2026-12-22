@@ -683,9 +683,64 @@
       if (eu.nivel === 1) campos.push({ nome: 'cidade_id', rotulo: 'Cidade em que atua', tipo: 'select', opcoes: cidades.map((x) => [x.id, `${x.nome}/${x.estado}`]), vazio: 'Nenhuma ainda', ajuda: 'Para o Pastor Local, a cidade também é definida ao vinculá-lo em Estrutura.' });
       campos.push({ nome: 'foto', rotulo: 'Foto', tipo: 'imagem' });
       if (u.id) campos.push({ nome: 'ativo', rotulo: 'Usuário ativo', tipo: 'checkbox' });
+      let reaproveitar = null;
       const r = await formulario(u.id ? 'Alterar usuário' : 'Novo usuário', campos,
         u.id ? u : { nivel: niveisPermitidos[eu.nivel === 1 ? 1 : 0], ...u },
-        { aoSalvar: (d) => api(u.id ? '/usuarios/' + u.id : '/usuarios', { metodo: u.id ? 'PUT' : 'POST', corpo: d }) });
+        {
+          aoAbrir: (f) => {
+            if (u.id) return;
+            const cpf = f.elements.cpf;
+            const area = document.createElement('div');
+            area.className = 'campo inteira';
+            area.innerHTML = '<button type="button" class="botao sec p">Buscar cadastro pelo CPF</button><span class="ajuda" aria-live="polite"></span>';
+            cpf.closest('label').after(area);
+            const btn = area.querySelector('button'), msg = area.querySelector('span');
+            let seq = 0;
+            async function consultar() {
+              const valor = cpf.value.replace(/\D/g, '');
+              if (valor.length !== 11) return;
+              const atual = ++seq;
+              btn.disabled = true; msg.textContent = 'Consultando cadastro…';
+              try {
+                const x = await api('/usuarios/localizar-cpf', { metodo: 'POST', corpo: { cpf: valor } });
+                if (atual !== seq || !area.isConnected || !modal.open || cpf.value.replace(/\D/g, '') !== valor) return;
+                if (x.encontrado) {
+                  msg.textContent = 'Já possui cadastro. Use a conta existente para definir a função.';
+                  btn.textContent = 'Aproveitar usuário existente';
+                  btn.onclick = () => { if (cpf.value.replace(/\D/g, '') !== valor) return; reaproveitar = x.usuario; modal.close(); };
+                } else msg.textContent = x.indisponivel ? 'Cadastro existente fora da sua área de gestão. Solicite ao responsável.' : 'Nenhum usuário com este CPF. Continue o cadastro.';
+              } catch (e) { if (atual === seq) msg.textContent = e.message; }
+              finally { if (atual === seq) btn.disabled = false; }
+            }
+            btn.onclick = consultar;
+            cpf.addEventListener('input', () => { ++seq; btn.disabled = false; btn.textContent = 'Buscar cadastro pelo CPF'; btn.onclick = consultar; msg.textContent = ''; });
+            cpf.addEventListener('blur', consultar);
+            if (cpf.value) consultar();
+          },
+          aoSalvar: async (d) => {
+            if (!u.id && d.cpf) {
+              const x = await api('/usuarios/localizar-cpf', { metodo: 'POST', corpo: { cpf: d.cpf } });
+              if (x.encontrado) {
+                reaproveitar = x.usuario;
+                return;
+              }
+              if (x.indisponivel) throw new Error('Este CPF pertence a um usuário fora da sua área de gestão. Solicite ao responsável.');
+            }
+            try {
+              return await api(u.id ? '/usuarios/' + u.id : '/usuarios', { metodo: u.id ? 'PUT' : 'POST', corpo: d });
+            } catch (e) {
+              if (!u.id && /CPF já está cadastrado/i.test(e.message)) {
+                const x = await api('/usuarios/localizar-cpf', { metodo: 'POST', corpo: { cpf: d.cpf } });
+                if (x.encontrado) { reaproveitar = x.usuario; return; }
+              }
+              throw e;
+            }
+          }
+        });
+      if (reaproveitar) {
+        aviso('Cadastro encontrado. Confira os dados e escolha o cargo e nível antes de salvar.');
+        return editar(reaproveitar);
+      }
       if (r) { aviso('Usuário salvo.'); rota(); }
     }
 
