@@ -443,10 +443,13 @@ class _SessionPageState extends State<SessionPage> {
               message(summaryError),
               OutlinedButton.icon(onPressed: loadSummary, icon: const Icon(Icons.refresh), label: const Text('Tentar novamente')),
             ],
-            if (level >= 0 && level <= 4) LayoutBuilder(builder: (context, constraints) => GridView.count(
-              crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 420 ? 2 : 1,
-              mainAxisExtent: 164 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
-              crossAxisSpacing: 12, mainAxisSpacing: 12, shrinkWrap: true,
+            if (level >= 0 && level <= 4) LayoutBuilder(builder: (context, constraints) => GridView(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 420 ? 2 : 1,
+                mainAxisExtent: 164 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble(),
+                crossAxisSpacing: 12, mainAxisSpacing: 12,
+              ),
+              shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: items.map((i) => metric(i.$1, i.$2, i.$3)).toList(),
             )),
