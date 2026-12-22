@@ -13,29 +13,50 @@ const CONTATO = `GREATEST(
 router.get('/', async (req,res) => {
   const e = escopoPessoa(req.usuario);
   const filtro = req.query.filtro || 'PENDENTES';
-  if (!['PENDENTES','TODOS','SEM_RESPONSAVEL','PRIMEIRO_CONTATO','ATRASADOS'].includes(filtro)) throw erro(400, 'Filtro inválido.');
+  if (!['PENDENTES','TODOS','SEM_RESPONSAVEL','PRIMEIRO_CONTATO','ATRASADOS','HOJE','AGENDADOS'].includes(filtro)) throw erro(400, 'Filtro inválido.');
   const busca = texto(req.query.busca,160,'Busca');
+  const cidade = id(req.query.cidade_id,'Cidade',true), congregacao = id(req.query.congregacao_id,'Congregação',true), responsavel = id(req.query.responsavel_id,'Responsável',true);
   const rows = (await db.query(`WITH base AS (
     SELECT p.id,p.nome,p.status,p.cidade_id,p.congregacao_id,p.responsavel_id,p.proxima_acao,p.proxima_acao_data,
-      p.data_conversao,u.nome AS responsavel_nome,g.nome AS congregacao,c.nome AS cidade,
+      p.data_conversao,u.nome AS responsavel_nome,COALESCE(u.ativo,FALSE) AS responsavel_ativo,g.nome AS congregacao,c.nome AS cidade,
       c.prazo_contato_dias,${CONTATO} AS ultimo_contato
     FROM pessoas p JOIN cidades c ON c.id = p.cidade_id LEFT JOIN usuarios u ON u.id = p.responsavel_id
       LEFT JOIN congregacoes g ON g.id = p.congregacao_id WHERE ${e.sql}
+      AND ($6::bigint IS NULL OR p.cidade_id=$6) AND ($7::bigint IS NULL OR p.congregacao_id=$7)
+      AND ($8::bigint IS NULL OR p.responsavel_id=$8)
     ), marcadas AS (
-    SELECT *, responsavel_id IS NULL AS sem_responsavel,
+    SELECT *, (responsavel_id IS NULL OR NOT responsavel_ativo) AS sem_responsavel,
       (status NOT IN ('AFASTADO','BATIZADO') AND ultimo_contato IS NULL) AS aguardando_contato,
-      (status NOT IN ('AFASTADO','BATIZADO') AND ultimo_contato IS NULL AND CURRENT_DATE > data_conversao + prazo_contato_dias) AS contato_atrasado,
-      (status NOT IN ('AFASTADO','BATIZADO') AND proxima_acao_data < CURRENT_DATE) AS acao_atrasada
+      (status NOT IN ('AFASTADO','BATIZADO') AND ultimo_contato IS NULL AND (NOW() AT TIME ZONE 'America/Recife')::date > data_conversao + prazo_contato_dias) AS contato_atrasado,
+      (status NOT IN ('AFASTADO','BATIZADO') AND COALESCE(proxima_acao_data < (NOW() AT TIME ZONE 'America/Recife')::date,FALSE)) AS acao_atrasada
     FROM base
-    ) SELECT * FROM marcadas WHERE ($4::text IS NULL OR nome ILIKE $4)
+    ), buscadas AS (SELECT * FROM marcadas WHERE ($4::text IS NULL OR nome ILIKE $4)), filtradas AS (
+    SELECT * FROM buscadas WHERE TRUE
       AND ($5 = 'TODOS' OR ($5 = 'PENDENTES' AND status NOT IN ('AFASTADO','BATIZADO')
         AND (sem_responsavel OR aguardando_contato OR acao_atrasada OR proxima_acao_data IS NULL))
         OR ($5 = 'SEM_RESPONSAVEL' AND sem_responsavel AND status NOT IN ('AFASTADO','BATIZADO'))
         OR ($5 = 'PRIMEIRO_CONTATO' AND aguardando_contato)
-        OR ($5 = 'ATRASADOS' AND (acao_atrasada OR contato_atrasado)))
-    ORDER BY acao_atrasada DESC,contato_atrasado DESC,sem_responsavel DESC,proxima_acao_data NULLS FIRST,nome LIMIT 500`,
-    [...e.valores,busca ? '%'+busca+'%' : null,filtro])).rows;
-  res.json({ pessoas: rows });
+        OR ($5 = 'ATRASADOS' AND (acao_atrasada OR contato_atrasado))
+        OR ($5 = 'HOJE' AND status NOT IN ('AFASTADO','BATIZADO') AND proxima_acao_data=(NOW() AT TIME ZONE 'America/Recife')::date)
+        OR ($5 = 'AGENDADOS' AND status NOT IN ('AFASTADO','BATIZADO') AND proxima_acao_data>=(NOW() AT TIME ZONE 'America/Recife')::date))
+    ), resumo AS (SELECT COUNT(*)::int AS todos,
+      COUNT(*) FILTER(WHERE status NOT IN ('AFASTADO','BATIZADO') AND (sem_responsavel OR aguardando_contato OR acao_atrasada OR proxima_acao_data IS NULL))::int AS pendentes,
+      COUNT(*) FILTER(WHERE status NOT IN ('AFASTADO','BATIZADO') AND sem_responsavel)::int AS sem_responsavel,
+      COUNT(*) FILTER(WHERE aguardando_contato)::int AS primeiro_contato,
+      COUNT(*) FILTER(WHERE acao_atrasada OR contato_atrasado)::int AS atrasados,
+      COUNT(*) FILTER(WHERE status NOT IN ('AFASTADO','BATIZADO') AND proxima_acao_data=(NOW() AT TIME ZONE 'America/Recife')::date)::int AS hoje,
+      COUNT(*) FILTER(WHERE status NOT IN ('AFASTADO','BATIZADO') AND proxima_acao_data>=(NOW() AT TIME ZONE 'America/Recife')::date)::int AS agendados FROM buscadas)
+    SELECT (SELECT row_to_json(r) FROM resumo r) AS resumo,
+      (SELECT COUNT(*)::int FROM filtradas) AS total,
+      COALESCE((SELECT json_agg(f) FROM (SELECT * FROM filtradas ORDER BY acao_atrasada DESC,contato_atrasado DESC,sem_responsavel DESC,proxima_acao_data NULLS FIRST,nome,id LIMIT 500) f),'[]'::json) AS pessoas`,
+    [...e.valores,busca ? '%'+busca+'%' : null,filtro,cidade,congregacao,responsavel])).rows;
+  res.json(rows[0]);
+});
+router.get('/pessoas/:id/responsaveis', async(req,res)=>{
+  const u=req.usuario,p=await pessoa(u,req.params.id);
+  if(u.nivel>3||!pode(u,'discipulado.gerenciar'))throw erro(403,'Somente a gestão pode encaminhar pessoas.');
+  const {rows}=await db.query('SELECT id,nome,nivel FROM usuarios WHERE denominacao_id=$1 AND cidade_id=$2 AND ativo AND nivel BETWEEN 1 AND 4 ORDER BY nome',[u.denominacao_id,p.cidade_id]);
+  res.json({responsaveis:rows});
 });
 router.put('/prazo', async (req,res) => {
   const u = req.usuario;
