@@ -133,6 +133,14 @@ test('Fornecedor: plano, cliente com senha provisória e mensalidade sem duplica
   const hash=await bcrypt.hash('senha-fixture',4);
   const vendor=await insert("INSERT INTO usuarios(nivel,nome,email,senha_hash) VALUES(0,'Fornecedor teste','fornecedor@fixture.invalid',$1)",[hash]);
   assert.equal((await api('/fornecedor/clientes',fixture.president)).status,403);
+  const vendorLogin=await api('/auth/login',null,'POST',{login:'fornecedor@fixture.invalid',senha:'senha-fixture'});
+  assert.equal(vendorLogin.status,200);assert.ok(vendorLogin.data.token);
+  const vendorMe=await fetch(base+'/api/auth/me',{headers:{Authorization:'Bearer '+vendorLogin.data.token}});
+  assert.equal(vendorMe.status,200);assert.equal((await vendorMe.json()).nivel,0);
+  for(const path of ['/pessoas','/painel/resumo','/painel/niveis','/estrutura/cidades','/usuarios','/cargos','/config','/campanhas','/discipulado/curriculos','/nivel4/turmas','/acompanhamento/cuidado']){
+    assert.equal((await api(path,vendor)).status,403,path);
+  }
+
   const invalid=await api('/fornecedor/planos',vendor,'POST',{nome:'Inválido',preco_mensal:-10});
   assert.equal(invalid.status,400,JSON.stringify(invalid.data));
   const plan=await api('/fornecedor/planos',vendor,'POST',{nome:'Plano teste',preco_mensal:99.90,max_congregacoes:5});
@@ -153,6 +161,16 @@ test('Fornecedor: plano, cliente com senha provisória e mensalidade sem duplica
   const reopened=await api('/fornecedor/cobrancas/'+bill.id,vendor,'PUT',{status:'ABERTA'});
   assert.equal(reopened.status,200);assert.equal(reopened.data.pago_em,null);
   assert.equal((await api('/fornecedor/planos/'+plan.data.id,vendor,'DELETE')).status,409);
+  const admin=(await db.query('SELECT id FROM usuarios WHERE denominacao_id=$1 AND nivel=1',[client.data.id])).rows[0].id;
+  assert.equal((await api('/auth/me',admin,'PUT',{senha_nova:'senha-pessoal-fixture'})).status,200);
+  assert.equal((await api('/painel/resumo',admin)).status,200);
+  assert.equal((await api('/pessoas/'+fixture.own,admin)).status,404);
+  const body={nome:'Igreja teste fornecedor',plano_id:plan.data.id,status:'SUSPENSO'};
+  assert.equal((await api('/fornecedor/clientes/'+client.data.id,vendor,'PUT',body)).status,200);
+  assert.equal((await api('/painel/resumo',admin)).status,403);
+  assert.equal((await api('/fornecedor/clientes/'+client.data.id,vendor,'PUT',{...body,status:'ATIVO'})).status,200);
+  assert.equal((await api('/painel/resumo',admin)).status,200);
+
 });
 
 test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, conclusão e reemissão',async()=>{

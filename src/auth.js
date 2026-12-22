@@ -57,6 +57,17 @@ async function autenticar(req, res, next) {
     return res.status(409).json({ erro: 'Sua cidade de atuação ainda não está definida. Fale com o administrador.' });
   }
 
+  // Fornecedor: acesso comercial exclusivamente, sem rotas pastorais.
+  if (u.nivel === 0) {
+    const caminho=req.originalUrl.split('?')[0];
+    const pessoal=/^\/api\/auth\/me\/?$/.test(caminho)&&['GET','PUT'].includes(req.method);
+    const comercial=/^\/api\/fornecedor(?:\/|$)/.test(caminho);
+    if(!pessoal&&!comercial)return res.status(403).json({erro:'Acesso exclusivo à administração comercial do fornecedor.'});
+    u.permissoes=[];
+    req.usuario=u;
+    return next();
+  }
+
   // Aluno: lista fechada de rotas pessoais, independentemente de cargo ou permissões antigas.
   if (u.nivel === 5) {
     const caminho=req.originalUrl.split('?')[0];
@@ -71,7 +82,7 @@ async function autenticar(req, res, next) {
     req.usuario=u;
     return next();
   }
-  if (u.nivel <= 1) {
+  if (u.nivel === 1) {
     u.permissoes = null; // acesso total
   } else {
     const p = await consultaAuth(
@@ -85,7 +96,7 @@ async function autenticar(req, res, next) {
   next();
 }
 
-const pode = (u, codigo) => u.nivel <= 1 || (u.permissoes || []).includes(codigo);
+const pode = (u, codigo) => u.nivel === 1 || (u.permissoes || []).includes(codigo);
 
 function exigirNivel(...niveis) {
   return (req, res, next) => niveis.includes(req.usuario.nivel)
