@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'photos.dart';
 
 List<Map<String,dynamic>> congregations(Map<String,dynamic> city) {
   final rows=city['congregacoes'];
@@ -50,7 +51,7 @@ class _StructurePageState extends State<StructurePage>{
       if(loading)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
       if(!loading&&error==null)...[
-        Card(child:ListTile(leading:const Icon(Icons.church_outlined),title:Text(denomination['nome']?.toString()??'Denominação'),
+        Card(child:ListTile(leading:PhotoAvatar(photo:denomination['logo']),title:Text(denomination['nome']?.toString()??'Denominação'),
           subtitle:Text('${cities.length} cidade(s) · $total congregação(ões)${level==1&&denomination['max_congregacoes']!=null?' / ${denomination['max_congregacoes']} permitidas':''}'),
           trailing:level==1?IconButton(tooltip:'Alterar denominação',icon:const Icon(Icons.edit_outlined),onPressed:()=>open('denominacao',denomination)):null)),
         const SizedBox(height:16),
@@ -96,7 +97,8 @@ class _StructureFormState extends State<StructureForm>{
   final name=TextEditingController(),address=TextEditingController(),district=TextEditingController();
   List<Map<String,dynamic>> countries=[],states=[],geoCities=[];
   String? country,state,geoCity,city,owner,leader,error;
-  bool seat=false,all=false,loading=false,saving=false;
+  bool seat=false,all=false,loading=false,saving=false,logoBusy=false;
+  String? logo;
   bool get existing=>widget.initial['id']!=null;
   bool get isCity=>widget.kind=='cidade';
   bool get isDen=>widget.kind=='denominacao';
@@ -107,6 +109,7 @@ class _StructureFormState extends State<StructureForm>{
     super.initState();
     final p=widget.initial;
     name.text=p['nome']?.toString()??'';
+    logo=p['logo']?.toString();
     address.text=p['endereco']?.toString()??'';
     district.text=p['bairro']?.toString()??'';
     city=userId(p['cidade_id']);owner=userId(p['responsavel_id']);leader=userId(p['dirigente_id']);
@@ -168,12 +171,12 @@ class _StructureFormState extends State<StructureForm>{
     ));
   }
   Future<void> save()async{
-    if(loading||saving||!(form.currentState?.validate()??false))return;
+    if(loading||saving||logoBusy||!(form.currentState?.validate()??false))return;
     setState((){saving=true;error=null;});
     try{
       final id=widget.initial['id'];
       if(isDen){
-        await widget.request('/estrutura/denominacao','PUT',{'nome':name.text.trim(),'logo':widget.initial['logo']});
+        await widget.request('/estrutura/denominacao','PUT',{'nome':name.text.trim(),'logo':logo});
       }else if(isCity){
         await widget.request(existing?'/estrutura/cidades/$id':'/estrutura/cidades',existing?'PUT':'POST',
           {'geo_cidade_id':geoCity,'is_sede':seat,'responsavel_todas':all,'responsavel_id':owner});
@@ -194,6 +197,7 @@ class _StructureFormState extends State<StructureForm>{
         TextFormField(controller:name,enabled:!saving,decoration:const InputDecoration(labelText:'Nome *'),validator:(v)=>(v??'').trim().isEmpty?'Informe o nome.':null),
         const SizedBox(height:12),
       ],
+      if(isDen)...[const Text('Logotipo da denominação'),PhotoEditor(photo:logo,enabled:!saving,onChanged:(v)=>setState(()=>logo=v),onBusy:(v)=>setState(()=>logoBusy=v)),const SizedBox(height:12)],
       if(isCity)...[
         select('País',country,countries,selectCountry,keyName:'codigo',required:true),
         select('Estado',state,states,selectState,required:true),
@@ -215,6 +219,6 @@ class _StructureFormState extends State<StructureForm>{
       if(!isDen&&!leaderOnly)CheckboxListTile(contentPadding:EdgeInsets.zero,value:seat,onChanged:saving?null:(v)=>setState(()=>seat=v??false),title:Text(isCity?'Cidade da igreja sede':'Congregação sede')),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     ])))),
-    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading?null:save,child:const Text('Salvar'))],
+    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||logoBusy?null:save,child:const Text('Salvar'))],
   ));
 }
