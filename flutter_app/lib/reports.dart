@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'report_pdf.dart';
 import 'users.dart';
 import 'study.dart' show studyRows, isoDate;
 
@@ -16,7 +18,7 @@ class _ReportsPageState extends State<ReportsPage>{
   String? city,cong,error;
   late DateTime start,end;
   Map<String,dynamic>? report;
-  bool loading=true,ready=false;
+  bool loading=true,ready=false,exporting=false;
   int seq=0;
   int get level=>userLevel(widget.profile['nivel']);
   @override
@@ -50,6 +52,21 @@ class _ReportsPageState extends State<ReportsPage>{
     for(final c in cities.where((c)=>city==null||userId(c['id'])==city))
       for(final g in studyRows(c['congregacoes'])){...g,'label':city==null?'${c['nome']} · ${g['nome']}':g['nome']},
   ];
+  Future<void> exportPdf()async{
+    final data=report;
+    if(data==null||loading||exporting)return;
+    final cityName=city==null?'Todas as cidades autorizadas':cities.where((c)=>userId(c['id'])==city).firstOrNull?['nome']?.toString()??'Cidade de atuação';
+    final congregationName=cong==null?'Todas':congregations.where((g)=>userId(g['id'])==cong).firstOrNull?['label']?.toString()??'Congregação selecionada';
+    setState(()=>exporting=true);
+    try{
+      final bytes=await buildReportPdf(report:data,denomination:widget.profile['denominacao']?.toString()??'Denominação',
+        city:cityName,congregation:congregationName,user:widget.profile['nome']?.toString()??'Usuário');
+      if(!mounted)return;
+      await Printing.sharePdf(bytes:bytes,filename:'IDE-relatorio-${data['inicio']}-${data['fim']}.pdf');
+    }catch(e){
+      if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Não foi possível exportar o PDF: $e')));}
+    }finally{if(mounted){setState(()=>exporting=false);}}
+  }
   Future<void> pick(bool initial)async{
     final d=await showDatePicker(context:context,initialDate:initial?start:end,firstDate:DateTime(2000),lastDate:DateTime.now());
     if(!mounted||d==null)return;
@@ -75,7 +92,10 @@ class _ReportsPageState extends State<ReportsPage>{
     final months=studyRows(report?['mensal']);
     final groups=studyRows(report?['grupos']);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
+      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
+        Text('Painel gerencial',style:Theme.of(context).textTheme.headlineSmall),
+        FilledButton.icon(onPressed:loading||exporting||report==null||error!=null?null:exportPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(exporting?'Gerando PDF…':'Exportar PDF')),
+      ]),
       const SizedBox(height:8),
       const Text('Acompanhe os resultados da sua área de atuação por cidade, congregação e período.'),
       const SizedBox(height:16),
