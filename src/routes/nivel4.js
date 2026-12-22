@@ -448,13 +448,16 @@ router.post('/aulas/:id/presenca', async (req, res) => {
 
 // Avaliação mediada pelo professor: o gabarito não sai nesta rota.
 const {questoesValidas,versao,corrigir}=require('../avaliacoes');
-async function contextoAvaliacao(u,inscricaoId,client=db,lock=false){
+async function contextoAvaliacao(u,inscricaoId,client=db,lock=false,individual=false){
   const r=(await client.query(`SELECT it.*,p.nome AS aluno_nome FROM inscricoes_turma it
     JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1${lock?' FOR UPDATE OF it':''}`,[id(inscricaoId)])).rows[0];
   if(!r)throw erro(404,'Aluno não encontrado.');
-  const turma=await carregarTurma(u,r.turma_id,client);
+  const turma=individual?(await client.query(`SELECT t.* FROM turmas t JOIN pessoas p ON p.id=$2
+    WHERE t.id=$1 AND t.denominacao_id=$3 AND p.denominacao_id=$3 AND p.cidade_id=t.cidade_id
+    AND ($4::bigint IS NULL OR t.cidade_id=$4) AND $5::bigint=$6::bigint`,
+    [r.turma_id,r.pessoa_id,u.denominacao_id,u.nivel===1?null:u.cidade_id,r.usuario_aluno_id,u.id])).rows[0]:await carregarTurma(u,r.turma_id,client);
   if(!turma)throw erro(404,'Aluno não encontrado.');
-  if(u.nivel===4 && !pode(u,'acompanhamento.registrar'))throw erro(403,'Você não tem permissão para aplicar avaliações.');
+  if(!individual&&u.nivel===4 && !pode(u,'acompanhamento.registrar'))throw erro(403,'Você não tem permissão para aplicar avaliações.');
   const cur=(await client.query('SELECT * FROM curriculos WHERE id=$1 AND denominacao_id=$2',[turma.curriculo_id,u.denominacao_id])).rows[0];
   if(!cur)throw erro(404,'Currículo não encontrado.');
   const historico=(await client.query(`SELECT rp.id,rp.percentual,rp.aprovado,rp.respondida_em,p.numero_tentativa
@@ -481,24 +484,61 @@ router.get('/alunos/:alunoId/avaliacao',async(req,res)=>{
   res.json({aluno:r.aluno_nome,status:r.status,nota:r.nota_prova,tentativas,limite:cur.tentativas_prova,
     nota_minima:cur.nota_minima,frequencia_minima:cur.frequencia_minima,frequencia:freq,
     aulas_confirmadas:aulas.total,presencas:aulas.presentes,licoes_ministradas:aulas.licoes_ministradas,total_licoes:totalLicoes,
-    aprovado,historico,pode_aplicar:ativo&&!aprovado&&tentativas<cur.tentativas_prova&&questions.length>0&&questions.length<=200,
+    aprovado,historico,avaliacao_digital_liberada:r.avaliacao_digital_liberada===true,pode_aplicar:ativo&&!aprovado&&tentativas<cur.tentativas_prova&&questions.length>0&&questions.length<=200,
     pode_concluir:ativo&&aprovado&&totalLicoes>0&&aulas.licoes_ministradas>=totalLicoes&&aulas.total>0&&freq>=cur.frequencia_minima,
     versao:versao(questions),perguntas:questions.length<=200?questions.map(({pergunta,opcoes})=>({pergunta,opcoes})):[]});
 });
-router.post('/alunos/:alunoId/avaliacao',async(req,res)=>{
-  const resultado=await transacao(async client=>{
-    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
-    if(!x.ativo||x.aprovado||x.tentativas>=x.cur.tentativas_prova)throw erro(409,'Não há tentativa disponível para este aluno.');
-    if(req.body.versao!==versao(x.questions))throw erro(409,'As perguntas foram alteradas. Abra a avaliação novamente.');
-    const grade=corrigir(x.questions,req.body.respostas,x.cur.nota_minima);
+function aptoDigital(x){
+  return x.r.avaliacao_digital_liberada===true && x.ativo && !x.aprovado &&
+    x.tentativas<x.cur.tentativas_prova && x.questions.length>0 && x.questions.length<=200 &&
+    ['ATIVA','PLANEJAMENTO'].includes(x.turma.status) && x.totalLicoes>0 &&
+    x.aulas.licoes_ministradas>=x.totalLicoes && x.aulas.total>0 && x.freq>=x.cur.frequencia_minima;
+}
+async function registrarAvaliacao(client,x,body){
+    if(body.versao!==versao(x.questions))throw erro(409,'As perguntas foram alteradas. Abra a avaliação novamente.');
+    const grade=corrigir(x.questions,body.respostas,x.cur.nota_minima);
     const n=x.tentativas+1;
     const prova=(await client.query(`INSERT INTO provas(turma_id,curriculo_id,numero_tentativa,perguntas)
       VALUES($1,$2,$3,$4::jsonb) RETURNING id`,[x.turma.id,x.cur.id,n,JSON.stringify(x.questions)])).rows[0];
     await client.query(`INSERT INTO respostas_prova(prova_id,inscricao_id,respostas,pontuacao,percentual,aprovado)
-      VALUES($1,$2,$3::jsonb,$4,$5,$6)`,[prova.id,x.r.id,JSON.stringify(req.body.respostas),grade.pontos,grade.nota,grade.aprovado]);
+      VALUES($1,$2,$3::jsonb,$4,$5,$6)`,[prova.id,x.r.id,JSON.stringify(body.respostas),grade.pontos,grade.nota,grade.aprovado]);
     await client.query(`UPDATE inscricoes_turma SET nota_prova=GREATEST(COALESCE(nota_prova,0),$2),
       tentativas_prova=$3,prova_concluida=$4 WHERE id=$1`,[x.r.id,grade.nota,n,grade.aprovado]);
     return {...grade,tentativa:n};
+}
+router.post('/alunos/:alunoId/avaliacao',async(req,res)=>{
+  const resultado=await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
+    if(!x.ativo||x.aprovado||x.tentativas>=x.cur.tentativas_prova)throw erro(409,'Não há tentativa disponível para este aluno.');
+    return registrarAvaliacao(client,x,req.body);
+  });
+  res.status(201).json(resultado);
+});
+router.put('/alunos/:alunoId/avaliacao-digital',async(req,res)=>{
+  if(typeof req.body.liberada!=='boolean')throw erro(400,'Informe a liberação da avaliação.');
+  await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
+    if(req.body.liberada&&!x.ativo)throw erro(409,'Matrícula não está ativa.');
+    await client.query('UPDATE inscricoes_turma SET avaliacao_digital_liberada=$2 WHERE id=$1',[x.r.id,req.body.liberada]);
+  });
+  res.json({ok:true});
+});
+// O identificador da matrícula não basta: exige vínculo com o login e a área de atuação.
+router.get('/aluno/me/avaliacao/:id',async(req,res)=>{
+  const x=await contextoAvaliacao(req.usuario,req.params.id,db,false,true);
+  const apto=aptoDigital(x);
+  res.json({pode_aplicar:apto,liberada:x.r.avaliacao_digital_liberada===true,aprovado:x.aprovado,
+    nota:x.r.nota_prova,tentativas:x.tentativas,limite:x.cur.tentativas_prova,
+    frequencia:x.freq,frequencia_minima:x.cur.frequencia_minima,nota_minima:x.cur.nota_minima,
+    licoes_ministradas:x.aulas.licoes_ministradas,total_licoes:x.totalLicoes,
+    historico:x.historico,versao:apto?versao(x.questions):null,
+    perguntas:apto?x.questions.map(({pergunta,opcoes})=>({pergunta,opcoes})):[]});
+});
+router.post('/aluno/me/avaliacao/:id',async(req,res)=>{
+  const resultado=await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.id,client,true,true);
+    if(!aptoDigital(x))throw erro(409,'Avaliação não disponível. Confira a liberação, frequência, lições e tentativas.');
+    return registrarAvaliacao(client,x,req.body);
   });
   res.status(201).json(resultado);
 });

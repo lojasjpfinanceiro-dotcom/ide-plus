@@ -113,6 +113,13 @@ class _StudentAssessmentState extends State<StudentAssessment>{
     catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
+  Future<void> digital(bool enabled)async{
+    if(busy||loading)return;
+    setState((){busy=true;error=null;});
+    try{await widget.request('$path/avaliacao-digital','PUT',{'liberada':enabled});if(mounted){changed=true;await load();}}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   Future<void> apply()async{
     final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ExamForm(data:data,save:(body)=>widget.request('$path/avaliacao','POST',body)));
     if(mounted&&done==true){changed=true;await load();}
@@ -162,6 +169,7 @@ class _StudentAssessmentState extends State<StudentAssessment>{
         const Text('Histórico de avaliações'),
         for(final h in _rows(data['historico']))ListTile(contentPadding:EdgeInsets.zero,title:Text('Tentativa ${h['numero_tentativa']}: ${h['percentual']}%'),
           subtitle:Text(h['aprovado']==true?'Aprovado':'Não aprovado')),
+        if(['INSCRITO','ATIVO'].contains(data['status']))SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Liberar prova digital ao aluno'),subtitle:const Text('Exige todas as lições ministradas e frequência mínima.'),value:data['avaliacao_digital_liberada']==true,onChanged:busy||loading?null:digital),
         if(data['pode_aplicar']==true)FilledButton.icon(onPressed:busy||loading?null:apply,icon:const Icon(Icons.quiz_outlined),label:const Text('Aplicar prova')),
         if(data['status']=='CONCLUIDO')FilledButton.icon(onPressed:busy||loading?null:diploma,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Emitir ou reemitir certificado')),
         if(data['pode_concluir']==true)FilledButton.icon(onPressed:busy||loading?null:conclude,icon:const Icon(Icons.check_circle_outline),label:const Text('Concluir discipulado')),

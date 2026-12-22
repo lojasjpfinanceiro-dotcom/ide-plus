@@ -523,3 +523,6 @@ ALTER TABLE diplomas ADD COLUMN IF NOT EXISTS dados_emissao JSONB;
 -- Nível 5: aluno, sem permissões administrativas.
 ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_nivel_check;
 ALTER TABLE usuarios ADD CONSTRAINT usuarios_nivel_check CHECK (nivel BETWEEN 0 AND 5);
+
+-- Liberação individual da avaliação digital pelo docente.
+ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS avaliacao_digital_liberada BOOLEAN NOT NULL DEFAULT FALSE;

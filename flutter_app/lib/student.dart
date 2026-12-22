@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'users.dart';
 import 'package:printing/printing.dart';
 import 'diploma_pdf.dart';
+import 'assessments.dart' show ExamForm;
 import 'study.dart' show studyRows,studyDate;
 import 'materials.dart' show safeMaterialUrl;
 
@@ -29,6 +30,10 @@ class _StudentAreaState extends State<StudentArea>{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> assessment(Map<String,dynamic> row)async{
+    await showDialog<void>(context:context,builder:(_)=>StudentDigitalExam(request:widget.request,id:row['id'].toString()));
+    if(mounted)await load();
+  }
   Future<void> certificate(Map<String,dynamic> row)async{
     try{final r=await widget.request('/nivel4/aluno/me/certificado/${row['id']}','GET',null);final bytes=await buildDiplomaPdf(r);if(mounted)await Printing.sharePdf(bytes:bytes,filename:'IDE-certificado.pdf');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
@@ -49,6 +54,7 @@ class _StudentAreaState extends State<StudentArea>{
             if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
               LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
             Text("Nota: ${r['nota_prova']??'Não disponível'}"),
+            OutlinedButton.icon(onPressed:()=>assessment(r),icon:const Icon(Icons.quiz_outlined),label:const Text('Minha avaliação digital')),
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
@@ -71,4 +77,45 @@ class _StudentAreaState extends State<StudentArea>{
       actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))],
     );
   }
+}
+
+class StudentDigitalExam extends StatefulWidget{
+  const StudentDigitalExam({super.key,required this.request,required this.id});
+  final UserRequest request;
+  final String id;
+  @override
+  State<StudentDigitalExam> createState()=>_StudentDigitalExamState();
+}
+class _StudentDigitalExamState extends State<StudentDigitalExam>{
+  Map<String,dynamic> data={};
+  bool loading=true;
+  String? error;
+  String get path=>'/nivel4/aluno/me/avaliacao/${widget.id}';
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;data={};});
+    try{final r=await widget.request(path,'GET',null);if(mounted)setState(()=>data=r);}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> start()async{
+    await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ExamForm(data:data,save:(b)=>widget.request(path,'POST',b)));
+    if(mounted)await load();
+  }
+  @override
+  Widget build(BuildContext context)=>AlertDialog(title:const Text('Minha avaliação digital'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(loading)const LinearProgressIndicator(),
+    if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+    if(!loading&&error==null)...[
+      Text(data['aprovado']==true?'Avaliação aprovada':data['liberada']==true?'Avaliação liberada pelo professor':'Aguardando liberação do professor'),
+      Text("Melhor nota: ${data['nota']??'—'} · Mínima: ${data['nota_minima']}"),
+      Text("Tentativas: ${data['tentativas']} de ${data['limite']}"),
+      Text("Frequência: ${data['frequencia']}% · Mínima: ${data['frequencia_minima']}%"),
+      Text("Lições ministradas: ${data['licoes_ministradas']} de ${data['total_licoes']}"),
+      if(data['pode_aplicar']==true)FilledButton.icon(onPressed:start,icon:const Icon(Icons.play_arrow),label:const Text('Iniciar avaliação'))
+      else if(data['aprovado']!=true)const Text('Confira a liberação, frequência, lições ministradas e tentativas disponíveis.'),
+      for(final h in studyRows(data['historico']))ListTile(contentPadding:EdgeInsets.zero,title:Text("Tentativa ${h['numero_tentativa']}: ${h['percentual']}%"),subtitle:Text(h['aprovado']==true?'Aprovado':'Não aprovado')),
+    ],
+  ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
