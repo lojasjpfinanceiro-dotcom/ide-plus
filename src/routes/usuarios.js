@@ -40,7 +40,7 @@ router.get('/', async (req, res) => {
 async function validar(req, dados, atual) {
   const u = req.usuario;
   const nivel = Number(dados.nivel);
-  if (!(nivel >= 1 && nivel <= 4)) return 'Escolha o nível do usuário.';
+  if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= 4)) return 'Escolha o nível do usuário.';
   if (u.nivel !== 1 && nivel <= u.nivel) return 'Você só pode cadastrar usuários de níveis abaixo do seu.';
   if (!dados.nome) return 'Informe o nome.';
 
@@ -61,7 +61,10 @@ async function validar(req, dados, atual) {
     if (!ok) return 'Cidade inválida.';
   } else if (nivel >= 2) return 'Informe a cidade em que o usuário vai atuar.';
   if (dados.cargo_id) {
-    const ok = (await db.query('SELECT 1 FROM cargos WHERE id = $1 AND denominacao_id = $2', [dados.cargo_id, u.denominacao_id])).rowCount;
+    const ok = (await db.query(`SELECT 1 FROM cargos c LEFT JOIN cargo_cidade_ajustes aj ON aj.cargo_id=c.id AND aj.cidade_id=$3
+      WHERE c.id=$1 AND c.denominacao_id=$2 AND c.nivel=$4 AND (c.cidade_id IS NULL OR c.cidade_id=$3)
+      AND ((c.ativo AND COALESCE(aj.ativo,TRUE)) OR c.id=$5)`,
+      [dados.cargo_id,u.denominacao_id,dados.cidade_id||null,nivel,atual?.cargo_id||null])).rowCount;
     if (!ok) return 'Cargo inválido.';
   }
   return null;
@@ -160,8 +163,8 @@ router.put('/:id', async (req, res) => {
   const b = { ...req.body };
   const erro = await validar(req, b, alvo);
   if (erro) return res.status(400).json({ erro });
-  if (String(alvo.id) === String(req.usuario.id) && Number(b.nivel) !== alvo.nivel) {
-    return res.status(400).json({ erro: 'Você não pode mudar o seu próprio nível.' });
+  if (String(alvo.id) === String(req.usuario.id) && (Number(b.nivel) !== alvo.nivel || b.ativo===false)) {
+    return res.status(400).json({ erro: 'Você não pode mudar seu nível nem desativar sua própria conta.' });
   }
   try {
     await db.query(
@@ -184,7 +187,8 @@ router.delete('/:id', async (req, res) => {
   if (String(req.params.id) === String(req.usuario.id)) return res.status(400).json({ erro: 'Você não pode excluir o seu próprio usuário.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
-  await db.query('DELETE FROM usuarios WHERE id = $1', [alvo.id]);
+  // Inativar em vez de apagar vínculos de aulas, autoria e acompanhamento.
+  await db.query('UPDATE usuarios SET ativo=FALSE WHERE id = $1', [alvo.id]);
   res.json({ ok: true });
 });
 
@@ -209,7 +213,9 @@ router.put('/:id/permissoes', async (req, res) => {
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
   if (alvo.nivel === 1) return res.status(400).json({ erro: 'O Nível 1 tem acesso total.' });
-  const lista = Array.isArray(req.body.permissoes) ? req.body.permissoes : [];
+  const lista = req.body.permissoes;
+  const codigos=new Set((await db.query('SELECT codigo FROM permissoes')).rows.map(p=>p.codigo));
+  if(lista.length>codigos.size||lista.some(p=>!p||!codigos.has(p.codigo)||![true,false,null].includes(p.individual))||new Set(lista.map(p=>p.codigo)).size!==lista.length)return res.status(400).json({erro:'Lista de permissões inválida.'});
   const c = await db.connect();
   try {
     await c.query('BEGIN');
