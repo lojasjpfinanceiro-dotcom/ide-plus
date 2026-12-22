@@ -22,6 +22,7 @@ const SQL_DO_CARGO = `(COALESCE(cg.ativo, FALSE) AND COALESCE(aj.ativo, TRUE) AN
   CASE WHEN aj.permissoes IS NOT NULL THEN p.codigo = ANY(aj.permissoes) ELSE cp.codigo IS NOT NULL END)`;
 
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
+const consultaAuth = (text,values) => db.query({text,values,query_timeout:12000});
 
 function gerarToken(usuario) {
   return jwt.sign({ id: usuario.id }, SEGREDO(), { expiresIn: '12h' });
@@ -35,8 +36,8 @@ async function autenticar(req, res, next) {
   try { dados = jwt.verify(token, SEGREDO()); }
   catch { return res.status(401).json({ erro: 'Sessão expirada. Entre novamente.' }); }
 
-  const { rows } = await db.query(
-    `SELECT u.id, u.nivel, u.nome, u.email, u.foto, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha,
+  const { rows } = await consultaAuth(
+    `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha,
             d.status AS denominacao_status
        FROM usuarios u LEFT JOIN denominacoes d ON d.id = u.denominacao_id
       WHERE u.id = $1`, [dados.id]);
@@ -59,7 +60,7 @@ async function autenticar(req, res, next) {
   if (u.nivel <= 1) {
     u.permissoes = null; // acesso total
   } else {
-    const p = await db.query(
+    const p = await consultaAuth(
       `SELECT p.codigo, COALESCE(up.permitido, ${SQL_DO_CARGO} OR p.codigo = ANY($3::text[])) AS ok
          FROM permissoes p ${JOIN_DO_CARGO}
          LEFT JOIN usuario_permissoes up ON up.codigo = p.codigo AND up.usuario_id = $1`,
