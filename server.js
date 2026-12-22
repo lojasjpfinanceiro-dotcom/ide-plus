@@ -10,13 +10,26 @@ const app = express();
 const VERSAO = process.env.RENDER_GIT_COMMIT || String(Date.now());
 const port = process.env.PORT || 3000;
 
+// Medir apenas grupos de rotas, sem URL completa, credenciais ou corpo.
+const gruposApi=new Set(['auth','fornecedor','estrutura','usuarios','cargos','pessoas','campanhas','acompanhamento','config','painel','discipulado','nivel4','geo','versao','health']);
+app.use('/api',(req,res,next)=>{
+  const inicio=process.hrtime.bigint();
+  const nome=req.path.split('/')[1];
+  const grupo=gruposApi.has(nome)?nome:'outros';
+  res.set('Cache-Control','no-store');
+  res.once('finish',()=>{
+    const ms=Number(process.hrtime.bigint()-inicio)/1e6;
+    if(ms>=1000||res.statusCode>=500) console.log('[api-tempo]',JSON.stringify({grupo,metodo:req.method,status:res.statusCode,ms:Math.round(ms)}));
+  });
+  next();
+});
 app.use(express.json({ limit: '3mb' }));
 const avisados = new Set();
 app.use('/api', (req, res, next) => {
   res.set('X-IDE-Versao', VERSAO);
   // Registra (uma vez por versão de cliente) quem ainda está com a tela antiga aberta
   const cli = req.get('X-IDE-Cliente') || 'antiga (sem controle de versão)';
-  if (cli !== VERSAO && !avisados.has(cli)) { avisados.add(cli); console.log(`[versao] cliente em versão desatualizada: ${cli.slice(0, 12)} → atual ${VERSAO.slice(0, 12)}`); }
+  if (cli !== VERSAO && avisados.size < 100 && !avisados.has(cli)) { avisados.add(cli); console.log(`[versao] cliente em versão desatualizada: ${cli.slice(0, 12)} → atual ${VERSAO.slice(0, 12)}`); }
   next();
 }); // fotos e logotipo reduzidos no navegador
 
@@ -55,7 +68,11 @@ app.use(enviarInicial);
 
 // Erros (Express 5 repassa erros de funções async)
 app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
   if (err.status && err.status < 500) return res.status(err.status).json({ erro: err.message });
+  if (['57014','55P03','53300','57P01','57P03','08000','08003','08006','ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(err.code)||/timeout|connection terminated|connection closed/i.test(err.message||'')) {
+    return res.status(503).json({erro:'Servidor temporariamente indisponível ou lento. Tente novamente.'});
+  }
   console.error('[ERRO]', req.method, req.path, err);
   res.status(500).json({ erro: 'Erro interno. Tente novamente.' });
 });
