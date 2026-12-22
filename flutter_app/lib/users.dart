@@ -49,6 +49,10 @@ class _UsersPageState extends State<UsersPage> {
       builder:(_) => ExistingPersonPicker(read:widget.read,request:widget.request,users:users));
     if (mounted && picked != null) await openForm(picked);
   }
+  Future<void> openPermissions(Map<String,dynamic> u) async {
+    if(!canManage || userLevel(u['nivel']) <= 1 || userId(u['id']) == userId(widget.profile['id']))return;
+    await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => IndividualPermissions(user:u,request:widget.request));
+  }
   @override
   Widget build(BuildContext context) {
     final q = search.text.trim().toLowerCase();
@@ -82,7 +86,10 @@ class _UsersPageState extends State<UsersPage> {
             leading:CircleAvatar(child:Icon(u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline)),
             title:Text(u['nome']?.toString() ?? 'Usuário'),
             subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
-            trailing:canManage ? const Icon(Icons.edit_outlined) : null,
+            trailing:canManage ? Row(mainAxisSize:MainAxisSize.min,children:[
+              if(n>1 && userId(u['id'])!=userId(widget.profile['id'])) IconButton(tooltip:'Acessos individuais',onPressed:()=>openPermissions(u),icon:const Icon(Icons.admin_panel_settings_outlined)),
+              IconButton(tooltip:'Alterar usuário',onPressed:()=>openForm(u),icon:const Icon(Icons.edit_outlined)),
+            ]) : null,
             onTap:canManage ? () => openForm(u) : null,
           )));
         }),
@@ -266,4 +273,72 @@ class _UserFormState extends State<UserForm> {
     actions:[TextButton(onPressed:saving || checking ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
       FilledButton(onPressed:saving || checking ? null : submit,child:Text(saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'))],
   ));
+}
+
+class IndividualPermissions extends StatefulWidget {
+  const IndividualPermissions({super.key,required this.user,required this.request});
+  final Map<String,dynamic> user;
+  final UserRequest request;
+  @override
+  State<IndividualPermissions> createState()=>_IndividualPermissionsState();
+}
+class _IndividualPermissionsState extends State<IndividualPermissions>{
+  List<Map<String,dynamic>> rows=[];
+  Map<String,String> choices={};
+  bool loading=true,saving=false,total=false;
+  String? error;
+  String get path=>'/usuarios/${widget.user['id']}/permissoes';
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{
+      final r=await widget.request(path,'GET',null);
+      final raw=r['permissoes'];
+      if(raw is! List)throw Exception('Resposta de permissões inválida.');
+      final items=raw.map((v)=>Map<String,dynamic>.from(v as Map)).toList();
+      if(mounted)setState((){
+        rows=items;total=r['acesso_total']==true;
+        choices={for(final p in items) p['codigo'].toString():p['individual']==true?'sim':p['individual']==false?'nao':'padrao'};
+      });
+    }catch(e){if(mounted)setState((){error=e.toString();});}
+    finally{if(mounted)setState((){loading=false;});}
+  }
+  Future<void> save()async{
+    if(saving||loading||total||rows.isEmpty)return;
+    setState((){saving=true;error=null;});
+    try{
+      await widget.request(path,'PUT',{'permissoes':[for(final p in choices.entries)
+        {'codigo':p.key,'individual':p.value=='padrao'?null:p.value=='sim'}]});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted)setState((){saving=false;error=e.toString();});}
+  }
+  @override
+  Widget build(BuildContext context){
+    final groups=<String,List<Map<String,dynamic>>>{};
+    for(final p in rows){groups.putIfAbsent(p['modulo']?.toString()??'Outros',()=>[]).add(p);}
+    return PopScope(canPop:!saving,child:AlertDialog(
+      title:Text('Acessos — ${widget.user['nome'] ?? ''}'),
+      content:SizedBox(width:560,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        const Text('O padrão vem do nível e do cargo. Altere somente as exceções desta pessoa.'),
+        if(total)const Text('Este nível possui acesso total.'),
+        if(loading||saving)const LinearProgressIndicator(),
+        if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),if(rows.isEmpty)TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+        for(final g in groups.entries)...[
+          const Divider(),
+          Text(g.key,style:Theme.of(context).textTheme.titleMedium),
+          for(final p in g.value)Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(p['descricao']?.toString()??p['codigo'].toString()),
+            Text('Padrão: ${p['padrao']==true?'tem acesso':'sem acesso'}',style:Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height:4),
+            DropdownButtonFormField<String>(initialValue:choices[p['codigo'].toString()]??'padrao',isExpanded:true,
+              items:const [DropdownMenuItem(value:'padrao',child:Text('Padrão')),DropdownMenuItem(value:'sim',child:Text('Tem acesso')),DropdownMenuItem(value:'nao',child:Text('Sem acesso'))],
+              onChanged:loading||saving||total?null:(v){if(v!=null)setState(()=>choices[p['codigo'].toString()]=v);}),
+          ])),
+        ],
+      ]))),
+      actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
+        if(!total)FilledButton(onPressed:loading||saving||rows.isEmpty?null:save,child:const Text('Salvar acessos'))],
+    ));
+  }
 }
