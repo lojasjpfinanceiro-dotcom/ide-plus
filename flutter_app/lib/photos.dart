@@ -42,7 +42,7 @@ class PhotoAvatar extends StatelessWidget{
     return SizedBox.square(dimension:size,child:ClipOval(child:ColoredBox(
       color:Theme.of(context).colorScheme.secondaryContainer,
       child:bytes==null?Center(child:placeholder):Image.memory(bytes,width:size,height:size,fit:BoxFit.cover,
-        errorBuilder:(_,__,___)=>Center(child:placeholder)),
+        errorBuilder:(context,error,stackTrace)=>Center(child:placeholder)),
     )));
   }
 }
