@@ -293,6 +293,72 @@ router.post('/aulas/:id/presenca', async (req, res) => {
 
 // ======================== PROVAS E RESULTADOS ========================
 
+// Avaliação mediada pelo professor: o gabarito não sai nesta rota.
+const {questoesValidas,versao,corrigir}=require('../avaliacoes');
+async function contextoAvaliacao(u,inscricaoId,client=db,lock=false){
+  const r=(await client.query(`SELECT it.*,p.nome AS aluno_nome FROM inscricoes_turma it
+    JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1${lock?' FOR UPDATE OF it':''}`,[id(inscricaoId)])).rows[0];
+  if(!r)throw erro(404,'Aluno não encontrado.');
+  const turma=await carregarTurma(u,r.turma_id);
+  if(!turma)throw erro(404,'Aluno não encontrado.');
+  if(u.nivel===4 && !pode(u,'acompanhamento.registrar'))throw erro(403,'Você não tem permissão para aplicar avaliações.');
+  const cur=(await client.query('SELECT * FROM curriculos WHERE id=$1 AND denominacao_id=$2',[turma.curriculo_id,u.denominacao_id])).rows[0];
+  if(!cur)throw erro(404,'Currículo não encontrado.');
+  const historico=(await client.query(`SELECT rp.id,rp.percentual,rp.aprovado,rp.respondida_em,p.numero_tentativa
+    FROM respostas_prova rp JOIN provas p ON p.id=rp.prova_id
+    WHERE rp.inscricao_id=$1 AND p.turma_id=$2 ORDER BY rp.respondida_em DESC,rp.id DESC`,[r.id,turma.id])).rows;
+  const tentativas=Math.max(Number(r.tentativas_prova||0),historico.length);
+  const aprovado=historico.some(h=>h.aprovado===true)||r.prova_concluida===true;
+  const aulas=(await client.query(`SELECT COUNT(*)::int AS total,
+    COUNT(*) FILTER(WHERE EXISTS(SELECT 1 FROM presenca_aulas pa WHERE pa.aula_id=a.id AND pa.inscricao_id=$2 AND pa.presente))::int AS presentes,
+    COUNT(DISTINCT a.licao_id)::int AS licoes_ministradas
+    FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id JOIN modulos m ON m.id=l.modulo_id
+    WHERE a.turma_id=$1 AND m.curriculo_id=$3 AND a.professora_confirmou AND a.data_aula<=CURRENT_DATE`,
+    [turma.id,r.id,cur.id])).rows[0];
+  const rows=(await client.query(`SELECT l.id,l.perguntas FROM licoes l JOIN modulos m ON m.id=l.modulo_id
+    WHERE m.curriculo_id=$1 ORDER BY m.ordem,m.id,l.ordem,l.id`,[cur.id])).rows;
+  const questions=questoesValidas(rows);
+  const freq=aulas.total?Math.round(aulas.presentes/aulas.total*10000)/100:0;
+  const ativo=['INSCRITO','ATIVO'].includes(r.status);
+  return {r,turma,cur,historico,tentativas,aprovado,aulas,questions,freq,ativo,totalLicoes:rows.length};
+}
+router.get('/alunos/:alunoId/avaliacao',async(req,res)=>{
+  const x=await contextoAvaliacao(req.usuario,req.params.alunoId);
+  const {r,cur,tentativas,aprovado,aulas,questions,freq,ativo,totalLicoes,historico}=x;
+  res.json({aluno:r.aluno_nome,status:r.status,nota:r.nota_prova,tentativas,limite:cur.tentativas_prova,
+    nota_minima:cur.nota_minima,frequencia_minima:cur.frequencia_minima,frequencia:freq,
+    aulas_confirmadas:aulas.total,presencas:aulas.presentes,licoes_ministradas:aulas.licoes_ministradas,total_licoes:totalLicoes,
+    aprovado,historico,pode_aplicar:ativo&&!aprovado&&tentativas<cur.tentativas_prova&&questions.length>0&&questions.length<=200,
+    pode_concluir:ativo&&aprovado&&totalLicoes>0&&aulas.licoes_ministradas>=totalLicoes&&aulas.total>0&&freq>=cur.frequencia_minima,
+    versao:versao(questions),perguntas:questions.length<=200?questions.map(({pergunta,opcoes})=>({pergunta,opcoes})):[]});
+});
+router.post('/alunos/:alunoId/avaliacao',async(req,res)=>{
+  const resultado=await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
+    if(!x.ativo||x.aprovado||x.tentativas>=x.cur.tentativas_prova)throw erro(409,'Não há tentativa disponível para este aluno.');
+    if(req.body.versao!==versao(x.questions))throw erro(409,'As perguntas foram alteradas. Abra a avaliação novamente.');
+    const grade=corrigir(x.questions,req.body.respostas,x.cur.nota_minima);
+    const n=x.tentativas+1;
+    const prova=(await client.query(`INSERT INTO provas(turma_id,curriculo_id,numero_tentativa,perguntas)
+      VALUES($1,$2,$3,$4::jsonb) RETURNING id`,[x.turma.id,x.cur.id,n,JSON.stringify(x.questions)])).rows[0];
+    await client.query(`INSERT INTO respostas_prova(prova_id,inscricao_id,respostas,pontuacao,percentual,aprovado)
+      VALUES($1,$2,$3::jsonb,$4,$5,$6)`,[prova.id,x.r.id,JSON.stringify(req.body.respostas),grade.pontos,grade.nota,grade.aprovado]);
+    await client.query(`UPDATE inscricoes_turma SET nota_prova=GREATEST(COALESCE(nota_prova,0),$2),
+      tentativas_prova=$3,prova_concluida=$4 WHERE id=$1`,[x.r.id,grade.nota,n,grade.aprovado]);
+    return {...grade,tentativa:n};
+  });
+  res.status(201).json(resultado);
+});
+router.post('/alunos/:alunoId/concluir',async(req,res)=>{
+  await transacao(async client=>{
+    const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
+    if(!x.ativo||!x.aprovado||!x.totalLicoes||x.aulas.licoes_ministradas<x.totalLicoes||!x.aulas.total||x.freq<x.cur.frequencia_minima)
+      throw erro(400,'É necessário aprovar a prova, cumprir a frequência mínima e ministrar todas as lições.');
+    await client.query("UPDATE inscricoes_turma SET status='CONCLUIDO',data_conclusao=CURRENT_DATE WHERE id=$1",[x.r.id]);
+  });
+  res.json({ok:true});
+});
+
 // Listar tentativas de prova do aluno
 router.get('/alunos/:alunoId/provas', async (req, res) => {
   const u = req.usuario;
