@@ -364,9 +364,12 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-    DrawerHeader(decoration: const BoxDecoration(color: navy), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [const Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32)), const Spacer(), PhotoAvatar(photo: profile?['foto'], size: 38)]),
+    Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32))), PhotoAvatar(photo: profile?['foto'], size: 38)]),
+      const SizedBox(height: 8),
       Text(profile?['nome']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+      const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode,
