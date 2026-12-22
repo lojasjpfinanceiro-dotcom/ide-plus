@@ -45,7 +45,7 @@ before(async()=>{
   const outside=await person(d2,foreign,g3,external,'Pessoa D');
   fixture={d,city,other,g,g2,president,pastor,coordinator,leader,missing,external,origin,own,sameCity,another,outside};
   const app=express();app.use(express.json());
-  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento','fornecedor','discipulado'])app.use('/api/'+route,require('../src/routes/'+route));
+  for(const route of ['auth','pessoas','config','painel','campanhas','nivel4','acompanhamento','fornecedor','discipulado','usuarios','estrutura','cargos'])app.use('/api/'+route,require('../src/routes/'+route));
   app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500)return res.status(err.status).json({erro:err.message});console.error(err);res.status(500).json({erro:'Erro interno no teste'});});
   await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
   base='http://127.0.0.1:'+server.address().port;
@@ -244,4 +244,30 @@ test('Guia inicial usa dados reais e etapas por nível',async()=>{
     assert.equal(r.status,200,JSON.stringify(r.data));assert.ok(r.data.total>0);
     assert.equal(r.data.feitos,r.data.passos.filter(p=>p.feito).length);
   }
+});
+
+test('Edição parcial preserva cadastro e impede CPF duplicado',async()=>{
+  const p=(await db.query("SELECT id,cpf,nome,congregacao_id FROM pessoas WHERE denominacao_id=$1 AND cpf='12345678901'",[fixture.d])).rows[0];
+  assert.ok(p);
+  const update=await api('/pessoas/'+p.id,fixture.pastor,'PUT',{telefone:'81900000000'});
+  assert.equal(update.status,200,JSON.stringify(update.data));
+  const after=await api('/pessoas/'+p.id,fixture.pastor);
+  assert.equal(after.data.nome,p.nome);assert.equal(after.data.cpf,p.cpf);assert.equal(after.data.congregacao_id,p.congregacao_id);
+  const created=await api('/pessoas',fixture.pastor,'POST',{nome:'Outro cadastro teste',congregacao_id:fixture.g,como_chegou_id:fixture.origin,endereco:'Rua teste',numero:'S/N',data_conversao:'2026-01-10'});
+  assert.equal(created.status,201,JSON.stringify(created.data));
+  assert.equal((await api('/pessoas/'+created.data.id,fixture.pastor,'PUT',{cpf:p.cpf})).status,409);
+  assert.equal((await api('/pessoas/'+created.data.id,fixture.pastor,'PUT',{data_conversao:'2099-01-01'})).status,400);
+  assert.equal((await api('/pessoas/'+p.id,fixture.pastor,'DELETE')).status,409);
+  assert.equal((await api('/pessoas/'+created.data.id,fixture.pastor,'DELETE')).status,200);
+});
+test('Protege estrutura, formação e cargos de outra cidade',async()=>{
+  const curriculum=(await db.query("SELECT id FROM curriculos WHERE denominacao_id=$1 AND nome='Formação teste'",[fixture.d])).rows[0];
+  assert.equal((await api('/discipulado/curriculos/'+curriculum.id,fixture.president,'DELETE')).status,409);
+  assert.equal((await api('/estrutura/cidades/'+fixture.other,fixture.president,'DELETE',{confirmar:true})).status,409);
+  assert.equal((await api('/estrutura/congregacoes/'+fixture.g,fixture.president,'DELETE')).status,409);
+  const cargo=await insert("INSERT INTO cargos(denominacao_id,cidade_id,nivel,nome) VALUES($1,$2,4,'Cargo da outra cidade')",[fixture.d,fixture.other]);
+  const user=await api('/usuarios',fixture.pastor,'POST',{nome:'Cargo incompatível',nivel:4,fora_do_brasil:true,email:'cargo-teste@fixture.invalid',senha:'senha-fixture',cargo_id:cargo});
+  assert.equal(user.status,400,JSON.stringify(user.data));
+  const malformed=await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'PUT',{permissoes:[{codigo:'inexistente',individual:true}]});
+  assert.equal(malformed.status,400,JSON.stringify(malformed.data));
 });
