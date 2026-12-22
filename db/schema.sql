@@ -560,3 +560,24 @@ CREATE TABLE IF NOT EXISTS push_fila (
  enviado_em TIMESTAMPTZ, UNIQUE(comunicado_id,dispositivo_id)
 );
 CREATE INDEX IF NOT EXISTS push_fila_pendente_idx ON push_fila(proxima_tentativa,id) WHERE estado='PENDENTE';
+
+-- Eventos administrativos da agenda, distintos das aulas e campanhas existentes.
+CREATE TABLE IF NOT EXISTS agenda_eventos (
+ id BIGSERIAL PRIMARY KEY,
+ denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+ cidade_id BIGINT NOT NULL REFERENCES cidades(id) ON DELETE CASCADE,
+ congregacao_id BIGINT REFERENCES congregacoes(id) ON DELETE SET NULL,
+ responsavel_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ criado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ categoria VARCHAR(20) NOT NULL CHECK(categoria IN ('CULTO','REUNIAO','CONGRESSO','EVENTO','ADMINISTRATIVO')),
+ titulo VARCHAR(160) NOT NULL,
+ descricao TEXT,
+ inicio DATE NOT NULL, fim DATE NOT NULL CHECK(fim>=inicio),
+ hora_inicio TIME, hora_fim TIME,
+ local VARCHAR(200),
+ status VARCHAR(20) NOT NULL DEFAULT 'PLANEJADO' CHECK(status IN ('PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO')),
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ CHECK(hora_fim IS NULL OR hora_inicio IS NOT NULL),
+ CHECK(fim>inicio OR hora_fim IS NULL OR hora_fim>hora_inicio)
+);
+CREATE INDEX IF NOT EXISTS agenda_eventos_periodo_idx ON agenda_eventos(denominacao_id,cidade_id,inicio,fim);

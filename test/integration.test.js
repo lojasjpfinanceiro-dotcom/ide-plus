@@ -447,3 +447,21 @@ test('Nível 5 autentica mas não acessa nenhuma rota de gestão',async()=>{
   for(const path of ['/pessoas','/painel/resumo','/nivel4/turmas','/nivel4/professor/painel','/usuarios','/estrutura/cidades','/discipulado/curriculos'])assert.equal((await api(path,u)).status,403,path);
   assert.equal((await api('/nivel4/aluno/me/certificado/1',u)).status,404);
 });
+
+test('Eventos administrativos aparecem na agenda e respeitam cidade e responsável',async()=>{
+ const path='/acompanhamento/agenda/eventos';
+ const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+ const body={cidade_id:fixture.city,congregacao_id:fixture.g,responsavel_id:fixture.leader,categoria:'REUNIAO',titulo:'Reunião teste',inicio:today,fim:today,hora_inicio:'19:00',hora_fim:'20:00',status:'CONFIRMADO'};
+ assert.equal((await api(path,fixture.leader,'POST',body)).status,403);
+ const created=await api(path,fixture.pastor,'POST',body);
+ assert.equal(created.status,201,JSON.stringify(created.data));
+ const event=path+'/'+created.data.id;
+ assert.equal((await api(event,fixture.external)).status,404);
+ assert.equal((await api(event,fixture.leader)).status,200);
+ assert.equal((await api(event,fixture.leader,'PUT',body)).status,403);
+ const agenda=await api('/acompanhamento/agenda?inicio='+today+'&fim='+today,fixture.leader);
+ assert.ok(agenda.data.eventos.some(e=>e.tipo==='REUNIAO'&&String(e.referencia)===String(created.data.id)));
+ assert.equal((await api(event,fixture.pastor,'PUT',{...body,status:'CANCELADO'})).status,200);
+ assert.equal((await api(event,fixture.pastor)).data.evento.status,'CANCELADO');
+ assert.equal((await api(path,fixture.pastor,'POST',{...body,hora_fim:'18:00'})).status,400);
+});

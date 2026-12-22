@@ -5,7 +5,8 @@ import 'people.dart';
 import 'campaigns.dart';
 import 'materials.dart';
 
-const agendaTypes={'ACAO':'Acompanhamento','CAMPANHA':'Campanha','AULA':'Aula'};
+const eventCategories={'CULTO':'Culto','REUNIAO':'Reunião','CONGRESSO':'Congresso','EVENTO':'Evento especial','ADMINISTRATIVO':'Administrativo'};
+const agendaTypes={'ACAO':'Acompanhamento','CAMPANHA':'Campanha','AULA':'Aula',...eventCategories};
 const agendaWeek=['D','S','T','Q','Q','S','S'];
 const agendaMonths=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 class AgendaPage extends StatefulWidget{
@@ -33,6 +34,11 @@ class _AgendaPageState extends State<AgendaPage>{
   String type='TODOS';
   bool loading=true,opening=false;
   int sequence=0,total=0;
+  bool get canManage=>userLevel(widget.profile['nivel'])==1||(userLevel(widget.profile['nivel'])<=3&&(widget.profile['permissoes'] as List? ?? []).contains('agenda.gerenciar'));
+  Future<void> editEvent([Map<String,dynamic>? row])async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AgendaEventForm(request:widget.request,cities:cities,city:city??userId(widget.profile['cidade_id']),date:anchor,initial:row));
+    if(mounted&&saved==true)await load();
+  }
   @override
   void initState(){super.initState();if(widget.todayOnly){selected=anchor;view='DIA';}type=agendaTypes.containsKey(widget.initialType)?widget.initialType:'TODOS';load();if(userLevel(widget.profile['nivel'])==1){loadCities();}}
   Future<void> loadCities()async{
@@ -83,13 +89,18 @@ class _AgendaPageState extends State<AgendaPage>{
     final d=DateTime.tryParse(v?.toString()??'');
     return d==null?'—':'${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}';
   }
-  Color eventColor(dynamic type)=>type=='AULA'?Colors.indigo:type=='CAMPANHA'?Colors.orange.shade800:Colors.teal;
+  Color eventColor(dynamic type)=>type=='AULA'?Colors.indigo:type=='CAMPANHA'?Colors.orange.shade800:eventCategories.containsKey(type)?Colors.purple:Colors.teal;
   Future<void> open(Map<String,dynamic> e)async{
     if(opening)return;
     setState(()=>opening=true);
     try{
       final id=e['referencia'].toString();
-      if(e['tipo']=='CAMPANHA'){
+      if(eventCategories.containsKey(e['tipo'])){
+        final result=await widget.request('/acompanhamento/agenda/eventos/$id','GET',null);
+        if(!mounted)return;
+        final row=Map<String,dynamic>.from(result['evento'] as Map);
+        if(result['pode_editar']==true){await editEvent(row);}else{await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(row['titulo'].toString()),content:SingleChildScrollView(child:Text([row['descricao'],row['local'],row['inicio'],row['status']].where((x)=>x!=null).join('\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));}
+      }else if(e['tipo']=='CAMPANHA'){
         await showDialog<void>(context:context,builder:(_)=>CampaignDetail(id:id,request:widget.request,read:widget.read,profile:widget.profile));
       }else if(e['tipo']=='ACAO'){
         await showDialog<bool>(context:context,builder:(_)=>PersonDetail(load:()=>widget.request('/acompanhamento/pessoas/$id','GET',null),action:(kind,data)async{await widget.request(kind=='status'?'/pessoas/$id/status':'/acompanhamento/pessoas/$id/$kind',kind=='plano'?'PUT':'POST',data);}));
@@ -111,7 +122,8 @@ class _AgendaPageState extends State<AgendaPage>{
     final list=selected==null?filtered:filtered.where((e)=>containsDay(e,selected!)).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Agenda da igreja',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Campanhas, aulas e próximas ações registradas.'),
+      const Text('Campanhas, aulas, eventos e próximas ações registradas.'),
+      if(canManage)FilledButton.icon(onPressed:opening?null:()=>editEvent(),icon:const Icon(Icons.add),label:const Text('Novo evento')),
       const SizedBox(height:12),
       if(cities.isNotEmpty)DropdownButtonFormField<String>(key:ValueKey(city),initialValue:city??'',isExpanded:true,decoration:const InputDecoration(labelText:'Cidade'),items:[const DropdownMenuItem(value:'',child:Text('Todas as cidades')),for(final c in cities)DropdownMenuItem(value:userId(c['id']),child:Text(c['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:(v){setState(()=>city=userId(v));load();}),
       if(optionsError!=null)TextButton(onPressed:loadCities,child:const Text('Recarregar cidades')),
@@ -163,4 +175,69 @@ class _AgendaPageState extends State<AgendaPage>{
       const Text('A agenda utiliza as datas cadastradas nos módulos. Campanhas recorrentes não geram ocorrências adicionais automaticamente.'),
     ]);
   }
+}
+
+class AgendaEventForm extends StatefulWidget{
+ const AgendaEventForm({super.key,required this.request,required this.cities,required this.city,required this.date,this.initial});
+ final UserRequest request;
+ final List<Map<String,dynamic>> cities;
+ final String? city;
+ final DateTime date;
+ final Map<String,dynamic>? initial;
+ @override
+ State<AgendaEventForm> createState()=>_AgendaEventFormState();
+}
+class _AgendaEventFormState extends State<AgendaEventForm>{
+ final form=GlobalKey<FormState>();
+ late final Map<String,TextEditingController> fields;
+ String? city,congregation,responsible,error;
+ String category='EVENTO',status='PLANEJADO';
+ List<Map<String,dynamic>> congregations=[],responsibles=[];
+ bool busy=false,loading=false;
+ int seq=0;
+ @override
+ void initState(){
+  super.initState();final r=widget.initial??{};
+  city=userId(r['cidade_id'])??widget.city;
+  congregation=userId(r['congregacao_id']);responsible=userId(r['responsavel_id']);
+  category=r['categoria']?.toString()??'EVENTO';status=r['status']?.toString()??'PLANEJADO';
+  fields={for(final k in ['titulo','descricao','inicio','fim','hora_inicio','hora_fim','local'])k:TextEditingController(text:k=='inicio'||k=='fim'?(r[k]?.toString().split('T').first??isoDate(widget.date)):k.startsWith('hora_')?(r[k]?.toString().split(':').take(2).join(':')??''):(r[k]?.toString()??''))};
+  if(city!=null)options();
+ }
+ @override
+ void dispose(){for(final f in fields.values){f.dispose();}super.dispose();}
+ Future<void> options()async{
+  final n=++seq;setState((){loading=true;error=null;});
+  try{final r=await widget.request('/acompanhamento/agenda/opcoes?cidade_id=$city','GET',null);
+   if(mounted&&n==seq)setState((){congregations=studyRows(r['congregacoes']);responsibles=studyRows(r['responsaveis']);if(!congregations.any((x)=>userId(x['id'])==congregation))congregation=null;if(!responsibles.any((x)=>userId(x['id'])==responsible))responsible=null;});
+  }catch(e){if(mounted&&n==seq)setState(()=>error=e.toString());}
+  finally{if(mounted&&n==seq)setState(()=>loading=false);}
+ }
+ Future<void> pick(String k)async{
+  final d=await showDatePicker(context:context,initialDate:DateTime.tryParse(fields[k]!.text)??widget.date,firstDate:DateTime(2000),lastDate:DateTime(2100));
+  if(mounted&&d!=null)setState(()=>fields[k]!.text=isoDate(d));
+ }
+ Future<void> save()async{
+  if(busy||loading||city==null||!(form.currentState?.validate()??false))return;
+  setState((){busy=true;error=null;});
+  try{await widget.request('/acompanhamento/agenda/eventos${widget.initial==null?'':'/${widget.initial!['id']}'}',widget.initial==null?'POST':'PUT',{'cidade_id':city,'congregacao_id':congregation,'responsavel_id':responsible,'categoria':category,'status':status,for(final e in fields.entries)e.key:e.value.text.trim()});
+   if(mounted)Navigator.pop(context,true);
+  }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
+ }
+ Widget dropdown(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> onChange)=>DropdownButtonFormField<String>(key:ValueKey('$label-$value-${rows.length}'),initialValue:value??'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Não definido')),for(final r in rows)DropdownMenuItem(value:userId(r['id']),child:Text(r['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:busy||loading?null:(v)=>onChange(userId(v)));
+ @override
+ Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(title:Text(widget.initial==null?'Novo evento':'Editar evento'),content:SizedBox(width:520,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  if(widget.cities.isNotEmpty)dropdown('Cidade',city,widget.cities,(v){setState((){city=v;congregation=null;responsible=null;congregations=[];responsibles=[];});if(v!=null)options();}),
+  if(city==null)const Text('Selecione uma cidade para continuar.'),
+  if(city!=null&&loading)const LinearProgressIndicator(),
+  if(city!=null&&!loading)...[dropdown('Congregação',congregation,congregations,(v)=>setState(()=>congregation=v)),dropdown('Responsável',responsible,responsibles,(v)=>setState(()=>responsible=v))],
+  DropdownButtonFormField<String>(initialValue:category,isExpanded:true,decoration:const InputDecoration(labelText:'Tipo de evento'),items:[for(final e in eventCategories.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState(()=>category=v!)),
+  TextFormField(controller:fields['titulo'],enabled:!busy,maxLength:160,decoration:const InputDecoration(labelText:'Título *'),validator:(v)=>(v??'').trim().isEmpty?'Informe o título.':null),
+  TextFormField(controller:fields['descricao'],enabled:!busy,maxLines:3,maxLength:4000,decoration:const InputDecoration(labelText:'Descrição')),
+  for(final k in ['inicio','fim'])TextFormField(controller:fields[k],readOnly:true,onTap:busy?null:()=>pick(k),decoration:InputDecoration(labelText:k=='inicio'?'Data inicial':'Data final',suffixIcon:const Icon(Icons.calendar_today))),
+  for(final k in ['hora_inicio','hora_fim'])TextFormField(controller:fields[k],enabled:!busy,decoration:InputDecoration(labelText:k=='hora_inicio'?'Hora inicial (HH:MM)':'Hora final (HH:MM)')),
+  TextFormField(controller:fields['local'],enabled:!busy,maxLength:200,decoration:const InputDecoration(labelText:'Local')),
+  DropdownButtonFormField<String>(initialValue:status,isExpanded:true,decoration:const InputDecoration(labelText:'Situação'),items:[for(final k in ['PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO'])DropdownMenuItem(value:k,child:Text(k))],onChanged:busy?null:(v)=>setState(()=>status=v!)),
+  if(error!=null)Text(error!),
+ ])))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Fechar')),FilledButton(onPressed:busy||loading||city==null?null:save,child:Text(busy?'Salvando…':'Salvar'))]));
 }

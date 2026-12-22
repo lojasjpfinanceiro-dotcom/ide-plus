@@ -84,11 +84,78 @@ router.get('/agenda',async(req,res)=>{
     WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
       AND ($3::bigint IS NULL OR t.professor_id=$3 OR t.co_professor_id=$3)
       AND $7::boolean AND a.data_aula BETWEEN $4 AND $5
+    UNION ALL
+    SELECT ev.categoria,ev.id,ev.titulo,ev.descricao,ev.inicio,ev.fim,ev.hora_inicio,ev.hora_fim,
+      ev.cidade_id,ci.nome,g.nome,r.nome,ev.status,ev.local
+    FROM agenda_eventos ev JOIN cidades ci ON ci.id=ev.cidade_id
+      LEFT JOIN congregacoes g ON g.id=ev.congregacao_id LEFT JOIN usuarios r ON r.id=ev.responsavel_id
+    WHERE ev.denominacao_id=$1 AND ($2::bigint IS NULL OR ev.cidade_id=$2)
+      AND ($3::bigint IS NULL OR ev.criado_por=$3 OR ev.responsavel_id=$3)
+      AND ev.inicio<=$5 AND ev.fim>=$4
   ) SELECT *,COUNT(*) OVER()::int AS total FROM agenda WHERE ($6::bigint IS NULL OR cidade_id=$6)
     ORDER BY inicio,hora_inicio NULLS FIRST,tipo,titulo,referencia LIMIT 1000`,
     [...e.valores,inicio,fim,cidade,u.nivel===4||pode(u,'discipulado.turmas')]);
   res.json({inicio,fim,total:rows[0]?.total??0,eventos:rows.map(({total,...r})=>r)});
 });
+const categoriasAgenda=['CULTO','REUNIAO','CONGRESSO','EVENTO','ADMINISTRATIVO'];
+const situacoesAgenda=['PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO'];
+const gerenciaAgenda=u=>u.nivel<=3&&pode(u,'agenda.gerenciar');
+async function eventoAgenda(u,k,client=db){
+ const ev=(await client.query(`SELECT * FROM agenda_eventos WHERE id=$1 AND denominacao_id=$2
+ AND ($3::bigint IS NULL OR cidade_id=$3) AND ($4::bigint IS NULL OR criado_por=$4 OR responsavel_id=$4)
+ ${client!==db?'FOR UPDATE':''}`,[id(k),u.denominacao_id,u.nivel===1?null:u.cidade_id,u.nivel===4?u.id:null])).rows[0];
+ if(!ev)throw erro(404,'Evento não encontrado.');
+ return ev;
+}
+router.get('/agenda/opcoes',async(req,res)=>{
+ const u=req.usuario;
+ if(!gerenciaAgenda(u))throw erro(403,'Sem permissão para gerenciar eventos.');
+ const cidade=id(req.query.cidade_id,'Cidade');
+ const c=(await db.query('SELECT id FROM cidades WHERE id=$1 AND denominacao_id=$2 AND ($3::bigint IS NULL OR id=$3)',[cidade,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rows[0];
+ if(!c)throw erro(404,'Cidade não encontrada.');
+ const [g,r]=await Promise.all([
+  db.query('SELECT id,nome FROM congregacoes WHERE cidade_id=$1 AND denominacao_id=$2 ORDER BY nome',[cidade,u.denominacao_id]),
+  db.query('SELECT id,nome FROM usuarios WHERE cidade_id=$1 AND denominacao_id=$2 AND ativo AND nivel BETWEEN 1 AND 4 ORDER BY nome',[cidade,u.denominacao_id])
+ ]);
+ res.json({congregacoes:g.rows,responsaveis:r.rows});
+});
+router.get('/agenda/eventos/:id',async(req,res)=>res.json({evento:await eventoAgenda(req.usuario,req.params.id),pode_editar:gerenciaAgenda(req.usuario)}));
+function horaAgenda(v){
+ if(v==null||v==='')return null;
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)))throw erro(400,'Horário inválido. Use HH:MM.');
+ return v;
+}
+async function validarEvento(u,b,client){
+ const cidade=id(b.cidade_id,'Cidade');
+ if(!(await client.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2 AND ($3::bigint IS NULL OR id=$3)',[cidade,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rowCount)throw erro(404,'Cidade não encontrada.');
+ const g=id(b.congregacao_id,'Congregação',true);
+ if(g&&!(await client.query('SELECT 1 FROM congregacoes WHERE id=$1 AND cidade_id=$2 AND denominacao_id=$3',[g,cidade,u.denominacao_id])).rowCount)throw erro(400,'Congregação inválida.');
+ const r=await usuarioDaCidade(u,b.responsavel_id,cidade,client);
+ const inicio=data(b.inicio,'Início',true),fim=data(b.fim||b.inicio,'Fim',true);
+ const hi=horaAgenda(b.hora_inicio),hf=horaAgenda(b.hora_fim);
+ if(fim<inicio||hf&&(!hi||fim===inicio&&hf<=hi))throw erro(400,'Período ou horário final inválido.');
+ if(!categoriasAgenda.includes(b.categoria)||!situacoesAgenda.includes(b.status))throw erro(400,'Categoria ou situação inválida.');
+ return [cidade,g,r,b.categoria,texto(b.titulo,160,'Título',true),texto(b.descricao,4000,'Descrição'),inicio,fim,hi,hf,texto(b.local,200,'Local'),b.status];
+}
+router.post('/agenda/eventos',async(req,res)=>{
+ const u=req.usuario;if(!gerenciaAgenda(u))throw erro(403,'Sem permissão para gerenciar eventos.');
+ const result=await transacao(async client=>{
+ const values=await validarEvento(u,req.body,client);
+ return (await client.query(`INSERT INTO agenda_eventos(cidade_id,congregacao_id,responsavel_id,categoria,titulo,descricao,inicio,fim,hora_inicio,hora_fim,local,status,denominacao_id,criado_por)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,[...values,u.denominacao_id,u.id])).rows[0];
+ });
+ res.status(201).json(result);
+});
+router.put('/agenda/eventos/:id',async(req,res)=>{
+ const u=req.usuario;if(!gerenciaAgenda(u))throw erro(403,'Sem permissão para gerenciar eventos.');
+ await transacao(async client=>{
+ const ev=await eventoAgenda(u,req.params.id,client);
+ const values=await validarEvento(u,req.body,client);
+ await client.query(`UPDATE agenda_eventos SET cidade_id=$1,congregacao_id=$2,responsavel_id=$3,categoria=$4,titulo=$5,descricao=$6,inicio=$7,fim=$8,hora_inicio=$9,hora_fim=$10,local=$11,status=$12 WHERE id=$13`,[...values,ev.id]);
+ });
+ res.json({ok:true});
+});
+
 // Avisos operacionais: contadores atuais, sem armazenar cópias de dados pessoais.
 router.get('/avisos',async(req,res)=>{
   const u=req.usuario,e=escopoPessoa(u);
