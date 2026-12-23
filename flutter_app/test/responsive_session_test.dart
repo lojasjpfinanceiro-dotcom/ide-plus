@@ -65,7 +65,15 @@ void main(){
         if(width<900&&role>0){
           expect(find.text('Convertidos'),findsOneWidget);
           expect(find.text('Discipulados'),findsOneWidget);
-          expect(tester.getTopLeft(find.text('Convertidos')).dy,tester.getTopLeft(find.text('Discipulados')).dy);
+          final firstCard=find.ancestor(of:find.text('Convertidos'),matching:find.byType(Card));
+          final secondCard=find.ancestor(of:find.text('Discipulados'),matching:find.byType(Card));
+          expect(firstCard,findsOneWidget);
+          expect(secondCard,findsOneWidget);
+          final firstRect=tester.getRect(firstCard);
+          final secondRect=tester.getRect(secondCard);
+          expect(firstRect.top,closeTo(secondRect.top,0.5));
+          expect(firstRect.right,lessThanOrEqualTo(secondRect.left));
+          expect(firstRect.height,closeTo(secondRect.height,0.5));
         }
         if(width<900){
           await tester.tap(find.byType(DrawerButton));
@@ -79,6 +87,7 @@ void main(){
         }else{
           expect(find.widgetWithText(ListTile,'Clientes, planos e recebíveis'),findsNothing);
         }
+        await tester.ensureVisible(tile);
         await tester.tap(tile);
         await tester.pumpAndSettle();
         expect(find.text(role==0?'Administração do fornecedor':'Pessoa fictícia'),findsOneWidget);
