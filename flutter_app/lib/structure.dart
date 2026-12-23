@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
 import 'users.dart';
 import 'photos.dart';
 
@@ -36,7 +37,7 @@ class _StructurePageState extends State<StructurePage>{
   }
   Future<void> open(String kind,Map<String,dynamic> initial)async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StructureForm(
-      kind:kind,initial:initial,level:level,cities:cities,users:users,read:widget.read,request:widget.request));
+      kind:kind,initial:initial,level:level,cities:cities,users:users,read:widget.read,request:widget.request,profile:widget.profile));
     if(mounted&&saved==true){widget.onChanged();await reload();}
   }
   @override
@@ -83,10 +84,11 @@ class _StructurePageState extends State<StructurePage>{
   }
 }
 class StructureForm extends StatefulWidget{
-  const StructureForm({super.key,required this.kind,required this.initial,required this.level,required this.cities,required this.users,required this.read,required this.request});
+  const StructureForm({super.key,required this.kind,required this.initial,required this.level,required this.cities,required this.users,required this.read,required this.request,this.profile=const {}});
   final String kind;
   final Map<String,dynamic> initial;
   final int level;
+  final Map<String,dynamic> profile;
   final List<Map<String,dynamic>> cities,users;
   final UserList read;
   final UserRequest request;
@@ -98,6 +100,7 @@ class _StructureFormState extends State<StructureForm>{
   final name=TextEditingController(),address=TextEditingController(),district=TextEditingController();
   List<Map<String,dynamic>> countries=[],states=[],geoCities=[];
   String? country,state,geoCity,city,owner,leader,error;
+  late List<Map<String,dynamic>> cityRows,userRows;
   bool seat=false,all=false,loading=false,saving=false,logoBusy=false;
   String? logo;
   bool get existing=>widget.initial['id']!=null;
@@ -108,6 +111,7 @@ class _StructureFormState extends State<StructureForm>{
   @override
   void initState(){
     super.initState();
+    cityRows=widget.cities;userRows=widget.users;
     final p=widget.initial;
     name.text=p['nome']?.toString()??'';
     logo=p['logo']?.toString();
@@ -158,8 +162,8 @@ class _StructureFormState extends State<StructureForm>{
     finally{if(mounted&&current==seq){setState(()=>loading=false);}}
   }
   List<Map<String,dynamic>> people(String? current)=>[
-    ...widget.users.where((u)=>u['ativo']!=false||userId(u['id'])==current),
-    if(current!=null&&!widget.users.any((u)=>userId(u['id'])==current)){'id':current,'nome':'Vínculo atual (preservar)'},
+    ...userRows.where((u)=>u['ativo']!=false||userId(u['id'])==current),
+    if(current!=null&&!userRows.any((u)=>userId(u['id'])==current)){'id':current,'nome':'Vínculo atual (preservar)'},
   ];
   Widget select(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> change,{String keyName='id',bool required=false}){
     final available=rows.any((x)=>userId(x[keyName])==value)?value:null;
@@ -170,6 +174,18 @@ class _StructureFormState extends State<StructureForm>{
       onChanged:loading||saving?null:(v)=>change(userId(v)),
       validator:required?(v)=>v==null||v.isEmpty?'Selecione uma opção.':null:null,
     ));
+  }
+  Future<void> addLinked(String kind)async{
+    if(saving||loading)return;
+    setState(()=>loading=true);
+    try{
+      final id=kind=='cidade'?await quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):
+        await quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4);
+      if(!mounted||id==null)return;
+      final rows=await widget.read(kind=='cidade'?'/estrutura/cidades':'/usuarios');
+      if(mounted){setState((){if(kind=='cidade'){cityRows=rows;city=id;owner=null;leader=null;}else{userRows=rows;if(kind=='dirigente'){leader=id;}else{owner=id;}}});}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
   }
   Future<void> save()async{
     if(loading||saving||logoBusy||!(form.currentState?.validate()??false))return;
@@ -204,18 +220,21 @@ class _StructureFormState extends State<StructureForm>{
         SearchChoice(label:'Estado',value:state,rows:states,requiredValue:true,onChanged:loading||saving?null:selectState),
         SearchChoice(label:'Cidade',value:geoCity,rows:geoCities,requiredValue:true,onChanged:loading||saving?null:(v)=>setState(()=>geoCity=v)),
         if(existing&&widget.initial['geo_cidade_id']==null)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Selecione a localização na base geográfica para atualizar este cadastro.')),
-        select('Pastor local',owner,people(owner),(v)=>setState(()=>owner=v)),
+        SearchChoice(label:'Pastor local',value:owner,rows:people(owner),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>owner=v)),
+        if(existing&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar pastor local',loading||saving?null:()=>addLinked('pastor')),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:all,onChanged:saving?null:(v)=>setState(()=>all=v??false),title:const Text('Responsável por todas as congregações')),
       ],
       if(!isCity&&!isDen&&!leaderOnly)...[
-        CityFields(cities:widget.cities,value:city,onChanged:loading||saving?null:(v)=>setState(()=>city=v)),
+        CityFields(cities:cityRows,value:city,onChanged:loading||saving?null:(v)=>setState((){city=v;owner=null;leader=null;})),
+        if(widget.level==1)quickButton('Cadastrar cidade',loading||saving?null:()=>addLinked('cidade')),
         TextFormField(controller:district,enabled:!saving,decoration:const InputDecoration(labelText:'Bairro')),
         const SizedBox(height:12),
         TextFormField(controller:address,enabled:!saving,decoration:const InputDecoration(labelText:'Endereço')),
         const SizedBox(height:12),
-        select('Responsável',owner,people(owner),(v)=>setState(()=>owner=v)),
+        SearchChoice(label:'Responsável',value:owner,rows:people(owner),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>owner=v)),
+        if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar responsável',loading||saving||city==null?null:()=>addLinked('responsavel')),
       ],
-      if(!isCity&&!isDen&&existing)select('Dirigente',leader,people(leader),(v)=>setState(()=>leader=v)),
+      if(!isCity&&!isDen&&existing)...[SearchChoice(label:'Dirigente',value:leader,rows:people(leader),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>leader=v)),if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar dirigente',loading||saving?null:()=>addLinked('dirigente'))],
       if(!isCity&&!isDen&&!existing)const Text('O dirigente poderá ser definido após criar a congregação.'),
       if(!isDen&&!leaderOnly)CheckboxListTile(contentPadding:EdgeInsets.zero,value:seat,onChanged:saving?null:(v)=>setState(()=>seat=v??false),title:Text(isCity?'Cidade da igreja sede':'Congregação sede')),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
