@@ -1286,16 +1286,22 @@
     const r = await api('/nivel4/turmas');
     const fila = eu.nivel<=3 ? await api('/nivel4/encaminhados-batismo') : {alunos:[]};
     c.innerHTML = `<div class="cabecalho"><div><span class="operacao-kicker">DISCIPULADO</span><h1>Minhas Aulas</h1><p>Turmas e alunos vinculados ao seu usuário.</p></div></div>
-      ${eu.nivel<=3 ? `<section class="painel"><h2>Encaminhados para batismo</h2>${fila.alunos.map(a=>`<p>${h(a.nome)} · ${h(a.turma)}</p>`).join('') || '<p>Nenhum encaminhamento pendente.</p>'}</section>` : ''}
+      ${eu.nivel<=3 ? `<section class="painel"><h2>Encaminhados para batismo</h2>${fila.alunos.map(a=>`<div class="acoes" style="flex-wrap:wrap;justify-content:space-between;margin:8px 0"><span>${h(a.nome)} · ${h(a.turma)}</span>${eu.nivel<=2&&pode('batismo.registrar')?`<button class="botao p" data-batizar="${a.id}">Registrar batismo</button>`:''}</div>`).join('') || '<p>Nenhum encaminhamento pendente.</p>'}</section>` : ''}
       <div class="grade duas">${r.turmas.length ? r.turmas.map(t => `<section class="painel campanha-card"><h2>${h(t.nome)}</h2><p>${h(t.curriculo_nome)}</p>
       <p class="ajuda">${t.total_alunos} alunos · desde ${dataBR(t.data_inicio)}</p><button class="botao" data-turma="${t.id}">Abrir turma</button></section>`).join('')
       : '<section class="painel vazio">Você ainda não tem turmas atribuídas. A coordenação pode organizar as suas turmas.</section>'}</div>`;
+    c.querySelectorAll('[data-batizar]').forEach(b=>b.onclick=async()=>{
+      try{
+        const aluno=fila.alunos.find(a=>String(a.id)===b.dataset.batizar);
+        if(await formulario('Registrar batismo — '+aluno.nome,[{nome:'data_batismo',rotulo:'Data em que foi batizado',tipo:'date',obrigatorio:true},{nome:'confirmar',rotulo:'Confirmo que o batismo foi realizado',tipo:'checkbox'}],{}, {aoSalvar:d=>api('/nivel4/encaminhados-batismo/'+aluno.id+'/registrar',{metodo:'POST',corpo:d})})){aviso('Batismo registrado.');await VISTAS['minhas-aulas'](c);}
+      }catch(e){aviso(e.message,true);}
+    });
     c.querySelectorAll('[data-turma]').forEach(b => b.onclick = () => verTurmaProfessor(c,b.dataset.turma).catch(e => aviso(e.message,true)));
   };
   async function verTurmaProfessor(c,turmaId) {
     const [r,a] = await Promise.all([api('/nivel4/turmas/'+turmaId+'/alunos'),api('/nivel4/turmas/'+turmaId+'/aulas')]);
     c.innerHTML = `<div class="cabecalho"><div><button class="botao sec p" id="voltar-turmas">← Minhas Aulas</button><h1>${h(r.turma.nome)}</h1><p>Aulas e presenças registradas pela equipe.</p></div></div>
-      <section class="painel"><h2>Alunos</h2>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
+      <section class="painel"><h2>Alunos</h2>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div><button class="botao sec p" data-progresso="${p.id}">Progresso</button>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
       <section class="painel" style="margin-top:16px"><h2>Aulas</h2><button class="botao p" id="programar-aula">Programar aula</button>${a.aulas.length ? `<ul class="lista">${a.aulas.map(x=>`<li><div class="info"><strong>${h(x.licao_titulo)}</strong><small>${dataBR(x.data_aula)} · ${h(x.local || x.tipo_aula)} · ${x.presentes} presentes</small></div><button class="botao sec p" data-chamada="${x.id}">Fazer chamada</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma aula programada ainda.</p>'}</section>`;
     $('#voltar-turmas',c).onclick=()=>VISTAS['minhas-aulas'](c);
     $('#programar-aula',c).onclick=async()=>{
@@ -1307,6 +1313,16 @@
         if(await formulario('Programar aula',[{nome:'licao_id',rotulo:'Aula',tipo:'select',opcoes:aulas,obrigatorio:true},{nome:'data_aula',rotulo:'Data',tipo:'date',obrigatorio:true},{nome:'hora_inicio',rotulo:'Hora',tipo:'time'},{nome:'local',rotulo:'Local'}],{}, {aoSalvar:d=>api('/nivel4/turmas/'+turmaId+'/aulas',{metodo:'POST',corpo:d})})){aviso('Aula programada.');await verTurmaProfessor(c,turmaId);}
       }catch(e){aviso(e.message,true);}
     };
+    c.querySelectorAll('[data-progresso]').forEach(b=>b.onclick=async()=>{
+      try{
+        const p=await api('/nivel4/turmas/'+turmaId+'/alunos/'+b.dataset.progresso+'/progresso'), r=p.resumo;
+        abrirModal(p.aluno.nome,`<p>${h(p.turma)} · ${h(STATUS[p.aluno.etapa]||p.aluno.etapa)}</p>
+          <div class="grade duas"><section class="painel"><strong>${r.ministradas}/${r.previstas}</strong><p>Aulas ministradas</p></section><section class="painel"><strong>${r.frequencia===null?'—':r.frequencia+'%'}</strong><p>Frequência (mín. ${r.minimo}%)</p></section><section class="painel"><strong>${r.presentes}</strong><p>Presenças</p></section><section class="painel"><strong>${r.tarefas_concluidas}/${r.tarefas}</strong><p>Tarefas concluídas</p></section></div>
+          ${p.aluno.encaminhado_batismo_em?'<p>Encaminhado para batismo: '+dataBR(p.aluno.encaminhado_batismo_em)+'</p>':''}
+          ${p.aluno.data_batismo?'<p>Batizado em '+dataBR(p.aluno.data_batismo)+'</p>':''}
+          <h3>Histórico de aulas</h3><ul class="lista">${p.aulas.map(a=>`<li><div class="info"><strong>${h(a.titulo)}</strong><small>${dataBR(a.data_aula)} · ${!a.ministrada?'Programada':a.presente?'Presente':a.presente===false?'Falta':'Sem registro'}${a.tarefa?' · Tarefa: '+(a.tarefa_concluida?'concluída':'pendente'):''}</small>${a.tarefa?'<p>'+h(a.tarefa)+'</p>':''}</div></li>`).join('')}</ul>`, '<button class="botao sec" data-fechar>Fechar</button>');
+      }catch(e){aviso(e.message,true);}
+    });
     c.querySelectorAll('[data-encaminhar]').forEach(b=>b.onclick=async()=>{
       try{
         if(!await confirmar('Concluir discipulado','Confirma que o aluno concluiu os ensinamentos e tarefas e está pronto para avaliação pastoral?',{botao:'Encaminhar',perigo:false}))return;
