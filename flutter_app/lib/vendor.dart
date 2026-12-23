@@ -263,7 +263,7 @@ class _VendorAuditState extends State<VendorAudit>{
     }).query;
     setState((){loading=true;error=null;if(!more){rows=[];cursor=null;}});
     try{
-      final r=await widget.request('/fornecedor/auditoria?$q','GET',{});
+      final r=await widget.request('/fornecedor/auditoria?$q','GET',null);
       final list=r['itens'];
       if(list is! List||list.any((v)=>v is! Map))throw Exception('Resposta inválida da auditoria.');
       final items=list.map((v)=>Map<String,dynamic>.from(v as Map)).toList();
@@ -273,7 +273,7 @@ class _VendorAuditState extends State<VendorAudit>{
   }
   Future<void> pick(bool initial)async{
     final d=await showDatePicker(context:context,initialDate:(initial?start:end)??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));
-    if(mounted&&d!=null)setState((){if(initial){start=d;}else{end=d;}cursor=null;rows=[];});
+    if(mounted&&d!=null)setState((){if(initial){start=d;}else{end=d;}cursor=null;rows=[];error=null;});
   }
   String value(String key,dynamic v){
     if(v==null)return '—';
@@ -311,7 +311,7 @@ class _VendorAuditState extends State<VendorAudit>{
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text('Central de auditoria',style:Theme.of(context).textTheme.titleLarge),
-    const Text('Histórico comercial do fornecedor. Horários exibidos no fuso do dispositivo.'),
+    const Text('Histórico comercial do fornecedor. Período no horário de Recife; registros exibidos no fuso do dispositivo.'),
     const SizedBox(height:12),
     DropdownButtonFormField<String>(key:ValueKey('audit-entity-$entity'),initialValue:entity,isExpanded:true,decoration:const InputDecoration(labelText:'Entidade'),items:[for(final e in auditEntities.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:loading?null:(v)=>setState((){entity=v??'';cursor=null;rows=[];})),
     const SizedBox(height:10),
