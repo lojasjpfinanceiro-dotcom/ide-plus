@@ -240,6 +240,30 @@ async function dadosLicao(u, b, atual = {}) {
   };
 }
 
+// Cadastro direto de aulas: preserva o modelo legado sem exigir currículo ou módulo na interface.
+router.post('/aulas-biblioteca', async (req, res) => {
+  const u = req.usuario;
+  if (!podeCriar(u)) return negar(res, 'Você não tem permissão para criar aulas.');
+  const d = await dadosLicao(u, req.body);
+  if (!d.titulo) return res.status(400).json({ erro: 'Informe o tema da aula.' });
+  const cidade = u.nivel === 1 ? null : u.cidade_id;
+  const cx = await db.connect();
+  try {
+    await cx.query('BEGIN');
+    await cx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ide-aulas:' + u.denominacao_id + ':' + cidade]);
+    let c = (await cx.query("SELECT id FROM curriculos WHERE denominacao_id=$1 AND cidade_id IS NOT DISTINCT FROM $2 AND nome='Biblioteca de aulas' AND ativo=true ORDER BY id LIMIT 1", [u.denominacao_id,cidade])).rows[0];
+    if (!c) c = (await cx.query("INSERT INTO curriculos (denominacao_id,cidade_id,nome,descricao,criado_por) VALUES ($1,$2,'Biblioteca de aulas','Aulas avulsas de discipulado',$3) RETURNING id",[u.denominacao_id,cidade,u.id])).rows[0];
+    let m = (await cx.query("SELECT id FROM modulos WHERE curriculo_id=$1 AND nome='Aulas avulsas' ORDER BY id LIMIT 1",[c.id])).rows[0];
+    if (!m) m = (await cx.query("INSERT INTO modulos (curriculo_id,ordem,nome) VALUES ($1,1,'Aulas avulsas') RETURNING id",[c.id])).rows[0];
+    const ordem = (await cx.query('SELECT COALESCE(MAX(ordem),0)+1 AS n FROM licoes WHERE modulo_id=$1',[m.id])).rows[0].n;
+    const l = (await cx.query(`INSERT INTO licoes (denominacao_id,cidade_id,modulo_id,ordem,titulo,objetivo,versiculos,resumo,video_url,slides_url,slides_arquivo_id,perguntas,criado_por)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [u.denominacao_id,cidade,m.id,ordem,d.titulo,d.objetivo,d.versiculos,d.resumo,d.video_url,d.slides_url,d.slides_arquivo_id,d.perguntas,u.id])).rows[0];
+    await cx.query('COMMIT');
+    res.status(201).json({...l,curriculo_id:c.id});
+  } catch(e) { await cx.query('ROLLBACK'); throw e; } finally { cx.release(); }
+});
+
 router.post('/modulos/:id/licoes', async (req, res) => {
   const u = req.usuario;
   const r = await carregarModulo(u, req.params.id);
