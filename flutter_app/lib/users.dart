@@ -262,7 +262,7 @@ class _UserFormState extends State<UserForm> {
     if(read==null||saving||checking)return;
     setState(()=>checking=true);
     try{
-      final id=isCity?await quickStructure(context,read,widget.request,widget.profile,'cidade'):await quickRole(context,read,widget.request,widget.profile,selectedLevel);
+      final id=await (isCity?quickStructure(context,read,widget.request,widget.profile,'cidade'):quickRole(context,read,widget.request,widget.profile,selectedLevel));
       if(!mounted||id==null)return;
       final rows=await read(isCity?'/estrutura/cidades':'/cargos');
       if(mounted){setState((){if(isCity){cityRows=rows;city=id;cargo=null;}else{roleRows=rows;cargo=availableCargos.any((r)=>userId(r['id'])==id)?id:null;}});}
