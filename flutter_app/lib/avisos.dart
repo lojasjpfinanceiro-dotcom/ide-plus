@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'users.dart';
 
 class AvisosDialog extends StatefulWidget {
-  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false});
+  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false,this.updates});
+  final ValueNotifier<List<Map<String,dynamic>>>? updates;
   final int level;
   final bool delegated;
   final UserRequest request;
@@ -37,7 +38,10 @@ class _AvisosDialogState extends State<AvisosDialog>{
   ])));
   int count(String key)=>int.tryParse(data?[key]?.toString()??'')??0;
   @override
-  void initState(){super.initState();load();loadRequests();}
+  void initState(){super.initState();widget.updates?.addListener(syncRequests);load();loadRequests();}
+  void syncRequests(){if(mounted&&canReview)setState(()=>requests=widget.updates!.value);}
+  @override
+  void dispose(){widget.updates?.removeListener(syncRequests);super.dispose();}
   Future<void> load()async{
     setState((){loading=true;error=null;});
     try{final r=await widget.request('/acompanhamento/avisos','GET',null);if(mounted){setState(()=>data=r);}}

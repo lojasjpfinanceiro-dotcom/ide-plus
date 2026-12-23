@@ -1,6 +1,9 @@
 const db=require('./db');
 const bcrypt=require('bcryptjs');
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
+const {EventEmitter}=require('node:events');
+const changes=new EventEmitter();changes.setMaxListeners(0);
+const signal=u=>changes.emit(String(u.denominacao_id));
 const {erro}=require('./acompanhamento');
 const operacionais=['comunicados','tarefas_equipes','agenda_eventos_administrativos','agenda_eventos','metas_estrategicas','campanhas','turmas','pessoas','licoes','curriculos','arquivos','config_itens'];
 const estrutura=['congregacoes','cargos','cidades'];
@@ -98,7 +101,7 @@ async function executar(u,b){
  if(m==='GERAL'&&u.nivel===2)await c.query('UPDATE ide_limpeza_autorizacao SET usado_em=NOW() WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3',[u.denominacao_id,u.cidade_id,u.id]);
  await c.query('UPDATE ide_limpeza_previa SET usado_em=NOW() WHERE id=$1',[b.chave]);
  await c.query('INSERT INTO ide_limpeza_auditoria(denominacao_id,usuario_id,modalidade,contagem) VALUES($1,$2,$3,$4)',[u.denominacao_id,u.id,m,JSON.stringify(atual)]);
- await c.query('COMMIT');return {ok:true,modalidade:m,contagem:atual};
+ await c.query('COMMIT');signal(u);return {ok:true,modalidade:m,contagem:atual};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 function acessoSolicitacoes(u){
@@ -118,7 +121,7 @@ async function solicitarCidade(u,motivo){
   if(valid.rowCount)throw erro(409,'Você já possui autorização válida.');
   const id=randomUUID();
   await c.query("INSERT INTO ide_limpeza_solicitacoes(id,denominacao_id,cidade_id,pastor_id,motivo,contagem) VALUES($1,$2,$3,$4,$5,$6)",[id,u.denominacao_id,u.cidade_id,u.id,motivo.trim(),JSON.stringify(contagem)]);
-  await c.query('COMMIT');return {ok:true,id,estado:'PENDENTE'};
+  await c.query('COMMIT');signal(u);return {ok:true,id,estado:'PENDENTE'};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 async function listarSolicitacoes(u){
@@ -151,7 +154,7 @@ async function decidirSolicitacao(u,id,decisao){
    await c.query("INSERT INTO ide_limpeza_autorizacao(denominacao_id,cidade_id,pastor_id,presidente_id,expira_em,solicitacao_id) VALUES($1,$2,$3,$4,NOW()+INTERVAL '24 hours',$5) ON CONFLICT(denominacao_id,cidade_id) DO UPDATE SET pastor_id=EXCLUDED.pastor_id,presidente_id=EXCLUDED.presidente_id,expira_em=EXCLUDED.expira_em,solicitacao_id=EXCLUDED.solicitacao_id,usado_em=NULL",[u.denominacao_id,s.cidade_id,s.pastor_id,u.id,id]);
   }
   await c.query('UPDATE ide_limpeza_solicitacoes SET estado=$2,presidente_id=$3,decidido_em=NOW() WHERE id=$1',[id,decisao,u.id]);
-  await c.query('COMMIT');return {ok:true};
+  await c.query('COMMIT');signal(u);return {ok:true};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 async function contarPendencias(u){
@@ -163,4 +166,21 @@ async function contarPendencias(u){
  WHERE s.denominacao_id=$1 AND (($2=1 AND s.estado='PENDENTE') OR ($2=2 AND s.pastor_id=$3 AND s.cidade_id=$4 AND s.estado='AUTORIZADA' AND a.usado_em IS NULL AND a.expira_em>NOW()))`,[u.denominacao_id,u.nivel,u.id,u.cidade_id]);
  return {pendentes:rows[0].n};
 }
-module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao,contarPendencias};
+async function acompanhar(u,cursor,res){
+ acessoSolicitacoes(u);
+ const key=String(u.denominacao_id);
+ let wake, timer, closed=false, dirty=false;
+ const notify=()=>{dirty=true;if(wake)wake();};
+ const close=()=>{closed=true;if(wake)wake();};
+ changes.on(key,notify);res.once('close',close);
+ try{
+  const snapshot=async()=>{const data=await listarSolicitacoes(u);const count=await contarPendencias(u);const result={...data,pendentes:count.pendentes};return {...result,cursor:createHash('sha256').update(JSON.stringify(result)).digest('hex')};};
+  let result=await snapshot();
+  if(cursor===result.cursor&&!dirty&&!closed){
+   await new Promise(resolve=>{wake=resolve;timer=setTimeout(resolve,15000);});
+   result=await snapshot();
+  }
+  if(!closed&&!res.destroyed)res.json(result);
+ }finally{clearTimeout(timer);changes.off(key,notify);res.off('close',close);}
+}
+module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao,contarPendencias,acompanhar};

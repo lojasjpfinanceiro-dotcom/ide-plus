@@ -3,7 +3,8 @@ import 'users.dart';
 import 'photos.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key,required this.read,required this.request,required this.profile,this.onReset,this.auxiliary=false});
+  const SettingsPage({super.key,required this.read,required this.request,required this.profile,this.onReset,this.auxiliary=false,this.updates});
+  final ValueNotifier<List<Map<String,dynamic>>>? updates;
   final bool auxiliary;
   final Future<void> Function()? onReset;
   final UserList read;
@@ -54,7 +55,7 @@ class _SettingsPageState extends State<SettingsPage>{
     await change(item==null?'/config':'/config/${item['id']}',item==null?'POST':'PUT',{'tipo':type,'nome':value});
   }
   Future<void> openReset(String mode)async{
-    final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request,level:level));
+    final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request,level:level,updates:widget.updates));
     if(!mounted||ok!=true)return;
     if(widget.auxiliary)await load();
     if(widget.onReset!=null)await widget.onReset!();
@@ -190,7 +191,8 @@ class _ProfilePageState extends State<ProfilePage>{
 }
 
 class PresidentialReset extends StatefulWidget{
- const PresidentialReset({super.key,required this.mode,required this.request,this.level=1});
+ const PresidentialReset({super.key,required this.mode,required this.request,this.level=1,this.updates});
+ final ValueNotifier<List<Map<String,dynamic>>>? updates;
  final int level;
  final String mode;
  final UserRequest request;
@@ -199,17 +201,20 @@ class PresidentialReset extends StatefulWidget{
 }
 class _PresidentialResetState extends State<PresidentialReset>{
  final senha=TextEditingController(),confirmacao=TextEditingController(),motivo=TextEditingController();
- String? notice;
+ String? notice,requestId,status;
+ @override
+ void initState(){super.initState();widget.updates?.addListener(syncStatus);syncStatus();}
+ void syncStatus(){if(!mounted||widget.level!=2||!geral)return;final rows=widget.updates?.value??[];final match=rows.where((r)=>requestId!=null?r['id']==requestId:['PENDENTE','AUTORIZADA'].contains(r['situacao'])).firstOrNull;if(match==null)return;setState((){requestId=match['id'].toString();status=match['situacao'].toString();notice=status=='AUTORIZADA'?'Autorizado pelo pastor presidente.':status=='RECUSADA'?'Solicitação recusada pelo pastor presidente.':status=='PENDENTE'?'Aguardando autorização do pastor presidente.':'Autorização encerrada.';});}
  Map<String,dynamic>? preview;
  bool busy=false;
  String? error;
  bool get geral=>widget.mode=='GERAL';
  @override
- void dispose(){senha.dispose();confirmacao.dispose();motivo.dispose();super.dispose();}
+ void dispose(){widget.updates?.removeListener(syncStatus);senha.dispose();confirmacao.dispose();motivo.dispose();super.dispose();}
  Future<void> solicitar()async{
   if(busy||motivo.text.trim().length<5)return;
   setState((){busy=true;error=null;notice=null;});
-  try{final r=await widget.request('/config/limpeza/solicitacoes','POST',{'motivo':motivo.text.trim()});if(r['ok']!=true||r['id']==null||r['estado']!='PENDENTE')throw Exception('Envio não confirmado pelo servidor.');if(mounted)setState(()=>notice='Solicitação enviada ao sininho do pastor presidente. Aguarde a autorização.');}
+  try{final r=await widget.request('/config/limpeza/solicitacoes','POST',{'motivo':motivo.text.trim()});if(r['ok']!=true||r['id']==null||r['estado']!='PENDENTE')throw Exception('Envio não confirmado pelo servidor.');if(mounted){setState((){requestId=r['id'].toString();status='PENDENTE';notice='Solicitação enviada ao sininho do pastor presidente. Aguarde a autorização.';});syncStatus();}}
   catch(e){if(mounted)setState(()=>error=e.toString());}
   finally{if(mounted)setState(()=>busy=false);}
  }
@@ -235,8 +240,8 @@ class _PresidentialResetState extends State<PresidentialReset>{
  const Text('A operação é definitiva. Verifique se possui uma cópia de segurança.'),
  if(geral&&widget.level==2&&preview==null)...[
  const SizedBox(height:12),TextField(controller:motivo,maxLength:500,maxLines:2,enabled:!busy,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Motivo da solicitação')),
- OutlinedButton.icon(onPressed:busy||motivo.text.trim().length<5?null:solicitar,icon:const Icon(Icons.send_outlined),label:const Text('Solicitar autorização')),
- if(notice!=null)Text(notice!,style:const TextStyle(color:Colors.green)),
+ OutlinedButton.icon(onPressed:busy||status=='PENDENTE'||status=='AUTORIZADA'||motivo.text.trim().length<5?null:solicitar,icon:const Icon(Icons.send_outlined),label:const Text('Solicitar autorização')),
+ if(notice!=null)Text(notice!,style:TextStyle(fontWeight:FontWeight.bold,color:status=='AUTORIZADA'?Colors.green:status=='RECUSADA'?Theme.of(context).colorScheme.error:Colors.orange.shade800)),
  const Text('Após a aprovação, toque em Revisar registros para concluir com sua senha.'),
  ],
  if(counts is Map)...[
@@ -252,7 +257,7 @@ class _PresidentialResetState extends State<PresidentialReset>{
  ]))),
  actions:[
  TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
- if(preview==null)FilledButton(onPressed:busy?null:loadPreview,child:const Text('Revisar registros')),
+ if(preview==null)FilledButton(onPressed:busy||(geral&&widget.level==2&&status!='AUTORIZADA')?null:loadPreview,child:const Text('Revisar registros')),
  if(preview!=null)TextButton(onPressed:busy?null:loadPreview,child:const Text('Atualizar prévia')),
  if(preview!=null)FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:busy||confirmacao.text!=preview!['frase']||senha.text.isEmpty?null:execute,child:const Text('Excluir definitivamente'))
  ]));

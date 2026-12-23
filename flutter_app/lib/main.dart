@@ -173,20 +173,33 @@ class _SessionPageState extends State<SessionPage> {
   bool get delegated => profile?['delegacao'] != null;
   bool switchingContext = false;
   bool openingNews = false;
-  Timer? approvalTimer;
-  int approvalCount=0;
-  bool approvalLoading=false;
-  String? approvalSession;
+  int approvalCount=0,approvalGeneration=0;
+  final approvalUpdates=ValueNotifier<List<Map<String,dynamic>>>([]);
   Future<void> refreshApprovals()async{
     if(!mounted||profile==null||delegated||forcePassword||![1,2].contains(level))return;
     final session=api.token;
-    if(approvalLoading&&approvalSession==session)return;
-    approvalLoading=true;approvalSession=session;
-    try{final r=await api.request('/config/limpeza/pendencias');if(mounted&&api.token==session)setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);}
-    catch(_){/* A central de avisos permite repetir a consulta e mostra o erro. */}
-    finally{if(approvalSession==session)approvalLoading=false;}
+    try{final r=await api.request('/config/limpeza/pendencias');if(mounted&&api.token==session)setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);}catch(_){}
   }
-  void startApprovalPolling(){approvalTimer?.cancel();approvalCount=0;approvalSession=null;approvalLoading=false;if(profile==null||delegated||forcePassword||![1,2].contains(level))return;unawaited(refreshApprovals());approvalTimer=Timer.periodic(const Duration(seconds:20),(_)=>refreshApprovals());}
+  void startApprovalPolling(){
+    final generation=++approvalGeneration;approvalCount=0;approvalUpdates.value=[];
+    if(profile==null||delegated||forcePassword||![1,2].contains(level))return;
+    unawaited(watchApprovals(generation,api.token));
+  }
+  Future<void> watchApprovals(int generation,String? session)async{
+    String cursor='';bool first=true;
+    while(mounted&&generation==approvalGeneration&&api.token==session){
+      try{
+        final r=await api.request('/config/limpeza/tempo-real?cursor=$cursor');
+        if(!mounted||generation!=approvalGeneration||api.token!=session)return;
+        final next=(r['solicitacoes'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+        final previous={for(final x in approvalUpdates.value)x['id']:x['situacao']};
+        if(!first&&level==2){for(final x in next){final state=x['situacao'];if((state=='AUTORIZADA'||state=='RECUSADA')&&previous[x['id']]!=state){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='AUTORIZADA'?'Limpeza autorizada pelo pastor presidente.':'Solicitação recusada pelo pastor presidente.')));}}}
+        cursor=r['cursor'].toString();first=false;approvalUpdates.value=next;
+        setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);
+      }catch(_){await Future<void>.delayed(const Duration(seconds:3));}
+    }
+  }
+
   List<Map<String,dynamic>> get news => delegated ? [] : parseNews(profile?['novidades']);
   int get unreadNews => news.where((n)=>n['ciente_em']==null).length;
   bool newsFor(String route)=>news.any((n)=>n['rota']==route&&n['ciente_em']==null);
@@ -223,7 +236,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
-    approvalTimer?.cancel();
+    approvalGeneration++;approvalUpdates.dispose();
     devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
@@ -342,7 +355,7 @@ class _SessionPageState extends State<SessionPage> {
     finally{if(mounted)setState(()=>pushBusy=false);}
   }
   Future<void> signOut() async {
-    approvalTimer?.cancel();approvalCount=0;approvalSession=null;approvalLoading=false;
+    approvalGeneration++;approvalCount=0;approvalUpdates.value=[];
     if(delegated){await returnToPresident();return;}
     if(pushBusy)return;
     if(devicePush.enabled){
@@ -459,7 +472,7 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> openAvisos()async{
     if(profile==null||level<1||level>4)return;
     final session=api.token;
-    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(level:level,delegated:delegated,request:(path,method,body)=>api.request(path,method:method,body:body)));
+    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(level:level,delegated:delegated,updates:approvalUpdates,request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||api.token!=session||profile==null)return;
     unawaited(refreshApprovals());
     if(target==null)return;
@@ -608,7 +621,7 @@ class _SessionPageState extends State<SessionPage> {
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
