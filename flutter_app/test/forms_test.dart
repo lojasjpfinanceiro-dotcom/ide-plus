@@ -31,8 +31,8 @@ Future<void> saveForm(WidgetTester tester,String label)async{
   await tester.pumpAndSettle();
 }
 Future<List<Map<String,dynamic>>> options(String path)async{
-  if(path=='/estrutura/cidades')return [{'id':'20','nome':'Cidade teste','congregacoes':[{'id':'30','nome':'Sede'}]}];
-  if(path.startsWith('/config?'))return [{'id':'40','nome':'Convite'}];
+  if(path=='/estrutura/cidades'||path=='/pessoas/destinos/cidades')return [{'id':'20','nome':'Cidade teste','congregacoes':[{'id':'30','nome':'Sede'}]}];
+  if(path.startsWith('/config?')||path.startsWith('/pessoas/destinos/origens/'))return [{'id':'40','nome':'Convite'}];
   fail('Consulta inesperada: $path');
 }
 void main(){
