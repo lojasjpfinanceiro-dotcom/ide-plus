@@ -39,6 +39,7 @@ void main(){
    final dropdowns=find.byType(DropdownButtonFormField<String>);
    expect(tester.getRect(congregation).bottom,lessThan(tester.getRect(dropdowns.at(0)).top));
    expect(tester.getRect(dropdowns.at(0)).bottom,lessThan(tester.getRect(responsible).top));
+   expect(find.text('23/12/2026'),findsNWidgets(2));
    expect(find.text('Salvar'),findsOneWidget);
    expect(tester.takeException(),isNull);
   });

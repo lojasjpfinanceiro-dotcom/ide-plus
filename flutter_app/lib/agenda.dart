@@ -198,13 +198,16 @@ class _AgendaEventFormState extends State<AgendaEventForm>{
  List<Map<String,dynamic>> congregations=[],responsibles=[];
  bool busy=false,loading=false;
  int seq=0;
+ final Map<String,DateTime> dates={};
+ String brDate(DateTime d)=>'${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
  @override
  void initState(){
   super.initState();final r=widget.initial??{};
   city=userId(r['cidade_id'])??widget.city;
   congregation=userId(r['congregacao_id']);responsible=userId(r['responsavel_id']);
   category=r['categoria']?.toString()??'EVENTO';status=r['status']?.toString()??'PLANEJADO';
-  fields={for(final k in ['titulo','descricao','inicio','fim','hora_inicio','hora_fim','local'])k:TextEditingController(text:k=='inicio'||k=='fim'?(r[k]?.toString().split('T').first??isoDate(widget.date)):k.startsWith('hora_')?(r[k]?.toString().split(':').take(2).join(':')??''):(r[k]?.toString()??''))};
+  for(final k in ['inicio','fim']){dates[k]=DateTime.tryParse(r[k]?.toString().split('T').first??'')??widget.date;}
+  fields={for(final k in ['titulo','descricao','inicio','fim','hora_inicio','hora_fim','local'])k:TextEditingController(text:k=='inicio'||k=='fim'?brDate(dates[k]!):k.startsWith('hora_')?(r[k]?.toString().split(':').take(2).join(':')??''):(r[k]?.toString()??''))};
   if(city!=null)options();
  }
  @override
@@ -217,13 +220,13 @@ class _AgendaEventFormState extends State<AgendaEventForm>{
   finally{if(mounted&&n==seq)setState(()=>loading=false);}
  }
  Future<void> pick(String k)async{
-  final d=await showDatePicker(context:context,initialDate:DateTime.tryParse(fields[k]!.text)??widget.date,firstDate:DateTime(2000),lastDate:DateTime(2100));
-  if(mounted&&d!=null)setState(()=>fields[k]!.text=isoDate(d));
+  final d=await showDatePicker(context:context,initialDate:dates[k]??widget.date,firstDate:DateTime(2000),lastDate:DateTime(2100));
+  if(mounted&&d!=null)setState((){dates[k]=d;fields[k]!.text=brDate(d);});
  }
  Future<void> save()async{
   if(busy||loading||city==null||!(form.currentState?.validate()??false))return;
   setState((){busy=true;error=null;});
-  try{await widget.request('/acompanhamento/agenda/eventos${widget.initial==null?'':'/${widget.initial!['id']}'}',widget.initial==null?'POST':'PUT',{'cidade_id':city,'congregacao_id':congregation,'responsavel_id':responsible,'categoria':category,'status':status,for(final e in fields.entries)e.key:e.value.text.trim()});
+  try{await widget.request('/acompanhamento/agenda/eventos${widget.initial==null?'':'/${widget.initial!['id']}'}',widget.initial==null?'POST':'PUT',{'cidade_id':city,'congregacao_id':congregation,'responsavel_id':responsible,'categoria':category,'status':status,for(final e in fields.entries)e.key:dates.containsKey(e.key)?isoDate(dates[e.key]!):e.value.text.trim()});
    if(mounted)Navigator.pop(context,true);
   }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
  }
