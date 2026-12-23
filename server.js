@@ -61,13 +61,27 @@ const enviarInicial = (req, res) => {
 };
 // Flutter é a entrada padrão. A interface clássica continua disponível em /antigo.
 const flutterIndex = path.join(__dirname,'public','flutter','index.html');
+const buildIdFile = path.join(__dirname,'public','flutter','build-id.txt');
+const buildId = fs.existsSync(buildIdFile) ? fs.readFileSync(buildIdFile,'utf8').trim() : null;
+const versionedPath = buildId && /^[a-f0-9]{40}$/.test(buildId) ? `/ide-app/${buildId}/` : null;
 const abrirFlutter = (req,res) => {
   res.set('Cache-Control','no-store, must-revalidate');
   if (!fs.existsSync(flutterIndex)) return res.status(503).type('text/plain').send('A versão nova do IDE+ ainda não foi compilada. Utilize /antigo temporariamente.');
-  return res.redirect(302,'/flutter/index.html');
+  return res.redirect(302,versionedPath ? versionedPath+'index.html' : '/flutter/index.html');
 };
 app.get(['/', '/index.html', '/flutter', '/flutter/'], abrirFlutter);
 app.get(['/antigo','/antigo/','/antigo/index.html'], enviarInicial);
+if(versionedPath){
+  // A nova URL fica fora do escopo do service worker antigo /flutter/.
+  app.get('/flutter/index.html',abrirFlutter);
+  app.get('/ide-app',abrirFlutter);
+  app.use(versionedPath,express.static(path.join(__dirname,'public','flutter'),{
+    index:'index.html',
+    setHeaders:(res)=>res.set('Cache-Control','no-store, must-revalidate')
+  }));
+  app.get(/^\/ide-app\/[a-f0-9]{40}\/(?:index\.html)?$/,abrirFlutter);
+  app.use('/ide-app',(req,res)=>res.status(404).type('text/plain').send('Versão antiga. Abra o endereço principal do IDE+.'));
+}
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
   setHeaders: (res, f) => { if (/\.(html|js|css)$/.test(f)) res.set('Cache-Control', 'no-cache'); }

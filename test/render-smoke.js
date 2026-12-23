@@ -19,18 +19,20 @@ async function main(){
   console.log('Versão publicada: '+version.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80));
   const entrada=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(45000),headers:{'Cache-Control':'no-cache'}});
   assert.equal(entrada.status,302,'O endereço principal ainda não redireciona ao Flutter.');
-  assert.equal(entrada.headers.get('location'),'/flutter/index.html');
+  const destino=entrada.headers.get('location');
+  assert.ok(destino==='/flutter/index.html'||/^\/ide-app\/[a-f0-9]{40}\/index\.html$/.test(destino),'Destino inesperado');
+  const prefix=destino.replace(/index\.html$/,'');
   assert.ok((entrada.headers.get('cache-control')||'').includes('no-store'));
   console.log('Endereço principal: redirecionamento correto para o IDE+ Flutter.');
   await read('/antigo','text/html');
-  const page=await read('/flutter/index.html','text/html');
-  assert.ok(/<base\s+href=["']\/flutter\/["']/i.test(page),'Base Flutter incorreta');
+  const page=await read(destino,'text/html');
+  assert.ok(page.includes('href="'+prefix+'"')||page.includes("href='"+prefix+"'"),'Base Flutter incorreta');
   assert.ok(page.includes('flutter_bootstrap.js'),'Bootstrap ausente');
-  const boot=await read('/flutter/flutter_bootstrap.js','javascript');
+  const boot=await read(prefix+'flutter_bootstrap.js','javascript');
   assert.ok(boot.length>100,'Bootstrap vazio');
-  const manifest=JSON.parse(await read('/flutter/manifest.json','application/json'));
+  const manifest=JSON.parse(await read(prefix+'manifest.json','application/json'));
   assert.equal(manifest.short_name,'IDE+');
-  await read('/flutter/main.dart.js','javascript');
+  await read(prefix+'main.dart.js','javascript');
   const expected=process.env.EXPECTED_COMMIT;
   if(expected&&expected!==version){
     console.log('::warning::Render ainda não informa o commit desta execução. Confira o histórico de deploy.');

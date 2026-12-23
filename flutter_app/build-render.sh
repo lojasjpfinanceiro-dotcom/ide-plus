@@ -18,10 +18,12 @@ flutter pub get
 flutter analyze
 flutter test --dart-define=IDE_API_URL=https://example.com
 (cd "$ROOT" && node --check src/routes/nivel4.js && node --test test/avaliacoes.test.js)
-flutter build web --release --base-href /flutter/
+BUILD_ID="${RENDER_GIT_COMMIT:-$(git rev-parse HEAD)}"
+flutter build web --release --base-href "/ide-app/$BUILD_ID/" --pwa-strategy=none
 cd "$ROOT"
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
 mkdir -p public/flutter
 cp -a flutter_app/build/web/. public/flutter/
+printf '%s' "$BUILD_ID" > public/flutter/build-id.txt
 test -s public/flutter/index.html
 echo "Flutter pilot build ready at /flutter/index.html"
