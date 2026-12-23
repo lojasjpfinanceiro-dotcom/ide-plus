@@ -27,9 +27,10 @@ router.get('/', async (req, res) => {
   if (u.nivel === 1 && req.query.cidade_id && !(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidadeId,u.denominacao_id])).rowCount)
     throw erro(400,'Cidade inválida.');
   const tipo = TIPOS[req.query.tipo] ? req.query.tipo : null;
+  const extra=req.query.completo==='1'?`, i.criado_por, (${"EXISTS (SELECT 1 FROM pessoas x WHERE x.como_chegou_id=i.id) OR EXISTS (SELECT 1 FROM campanhas x WHERE x.tipo_trabalho_id=i.id) OR EXISTS (SELECT 1 FROM agenda_eventos x WHERE x.tipo_evento_id=i.id) OR EXISTS (SELECT 1 FROM visitas x WHERE x.tipo_visita_id=i.id)"}) AS em_uso`:'';
   const { rows } = await db.query(
     `SELECT i.id, i.tipo, i.nome, i.ativo, (i.cidade_id IS NULL) AS padrao,
-            (dz.item_id IS NOT NULL) AS desativado_na_cidade
+            (dz.item_id IS NOT NULL) AS desativado_na_cidade${extra}
        FROM config_itens i
        LEFT JOIN config_desativados dz ON dz.item_id = i.id AND dz.cidade_id = $2
       WHERE i.denominacao_id = $1
@@ -40,7 +41,7 @@ router.get('/', async (req, res) => {
   // Para os níveis 3 e 4 (e para uso em formulários) só vale o que está ativo
   const soAtivos = req.query.ativos === '1' || u.nivel >= 3;
   const itens=soAtivos ? rows.filter(r => r.ativo && !r.desativado_na_cidade) : rows;
-  res.json(req.query.completo==='1'?{tipos:TIPOS,itens}:itens);
+  res.json(req.query.completo==='1'?{tipos:TIPOS,itens:itens.map(({criado_por, ...i})=>({...i,pode_excluir:!i.em_uso && String(criado_por)===String(u.id) && (u.nivel===1?i.padrao:u.nivel===2&&!i.padrao&&pode(u,'config.gerenciar'))}))}:itens);
 });
 
 function podeMexer(u, item) {
@@ -78,8 +79,11 @@ router.put('/:id', exigirNivel(1, 2), async (req, res) => {
 router.delete('/:id', exigirNivel(1, 2), async (req, res) => {
   const item = await buscar(req);
   if (!item) return res.status(404).json({ erro: 'Item não encontrado.' });
-  if (!podeMexer(req.usuario, item)) return res.status(403).json({ erro: 'Você só exclui itens que você mesmo criou.' });
-  await db.query('DELETE FROM config_itens WHERE id = $1', [item.id]);
+  if (!podeMexer(req.usuario, item) || String(item.criado_por)!==String(req.usuario.id)) return res.status(403).json({ erro: 'Você só exclui itens que você mesmo criou.' });
+  try {
+    const result=await db.query(`DELETE FROM config_itens i WHERE i.id=$1 AND i.denominacao_id=$2 AND i.criado_por=$3 AND NOT (EXISTS (SELECT 1 FROM pessoas x WHERE x.como_chegou_id=i.id) OR EXISTS (SELECT 1 FROM campanhas x WHERE x.tipo_trabalho_id=i.id) OR EXISTS (SELECT 1 FROM agenda_eventos x WHERE x.tipo_evento_id=i.id) OR EXISTS (SELECT 1 FROM visitas x WHERE x.tipo_visita_id=i.id))`,[item.id,req.usuario.denominacao_id,req.usuario.id]);
+    if(!result.rowCount)return res.status(409).json({erro:'Opção vinculada a registros. Desative em vez de excluir.'});
+  } catch(e){if(e.code==='23503')return res.status(409).json({erro:'Opção vinculada a registros. Desative em vez de excluir.'});throw e;}
   res.json({ ok: true });
 });
 

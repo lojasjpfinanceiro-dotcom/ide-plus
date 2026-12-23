@@ -734,3 +734,35 @@ CREATE TABLE IF NOT EXISTS ide_limpeza_autorizacao (
  expira_em TIMESTAMPTZ NOT NULL, usado_em TIMESTAMPTZ,
  PRIMARY KEY(denominacao_id,cidade_id)
 );
+
+CREATE INDEX IF NOT EXISTS pessoas_como_chegou_id_idx ON pessoas(como_chegou_id);
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='pessoas'::regclass AND conname='pessoas_como_chegou_id_fkey' AND confdeltype='n') THEN
+  ALTER TABLE pessoas DROP CONSTRAINT pessoas_como_chegou_id_fkey;
+  ALTER TABLE pessoas ADD CONSTRAINT pessoas_como_chegou_id_fkey FOREIGN KEY (como_chegou_id) REFERENCES config_itens(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+ END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS campanhas_tipo_trabalho_id_idx ON campanhas(tipo_trabalho_id);
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='campanhas'::regclass AND conname='campanhas_tipo_trabalho_id_fkey' AND confdeltype='n') THEN
+  ALTER TABLE campanhas DROP CONSTRAINT campanhas_tipo_trabalho_id_fkey;
+  ALTER TABLE campanhas ADD CONSTRAINT campanhas_tipo_trabalho_id_fkey FOREIGN KEY (tipo_trabalho_id) REFERENCES config_itens(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+ END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS agenda_eventos_tipo_evento_id_idx ON agenda_eventos(tipo_evento_id);
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='agenda_eventos'::regclass AND conname='agenda_eventos_tipo_evento_id_fkey' AND confdeltype='n') THEN
+  ALTER TABLE agenda_eventos DROP CONSTRAINT agenda_eventos_tipo_evento_id_fkey;
+  ALTER TABLE agenda_eventos ADD CONSTRAINT agenda_eventos_tipo_evento_id_fkey FOREIGN KEY (tipo_evento_id) REFERENCES config_itens(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+ END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS visitas_tipo_visita_id_idx ON visitas(tipo_visita_id);
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='visitas'::regclass AND conname='visitas_tipo_visita_id_fkey' AND confdeltype='n') THEN
+  ALTER TABLE visitas DROP CONSTRAINT visitas_tipo_visita_id_fkey;
+  ALTER TABLE visitas ADD CONSTRAINT visitas_tipo_visita_id_fkey FOREIGN KEY (tipo_visita_id) REFERENCES config_itens(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+ END IF;
+END $$;

@@ -702,6 +702,18 @@ test('Cadastros auxiliares: consulta única preserva escopo e formato legado',as
  const completo=await api('/config?completo=1',fixture.pastor);
  assert.equal(lista.status,200);
  assert.equal(completo.status,200);
- assert.deepEqual(completo.data.itens,lista.data);
+ assert.deepEqual(completo.data.itens.map(({em_uso,pode_excluir,...i})=>i),lista.data);
  assert.equal(completo.data.tipos.COMO_CHEGOU,'Como chegou');
+});
+
+test('Cadastro auxiliar: exclusão individual sem vínculo e proteção de origem',async()=>{
+ const unused=await insert("INSERT INTO config_itens(denominacao_id,cidade_id,tipo,nome,criado_por) VALUES($1,$2,'COMO_CHEGOU','Sem movimento',$3)",[fixture.d,fixture.city,fixture.pastor]);
+ const used=await insert("INSERT INTO config_itens(denominacao_id,cidade_id,tipo,nome,criado_por) VALUES($1,$2,'COMO_CHEGOU','Com movimento',$3)",[fixture.d,fixture.city,fixture.pastor]);
+ await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,como_chegou_id) VALUES($1,$2,'Vínculo protegido',$3)",[fixture.d,fixture.city,used]);
+ const r=await api('/config?completo=1',fixture.pastor);
+ assert.equal(r.data.itens.find(i=>String(i.id)===String(unused)).pode_excluir,true);
+ assert.equal(r.data.itens.find(i=>String(i.id)===String(used)).pode_excluir,false);
+ assert.equal((await api('/config/'+fixture.origin,fixture.pastor,'DELETE')).status,403);
+ assert.equal((await api('/config/'+used,fixture.pastor,'DELETE')).status,409);
+ assert.equal((await api('/config/'+unused,fixture.pastor,'DELETE')).status,200);
 });

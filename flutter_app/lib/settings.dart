@@ -75,6 +75,11 @@ class _SettingsPageState extends State<SettingsPage>{
     if(widget.onReset!=null)await widget.onReset!();
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Limpeza concluída.')));
   }
+  Future<void> removeItem(Map<String,dynamic> i)async{
+    if(!canManage||i['pode_excluir']!=true||busy||loading)return;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Excluir opção'),content:Text('Excluir definitivamente "${i['nome']}"? Esta opção não possui registros vinculados.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Excluir'))]));
+    if(mounted&&ok==true)await change('/config/${i['id']}','DELETE',null);
+  }
   Future<void> toggle(Map<String,dynamic> i)async{
     if(!canManage)return;
     if(level==2&&i['padrao']==true){
@@ -100,20 +105,25 @@ class _SettingsPageState extends State<SettingsPage>{
     if(loading&&!loaded&&widget.auxiliary)const Padding(padding:EdgeInsets.all(12),child:Text('Carregando cadastros…')),
     if(loading&&loaded)const Text('Atualizando a lista…'),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:busy||loading?null:load,child:const Text('Tentar novamente'))],
-    if(widget.auxiliary&&loaded)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(spacing:8,runSpacing:8,alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        Text(t.value.toString(),style:Theme.of(context).textTheme.titleMedium),
-        if(canManage)OutlinedButton.icon(onPressed:busy||loading?null:()=>edit(t.key),icon:const Icon(Icons.add),label:const Text('Adicionar')),
-      ]),
-      if(!items.any((i)=>i['tipo']==t.key))const Text('Nenhuma opção cadastrada.'),
-      for(final i in items.where((i)=>i['tipo']==t.key))Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        const Divider(),
-        ListTile(contentPadding:EdgeInsets.zero,title:Text(i['nome']?.toString()??'',style:TextStyle(decoration:active(i)?null:TextDecoration.lineThrough)),
-          subtitle:Text('${i['padrao']==true?'Padrão da denominação':'Da cidade'} · ${active(i)?'Ativo':'Inativo'}'),
-          trailing:canManage&&own(i)?IconButton(tooltip:'Alterar nome',onPressed:busy||loading?null:()=>edit(t.key,i),icon:const Icon(Icons.edit_outlined)):null),
-        if(canManage&&(own(i)||i['ativo']==true))Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy||loading?null:()=>toggle(i),child:Text(active(i)?'Desativar':'Ativar'))),
-      ]),
-    ])))),
+    if(widget.auxiliary&&loaded)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:8),child:Card(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:const BorderSide(color:Color(0xFFE1E7EF))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),decoration:const BoxDecoration(color:Color(0xFFEDF2F9),borderRadius:BorderRadius.vertical(top:Radius.circular(12))),child:Row(children:[
+        Expanded(child:Text(t.value.toString(),style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700,color:Color(0xFF13294B)))),
+        if(canManage)FilledButton.icon(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:busy||loading?null:()=>edit(t.key),icon:const Icon(Icons.add,size:16),label:const Text('Adicionar')),
+      ])),
+      if(!items.any((i)=>i['tipo']==t.key))const Padding(padding:EdgeInsets.all(12),child:Text('Nenhuma opção cadastrada.')),
+      for(final i in items.where((i)=>i['tipo']==t.key))...[
+        const Divider(height:1),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(i['nome']?.toString()??'',style:TextStyle(fontSize:14,fontWeight:FontWeight.w600,decoration:active(i)?null:TextDecoration.lineThrough)),
+          Text('${i['padrao']==true?'Padrão da denominação':'Da cidade'} · ${active(i)?'Ativo':'Inativo'}',style:TextStyle(fontSize:12,color:active(i)?const Color(0xFF475569):Colors.grey.shade700)),
+          if(canManage)Align(alignment:Alignment.centerRight,child:Wrap(spacing:4,runSpacing:0,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            if(own(i))IconButton(tooltip:'Alterar nome',visualDensity:VisualDensity.compact,onPressed:busy||loading?null:()=>edit(t.key,i),icon:const Icon(Icons.edit_outlined,size:19)),
+            if(own(i)||i['ativo']==true)TextButton(style:TextButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:busy||loading?null:()=>toggle(i),child:Text(active(i)?'Desativar':'Ativar')),
+            if(i['pode_excluir']==true)IconButton(tooltip:'Excluir',visualDensity:VisualDensity.compact,color:Theme.of(context).colorScheme.error,onPressed:busy||loading?null:()=>removeItem(i),icon:const Icon(Icons.delete_outline,size:19)),
+          ])),
+        ])),
+      ],
+    ]))),
     if(widget.auxiliary)const Text('Para preservar os cadastros vinculados, opções que não são mais utilizadas podem ser desativadas.'),
   ]);
 }

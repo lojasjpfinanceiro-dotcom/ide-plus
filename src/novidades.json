@@ -161,5 +161,20 @@
     ],
     "descricao": "Pessoas permanece no menu pastoral; Primeiros passos fica no Início; Organograma fica no menu; Sair fica na barra superior. Novidades pendentes ficam na faixa amarela e o histórico no menu quando não há pendências.",
     "como_usar": "Utilize o menu para os módulos e os atalhos da barra superior para ações rápidas. No modo gestor, volte à presidência pela faixa inferior."
+  },
+  {
+    "id": "auxiliares-compactos-exclusao-20261223",
+    "data": "2026-12-23",
+    "titulo": "Cadastros auxiliares compactos",
+    "modulo": "Cadastros auxiliares",
+    "rota": "cadastros-auxiliares",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Listas compactas com ações próximas ao registro. Opções próprias sem vínculos podem ser excluídas individualmente.",
+    "como_usar": "Abra Cadastros auxiliares. Use a lixeira quando disponível. Opções vinculadas podem ser desativadas conforme as permissões."
   }
 ]
