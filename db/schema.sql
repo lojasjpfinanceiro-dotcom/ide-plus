@@ -694,3 +694,18 @@ DROP TRIGGER IF EXISTS fornecedor_auditoria_trg ON cobrancas;
 CREATE TRIGGER fornecedor_auditoria_trg AFTER INSERT OR UPDATE OR DELETE ON cobrancas FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
 DROP TRIGGER IF EXISTS fornecedor_auditoria_senha_trg ON usuarios;
 CREATE TRIGGER fornecedor_auditoria_senha_trg AFTER UPDATE OF senha_hash ON usuarios FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
+
+-- Atuação delegada e auditoria de operações administrativas.
+CREATE TABLE IF NOT EXISTS ide_delegacoes (
+ id UUID PRIMARY KEY, presidente_id BIGINT NOT NULL, gestor_id BIGINT NOT NULL,
+ denominacao_id BIGINT NOT NULL, cidade_id BIGINT NOT NULL,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), expira_em TIMESTAMPTZ NOT NULL,
+ encerrado_em TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS ide_delegacao_auditoria (
+ id BIGSERIAL PRIMARY KEY, delegacao_id UUID NOT NULL REFERENCES ide_delegacoes(id),
+ presidente_id BIGINT NOT NULL, gestor_id BIGINT NOT NULL, cidade_id BIGINT NOT NULL,
+ metodo TEXT NOT NULL, rota TEXT NOT NULL, status_http INT,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ide_delegacao_auditoria_sessao_idx ON ide_delegacao_auditoria(delegacao_id,id);

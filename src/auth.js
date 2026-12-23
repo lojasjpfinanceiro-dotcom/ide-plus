@@ -41,11 +41,37 @@ async function autenticar(req, res, next) {
             d.status AS denominacao_status
        FROM usuarios u LEFT JOIN denominacoes d ON d.id = u.denominacao_id
       WHERE u.id = $1`, [dados.id]);
-  const u = rows[0];
+  let u = rows[0];
   if (!u || !u.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
   if (u.nivel===0 && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
   if (u.nivel > 0 && u.denominacao_status !== 'ATIVO') {
     return res.status(403).json({ erro: 'Acesso suspenso. Fale com o administrador do IDE+.' });
+  }
+
+  // A identidade real permanece na sessão assinada; o gestor só define o escopo efetivo.
+  if (dados.delegacao) {
+    const caminho = req.originalUrl.split('?')[0].replace(/\/+$/, '');
+    if (u.nivel !== 1 || u.trocar_senha || !process.env.JWT_SECRET)
+      return res.status(403).json({erro:'Delegação não autorizada.'});
+    const ator = u;
+    const alvo = (await consultaAuth(
+      `SELECT g.id,g.nivel,g.nome,g.email,g.telefone,g.denominacao_id,g.cidade_id,g.cargo_id,g.ativo,g.trocar_senha,g.sessao_versao,
+        $2::text AS denominacao_status
+       FROM ide_delegacoes s JOIN usuarios g ON g.id=s.gestor_id
+       WHERE s.id=$1 AND s.presidente_id=$3 AND s.denominacao_id=$4 AND s.encerrado_em IS NULL AND s.expira_em>NOW()
+       AND g.denominacao_id=$4 AND g.cidade_id=s.cidade_id AND g.nivel=2 AND g.ativo AND NOT g.trocar_senha
+       AND (g.criado_por=$3 OR EXISTS(SELECT 1 FROM cidades c WHERE c.id=g.cidade_id AND c.denominacao_id=$4 AND c.responsavel_id=g.id))`,
+      [dados.delegacao,ator.denominacao_status,ator.id,ator.denominacao_id])).rows[0];
+    if(!alvo) return res.status(403).json({erro:'Modo gestor expirado ou indisponível. Volte à presidência.'});
+    if ((caminho==='/api/auth/me' && req.method!=='GET') || caminho.startsWith('/api/nivel4/push/') || (caminho.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/encerrar-delegacao'].includes(caminho)))
+      return res.status(403).json({erro:'Esta ação não está disponível no modo gestor.'});
+    if(!['GET','HEAD','OPTIONS'].includes(req.method) && caminho!=='/api/auth/encerrar-delegacao'){
+      const registro=(await consultaAuth(
+        'INSERT INTO ide_delegacao_auditoria(delegacao_id,presidente_id,gestor_id,cidade_id,metodo,rota) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+        [dados.delegacao,ator.id,alvo.id,alvo.cidade_id,req.method,caminho.slice(0,500)])).rows[0];
+      res.once('finish',()=>consultaAuth('UPDATE ide_delegacao_auditoria SET status_http=$2 WHERE id=$1',[registro.id,res.statusCode]).catch(()=>console.error('[delegacao] auditoria de resultado indisponível')));
+    }
+    u={...alvo,delegacao:{id:dados.delegacao,presidente_id:ator.id,presidente_nome:ator.nome}};
   }
 
   // Senha provisória: antes de qualquer coisa, a pessoa precisa criar a própria senha

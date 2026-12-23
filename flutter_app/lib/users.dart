@@ -67,13 +67,13 @@ class _UsersPageState extends State<UsersPage> {
         if(canManage) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:const Text('Novo usuário')),
       ]),
       const SizedBox(height:12),
-      const Text('Gerencie o cadastro único de acesso de cada pessoa.'),
+      const Text('Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
       TextField(controller:search,onChanged:(_) => setState(() {}),decoration:const InputDecoration(labelText:'Pesquisar nome, cargo, cidade ou documento',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:const Text('Todos'),selected:filterLevel == null,onSelected:(_) => setState(() { filterLevel = null; })),
-        for(final n in [1,2,3,4].where((n) => level == 1 || n > level))
+        for(final n in [1,2,3,4].where((n) => level == 1 ? n <= 2 : n == level + 1))
           ChoiceChip(label:Text(userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
       ]),
       const SizedBox(height:12),
@@ -197,7 +197,7 @@ class _UserFormState extends State<UserForm> {
   int get manager => userLevel(widget.profile['nivel']);
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
-  List<int> get levels => [1,2,3,4].where((n) => manager == 1 || n > manager).toList();
+  List<int> get levels => [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
   List<Map<String,dynamic>> get availableCargos => roleRows.where((c) =>
     (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
     (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&

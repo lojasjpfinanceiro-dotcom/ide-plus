@@ -167,6 +167,9 @@ class _SessionPageState extends State<SessionPage> {
   final confirmPassword = TextEditingController();
   final form = GlobalKey<FormState>();
   Map<String, dynamic>? profile;
+  String? presidentToken;
+  bool get delegated => profile?['delegacao'] != null;
+  bool switchingContext = false;
   Map<String, dynamic>? summary;
   int sessionGeneration = 0;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
@@ -291,7 +294,8 @@ class _SessionPageState extends State<SessionPage> {
       return api.request(path,method:method,body:body);
     }
     try{
-      if(devicePush.enabled){await devicePush.disable(request);}else{await devicePush.enable(request);}
+      if(delegated){await returnToPresident();return;}
+    if(devicePush.enabled){await devicePush.disable(request);}else{await devicePush.enable(request);}
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(devicePush.enabled?'Notificações ativadas neste dispositivo.':'Notificações desativadas.')));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>pushBusy=false);}
@@ -307,6 +311,7 @@ class _SessionPageState extends State<SessionPage> {
     }
     sessionGeneration++;
     api.token = null;
+    presidentToken = null;
     password.clear();
     newPassword.clear();
     confirmPassword.clear();
@@ -437,6 +442,47 @@ class _SessionPageState extends State<SessionPage> {
       if(agendaMode){initialAgendaToday=false;initialAgendaType='TODOS';avisosNavigation++;}
     });
   }
+  void resetContextViews(){
+    peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;studyMode=false;campaignsMode=false;reportsMode=false;settingsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;
+    summary=null;summaryError=null;loadingSummary=false;
+  }
+  Future<void> chooseLocalManager() async {
+    if(level!=1||switchingContext)return;
+    final session=api.token;
+    setState(()=>switchingContext=true);
+    try {
+      final rows=await api.readList('/auth/gestores-locais');
+      if(!mounted||api.token!=session)return;
+      final selected=await showDialog<String>(context:context,builder:(_)=>LocalManagerPicker(rows:rows));
+      if(!mounted||api.token!=session||selected==null)return;
+      final result=await api.request('/auth/delegar',method:'POST',body:{'gestor_id':selected});
+      if(!mounted||api.token!=session)return;
+      final token=result['token'];
+      if(token is! String||token.isEmpty)throw const ApiFailure('Sessão de gestão não retornada.');
+      presidentToken=session;
+      api.token=token;
+      try{
+        final local=await api.request('/auth/me');
+        if(!mounted||api.token!=token)return;
+        if(local['delegacao']==null)throw const ApiFailure('Contexto de gestão inválido.');
+        setState((){profile=local;resetContextViews();});
+        unawaited(loadSummary());
+      }catch(e){if(api.token==token){api.token=session;presidentToken=null;}rethrow;}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>switchingContext=false);}
+  }
+  Future<void> returnToPresident() async {
+    final original=presidentToken;
+    if(original==null||switchingContext)return;
+    setState(()=>switchingContext=true);
+    try{await api.request('/auth/encerrar-delegacao',method:'POST');}catch(_){/* retorno também após expiração */}
+    if(!mounted)return;
+    api.token=original;
+    presidentToken=null;
+    setState((){profile=null;resetContextViews();});
+    await loadProfile();
+    if(mounted)setState(()=>switchingContext=false);
+  }
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -446,8 +492,10 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
+    if(level==1) ListTile(leading:const Icon(Icons.switch_account_outlined),title:const Text('Atuar como gestor local'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);chooseLocalManager();}),
+    if(delegated) ListTile(leading:const Icon(Icons.arrow_back),title:const Text('Voltar à presidência'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);returnToPresident();}),
     if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);openSystemOverview();}),
-    if(level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
+    if(!delegated&&level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
@@ -478,7 +526,7 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('Configurações'), selected: settingsMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { settingsMode = true; profileMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
-    ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
+    if(!delegated) ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     const Divider(),
     ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
@@ -502,6 +550,7 @@ class _SessionPageState extends State<SessionPage> {
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
       drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
+      bottomNavigationBar: delegated ? SafeArea(child:Material(color:const Color(0xFFFFE0B2),child:ListTile(dense:true,title:Text('Modo gestor local · ${profile?['cidade'] ?? ''}'),subtitle:Text('${profile?['nome'] ?? ''} · Presidência em atuação'),trailing:TextButton(onPressed:switchingContext?null:returnToPresident,child:const Text('Voltar'))))) : null,
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
@@ -556,5 +605,26 @@ class _SessionPageState extends State<SessionPage> {
     if (forcePassword) return passwordScreen();
     if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),actions:[if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     return dashboard();
+  }
+}
+
+class LocalManagerPicker extends StatefulWidget {
+  const LocalManagerPicker({super.key,required this.rows});
+  final List<Map<String,dynamic>> rows;
+  @override
+  State<LocalManagerPicker> createState()=>_LocalManagerPickerState();
+}
+class _LocalManagerPickerState extends State<LocalManagerPicker>{
+  String query='';
+  @override
+  Widget build(BuildContext context){
+    final list=widget.rows.where((r)=>[r['nome'],r['cidade'],r['estado']].any((v)=>v.toString().toLowerCase().contains(query))).toList();
+    return AlertDialog(title:const Text('Atuar como gestor local'),content:SizedBox(width:480,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      TextField(decoration:const InputDecoration(labelText:'Buscar cidade ou gestor',prefixIcon:Icon(Icons.search)),onChanged:(v)=>setState(()=>query=v.trim().toLowerCase())),
+      const SizedBox(height:8),
+      Flexible(child:list.isEmpty?const Padding(padding:EdgeInsets.all(12),child:Text('Nenhum gestor local disponível.')):ListView(shrinkWrap:true,children:[
+        for(final r in list) ListTile(title:Text(r['nome'].toString()),subtitle:Text("${r['cidade']} · ${r['estado']}"),onTap:()=>Navigator.pop(context,r['id'].toString()))
+      ]))
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar'))]);
   }
 }

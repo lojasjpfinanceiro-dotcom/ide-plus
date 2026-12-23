@@ -85,6 +85,31 @@ router.post('/fornecedor/redefinir',async(req,res)=>{
  res.json({ok:true});
 });
 
+const jwtDelegacao=require('jsonwebtoken');
+const {randomUUID}=require('node:crypto');
+const gestoresSQL=`SELECT g.id,g.nome,g.cidade_id,c.nome AS cidade,c.estado
+  FROM usuarios g JOIN cidades c ON c.id=g.cidade_id AND c.denominacao_id=g.denominacao_id
+  WHERE g.denominacao_id=$1 AND g.nivel=2 AND g.ativo AND NOT g.trocar_senha
+  AND (g.criado_por=$2 OR c.responsavel_id=g.id)`;
+router.get('/gestores-locais',autenticar,async(req,res)=>{
+  if(req.usuario.nivel!==1)return res.status(403).json({erro:'Exclusivo da presidência.'});
+  res.json((await consultaLogin(gestoresSQL+' ORDER BY c.nome,g.nome',[req.usuario.denominacao_id,req.usuario.id])).rows);
+});
+router.post('/delegar',autenticar,async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel!==1||!process.env.JWT_SECRET)return res.status(403).json({erro:'Delegação não autorizada.'});
+  if(!/^[1-9]\d*$/.test(String(req.body.gestor_id)))return res.status(400).json({erro:'Selecione o gestor.'});
+  const g=(await consultaLogin(gestoresSQL+' AND g.id=$3',[u.denominacao_id,u.id,req.body.gestor_id])).rows[0];
+  if(!g)return res.status(404).json({erro:'Gestor indisponível.'});
+  const id=randomUUID();
+  await consultaLogin("INSERT INTO ide_delegacoes(id,presidente_id,gestor_id,denominacao_id,cidade_id,expira_em) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '1 hour')",[id,u.id,g.id,u.denominacao_id,g.cidade_id]);
+  res.json({token:jwtDelegacao.sign({id:u.id,sv:u.sessao_versao||0,delegacao:id},process.env.JWT_SECRET,{expiresIn:'1h'})});
+});
+router.post('/encerrar-delegacao',autenticar,async(req,res)=>{
+  if(!req.usuario.delegacao)return res.status(403).json({erro:'Nenhuma delegação ativa.'});
+  await consultaLogin('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE id=$1 AND presidente_id=$2',[req.usuario.delegacao.id,req.usuario.delegacao.presidente_id]);
+  res.json({ok:true});
+});
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
   const extra=(await consultaLogin(

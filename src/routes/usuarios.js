@@ -16,7 +16,7 @@ function escopo(u, alias = 'u') {
     params: [u.denominacao_id, u.id]
   };
   return {
-    sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel = $3 AND ${alias}.criado_por = $4`,
+    sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel = $3 AND (${alias}.criado_por = $4 OR (${alias}.nivel = 3 AND EXISTS (SELECT 1 FROM cidades c WHERE c.id = $2 AND c.denominacao_id = $1 AND c.responsavel_id = $4) AND NOT EXISTS (SELECT 1 FROM usuarios gestor WHERE gestor.id = ${alias}.criado_por AND gestor.denominacao_id = $1 AND gestor.cidade_id = $2 AND gestor.nivel = 2)))`,
     params: [u.denominacao_id, u.cidade_id, u.nivel + 1, u.id]
   };
 }
