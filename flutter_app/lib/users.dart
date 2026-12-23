@@ -102,10 +102,11 @@ class _UsersPageState extends State<UsersPage> {
 }
 
 class ExistingPersonPicker extends StatefulWidget {
-  const ExistingPersonPicker({super.key,required this.read,required this.request,required this.users});
+  const ExistingPersonPicker({super.key,required this.read,required this.request,required this.users,this.manualLabel='Cadastro manual'});
   final UserList read;
   final UserRequest request;
   final List<Map<String,dynamic>> users;
+  final String manualLabel;
   @override
   State<ExistingPersonPicker> createState() => _ExistingPersonPickerState();
 }
@@ -171,7 +172,7 @@ class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
       ]))),
     ])),
     actions:[TextButton(onPressed:choosing ? null : () => Navigator.pop(context),child:const Text('Cancelar')),
-      FilledButton(onPressed:choosing ? null : () => Navigator.pop(context,<String,dynamic>{}),child:const Text('Cadastro manual'))],
+      FilledButton(onPressed:choosing ? null : () => Navigator.pop(context,<String,dynamic>{}),child:Text(widget.manualLabel))],
   ));
 }
 
