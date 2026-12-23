@@ -692,6 +692,12 @@ test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e l
  assert.equal((await db.query('SELECT id FROM congregacoes WHERE id=$1',[g])).rowCount,0);
  assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
  const nova=await api('/config/limpeza/solicitacoes',pastor,'POST',{motivo:'Nova limpeza independente'});assert.equal(nova.status,200);assert.notEqual(nova.data.id,req.data.id);
+ assert.equal((await api('/config/limpeza/solicitacoes/'+nova.data.id+'/acao',pastor,'POST',{acao:'DESISTIR'})).status,200);
+ assert.equal((await api('/config/limpeza/solicitacoes/'+nova.data.id,pres,'PUT',{decisao:'AUTORIZADA'})).status,409);
+ const terceira=await api('/config/limpeza/solicitacoes',pastor,'POST',{motivo:'Teste de desistência após aprovação'});assert.equal(terceira.status,200);
+ assert.equal((await api('/config/limpeza/solicitacoes/'+terceira.data.id,pres,'PUT',{decisao:'AUTORIZADA'})).status,200);
+ assert.equal((await api('/config/limpeza/solicitacoes/'+terceira.data.id+'/acao',pastor,'POST',{acao:'DESISTIR'})).status,200);
+ assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
  assert.equal((await db.query('SELECT id FROM usuarios WHERE id=$1',[pastor])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM cidades WHERE id=$1',[c1])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM pessoas WHERE id=$1',[p2])).rowCount,1);

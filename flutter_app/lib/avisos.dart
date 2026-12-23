@@ -16,7 +16,14 @@ class _AvisosDialogState extends State<AvisosDialog>{
   bool loading=true;
   List<Map<String,dynamic>> requests=[];
   String? requestError;
-  bool requestBusy=false,requestLoading=false;
+  bool requestBusy=false,requestLoading=false,history=false;
+  bool pending(Map<String,dynamic> r)=>widget.level==1?r['situacao']=='PENDENTE':(['PENDENTE','AUTORIZADA'].contains(r['situacao'])||(r['situacao']=='RECUSADA'&&r['ciente_em']==null));
+  Future<void> mark(Map<String,dynamic> r,String action)async{
+    if(requestBusy)return;
+    if(action=='DESISTIR'){final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Desistir da limpeza?'),content:const Text('A solicitação e sua autorização serão encerradas. Nenhum dado será apagado.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Desistir'))]));if(!mounted||ok!=true)return;}
+    setState(()=>requestBusy=true);
+    try{await widget.request('/config/limpeza/solicitacoes/${r['id']}/acao','POST',{'acao':action});await loadRequests();}catch(e){if(mounted)setState(()=>requestError=e.toString());}finally{if(mounted)setState(()=>requestBusy=false);}
+  }
   bool get canReview=>!widget.delegated&&[1,2].contains(widget.level);
   Future<void> loadRequests()async{
     if(!canReview||requestLoading)return;
@@ -32,9 +39,11 @@ class _AvisosDialogState extends State<AvisosDialog>{
   }
   Widget requestCard(Map<String,dynamic> r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('Limpeza geral · ${r['cidade']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${r['pastor']} · ${r['situacao']}'),Text(r['motivo'].toString()),
-    if(r['contagem'] is Map)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Registros previstos'),children:[for(final e in (r['contagem'] as Map).entries)Text('${e.key}: ${e.value}')]),
+    if(r['contagem'] is Map)ExpansionTile(tilePadding:EdgeInsets.zero,onExpansionChanged:(open){if(open&&widget.level==1&&r['situacao']=='PENDENTE'&&r['visualizado_em']==null)mark(r,'VISUALIZAR');},title:Text(widget.level==1&&r['situacao']=='PENDENTE'&&r['visualizado_em']==null?'Registros previstos · Nova':'Registros previstos'),children:[for(final e in (r['contagem'] as Map).entries)Text('${e.key}: ${e.value}')]),
     if(widget.level==1&&r['situacao']=='PENDENTE')Wrap(spacing:8,children:[OutlinedButton(onPressed:requestBusy?null:()=>decide(r,'RECUSADA'),child:const Text('Recusar')),FilledButton(onPressed:requestBusy?null:()=>decide(r,'AUTORIZADA'),child:const Text('Autorizar'))]),
-    if(widget.level==2&&r['situacao']=='AUTORIZADA')TextButton(onPressed:()=>Navigator.pop(context,'LIMPEZA'),child:const Text('Ir para limpeza')),
+    if(widget.level==2&&r['situacao']=='AUTORIZADA')FilledButton(onPressed:requestBusy?null:()=>Navigator.pop(context,'LIMPEZA'),child:const Text('Prosseguir com a limpeza')),
+    if(widget.level==2&&['PENDENTE','AUTORIZADA'].contains(r['situacao']))TextButton(onPressed:requestBusy?null:()=>mark(r,'DESISTIR'),child:const Text('Desistir da limpeza')),
+    if(widget.level==2&&r['situacao']=='RECUSADA'&&r['ciente_em']==null)TextButton(onPressed:requestBusy?null:()=>mark(r,'CIENTE'),child:const Text('Estou ciente')),
   ])));
   int count(String key)=>int.tryParse(data?[key]?.toString()??'')??0;
   @override
@@ -62,7 +71,7 @@ class _AvisosDialogState extends State<AvisosDialog>{
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     const Text('Pendências e compromissos calculados com os registros atuais da sua área de acesso.'),
-    if(canReview)...[const SizedBox(height:10),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],if(!requestLoading&&requestError==null&&requests.isEmpty)const Text('Nenhuma solicitação de limpeza encontrada.'),for(final r in requests)requestCard(r)],
+    if(canReview)...[const SizedBox(height:10),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],Row(children:[ChoiceChip(label:const Text('Pendentes'),selected:!history,onSelected:(_)=>setState(()=>history=false)),const SizedBox(width:8),ChoiceChip(label:const Text('Histórico'),selected:history,onSelected:(_)=>setState(()=>history=true))]),if(!requestLoading&&requestError==null&&!requests.any((r)=>pending(r)!=history))Text(history?'Nenhum histórico.':'Nenhuma pendência de limpeza.'),for(final r in requests.where((r)=>pending(r)!=history))requestCard(r)],
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading&&error==null&&data!=null)...[

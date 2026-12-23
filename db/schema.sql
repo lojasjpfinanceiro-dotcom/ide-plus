@@ -778,3 +778,11 @@ ALTER TABLE ide_limpeza_autorizacao ADD COLUMN IF NOT EXISTS solicitacao_id UUID
 -- Autorizações antecipadas não são válidas no fluxo por solicitação.
 ALTER TABLE ide_limpeza_previa ADD COLUMN IF NOT EXISTS solicitacao_id UUID;
 UPDATE ide_limpeza_autorizacao SET expira_em=NOW() WHERE solicitacao_id IS NULL AND usado_em IS NULL AND expira_em>NOW();
+
+ALTER TABLE ide_limpeza_solicitacoes ADD COLUMN IF NOT EXISTS visualizado_em TIMESTAMPTZ;
+ALTER TABLE ide_limpeza_solicitacoes ADD COLUMN IF NOT EXISTS ciente_em TIMESTAMPTZ;
+ALTER TABLE ide_limpeza_solicitacoes ADD COLUMN IF NOT EXISTS desistido_em TIMESTAMPTZ;
+ALTER TABLE ide_limpeza_solicitacoes ADD COLUMN IF NOT EXISTS executado_em TIMESTAMPTZ;
+UPDATE ide_limpeza_solicitacoes s SET executado_em=a.usado_em FROM ide_limpeza_autorizacao a WHERE a.solicitacao_id=s.id AND a.usado_em IS NOT NULL AND s.executado_em IS NULL;
+DROP INDEX IF EXISTS ide_limpeza_solicitacao_pendente;
+CREATE UNIQUE INDEX ide_limpeza_solicitacao_pendente ON ide_limpeza_solicitacoes(denominacao_id,cidade_id,pastor_id) WHERE estado='PENDENTE' AND desistido_em IS NULL;

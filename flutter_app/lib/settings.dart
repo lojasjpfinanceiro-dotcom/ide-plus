@@ -204,13 +204,22 @@ class _PresidentialResetState extends State<PresidentialReset>{
  String? notice,requestId,status;
  @override
  void initState(){super.initState();widget.updates?.addListener(syncStatus);syncStatus();}
- void syncStatus(){if(!mounted||widget.level!=2||!geral)return;final rows=widget.updates?.value??[];final match=rows.where((r)=>requestId!=null?r['id']==requestId:['PENDENTE','AUTORIZADA'].contains(r['situacao'])).firstOrNull;if(match==null)return;setState((){requestId=match['id'].toString();status=match['situacao'].toString();notice=status=='AUTORIZADA'?'Autorizado pelo pastor presidente.':status=='RECUSADA'?'Solicitação recusada pelo pastor presidente.':status=='PENDENTE'?'Aguardando autorização do pastor presidente.':'Autorização encerrada.';});}
+ void syncStatus(){if(!mounted||widget.level!=2||!geral)return;final rows=widget.updates?.value??[];final match=rows.where((r)=>requestId!=null?r['id']==requestId:['PENDENTE','AUTORIZADA'].contains(r['situacao'])).firstOrNull;if(match==null)return;setState((){requestId=match['id'].toString();status=match['situacao'].toString();if(status!='AUTORIZADA')preview=null;notice=status=='AUTORIZADA'?'Autorizado pelo pastor presidente.':status=='RECUSADA'?'Solicitação recusada pelo pastor presidente.':status=='PENDENTE'?'Aguardando autorização do pastor presidente.':'Autorização encerrada.';});}
  Map<String,dynamic>? preview;
  bool busy=false;
  String? error;
  bool get geral=>widget.mode=='GERAL';
  @override
  void dispose(){widget.updates?.removeListener(syncStatus);senha.dispose();confirmacao.dispose();motivo.dispose();super.dispose();}
+ Future<void> desistir()async{
+  if(busy||requestId==null)return;
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Desistir da limpeza?'),content:const Text('A autorização será encerrada e nenhum registro será excluído.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Desistir'))]));
+  if(!mounted||ok!=true)return;
+  setState(()=>busy=true);
+  try{await widget.request('/config/limpeza/solicitacoes/$requestId/acao','POST',{'acao':'DESISTIR'});if(mounted)setState((){status='CANCELADA';notice='Solicitação cancelada.';preview=null;senha.clear();confirmacao.clear();});}
+  catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
  Future<void> solicitar()async{
   if(busy||motivo.text.trim().length<5)return;
   setState((){busy=true;error=null;notice=null;});
@@ -256,7 +265,8 @@ class _PresidentialResetState extends State<PresidentialReset>{
  if(busy)const LinearProgressIndicator(),
  ]))),
  actions:[
- TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
+ TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Fechar')),
+ if(geral&&widget.level==2&&['PENDENTE','AUTORIZADA'].contains(status))TextButton(onPressed:busy?null:desistir,child:const Text('Desistir da limpeza')),
  if(preview==null)FilledButton(onPressed:busy||(geral&&widget.level==2&&status!='AUTORIZADA')?null:loadPreview,child:const Text('Revisar registros')),
  if(preview!=null)TextButton(onPressed:busy?null:loadPreview,child:const Text('Atualizar prévia')),
  if(preview!=null)FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:busy||confirmacao.text!=preview!['frase']||senha.text.isEmpty?null:execute,child:const Text('Excluir definitivamente'))

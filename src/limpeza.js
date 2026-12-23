@@ -55,7 +55,7 @@ async function plano(c,u,m){
 async function contar(c,p){const out={};for(const {t,w,v} of p)out[t]=Number((await c.query('SELECT count(*)::int AS n FROM '+t+' WHERE '+w,v)).rows[0].n);return out;}
 async function verificarAutorizacao(c,u,m,lock=false){
  if(u.nivel!==2||m!=='GERAL')return;
- const q=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em"+(lock?' FOR UPDATE OF a,s':''),[u.denominacao_id,u.cidade_id,u.id]);
+ const q=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.desistido_em IS NULL AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em"+(lock?' FOR UPDATE OF a,s':''),[u.denominacao_id,u.cidade_id,u.id]);
  if(!q.rowCount)throw erro(403,'Solicite uma nova autorização ao pastor presidente pelo sininho.');
  return q.rows[0].solicitacao_id;
 }
@@ -101,6 +101,7 @@ async function executar(u,b){
  if(m==='GERAL'&&u.nivel===2)await c.query('UPDATE ide_limpeza_autorizacao SET usado_em=NOW() WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3',[u.denominacao_id,u.cidade_id,u.id]);
  await c.query('UPDATE ide_limpeza_previa SET usado_em=NOW() WHERE id=$1',[b.chave]);
  await c.query('INSERT INTO ide_limpeza_auditoria(denominacao_id,usuario_id,modalidade,contagem) VALUES($1,$2,$3,$4)',[u.denominacao_id,u.id,m,JSON.stringify(atual)]);
+ if(m==='GERAL'&&u.nivel===2)await c.query('UPDATE ide_limpeza_solicitacoes SET executado_em=NOW() WHERE id=$1',[solicitacaoId]);
  await c.query('COMMIT');signal(u);return {ok:true,modalidade:m,contagem:atual};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
@@ -115,9 +116,9 @@ async function solicitarCidade(u,motivo){
   await c.query('BEGIN');
   await c.query('SELECT pg_advisory_xact_lock($1::bigint)',[u.denominacao_id]);
   const contagem=await contar(c,await plano(c,u,'GERAL'));
-  const existing=await c.query("SELECT id FROM ide_limpeza_solicitacoes WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND estado='PENDENTE'",[u.denominacao_id,u.cidade_id,u.id]);
+  const existing=await c.query("SELECT id FROM ide_limpeza_solicitacoes WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND estado='PENDENTE' AND desistido_em IS NULL",[u.denominacao_id,u.cidade_id,u.id]);
   if(existing.rowCount){await c.query('COMMIT');return {ok:true,id:existing.rows[0].id,estado:'PENDENTE'};}
-  const valid=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em",[u.denominacao_id,u.cidade_id,u.id]);
+  const valid=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.desistido_em IS NULL AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em",[u.denominacao_id,u.cidade_id,u.id]);
   if(valid.rowCount)throw erro(409,'Você já possui autorização válida.');
   const id=randomUUID();
   await c.query("INSERT INTO ide_limpeza_solicitacoes(id,denominacao_id,cidade_id,pastor_id,motivo,contagem) VALUES($1,$2,$3,$4,$5,$6)",[id,u.denominacao_id,u.cidade_id,u.id,motivo.trim(),JSON.stringify(contagem)]);
@@ -127,7 +128,7 @@ async function solicitarCidade(u,motivo){
 async function listarSolicitacoes(u){
  acessoSolicitacoes(u);
  const {rows}=await db.query(`SELECT s.id,s.motivo,s.contagem,s.criado_em,s.decidido_em,s.estado,c.nome AS cidade,g.nome AS pastor,
- CASE WHEN s.estado='AUTORIZADA' AND a.solicitacao_id=s.id AND a.usado_em IS NOT NULL THEN 'EXECUTADA'
+ s.visualizado_em,s.ciente_em,s.desistido_em,s.executado_em, CASE WHEN s.desistido_em IS NOT NULL THEN 'CANCELADA' WHEN s.executado_em IS NOT NULL THEN 'EXECUTADA' WHEN s.estado='AUTORIZADA' AND a.solicitacao_id=s.id AND a.usado_em IS NOT NULL THEN 'EXECUTADA'
  WHEN s.estado='AUTORIZADA' AND (a.solicitacao_id IS DISTINCT FROM s.id OR a.expira_em<=NOW()) THEN 'EXPIRADA'
  ELSE s.estado END AS situacao
  FROM ide_limpeza_solicitacoes s JOIN cidades c ON c.id=s.cidade_id AND c.denominacao_id=s.denominacao_id
@@ -135,7 +136,7 @@ async function listarSolicitacoes(u){
  LEFT JOIN ide_limpeza_autorizacao a ON a.denominacao_id=s.denominacao_id AND a.cidade_id=s.cidade_id
  WHERE s.denominacao_id=$1 AND ($2=1 OR (s.pastor_id=$3 AND s.cidade_id=$4))
  ORDER BY (s.estado='PENDENTE') DESC,s.criado_em DESC LIMIT 100`,[u.denominacao_id,u.nivel,u.id,u.cidade_id]);
- return {solicitacoes:rows,pendentes:rows.filter(s=>u.nivel===1?s.situacao==='PENDENTE':s.situacao==='AUTORIZADA'||s.situacao==='RECUSADA').length};
+ return {solicitacoes:rows,pendentes:rows.filter(s=>u.nivel===1?s.situacao==='PENDENTE':s.situacao==='AUTORIZADA'||(s.situacao==='RECUSADA'&&!s.ciente_em)).length};
 }
 async function decidirSolicitacao(u,id,decisao){
  acessoSolicitacoes(u);if(u.nivel!==1)throw erro(403,'Exclusivo da presidência.');
@@ -144,7 +145,7 @@ async function decidirSolicitacao(u,id,decisao){
  try{
   await c.query('BEGIN');
   await c.query('SELECT pg_advisory_xact_lock($1::bigint)',[u.denominacao_id]);
-  const s=(await c.query("SELECT * FROM ide_limpeza_solicitacoes WHERE id=$1 AND denominacao_id=$2 AND estado='PENDENTE' FOR UPDATE",[id,u.denominacao_id])).rows[0];
+  const s=(await c.query("SELECT * FROM ide_limpeza_solicitacoes WHERE id=$1 AND denominacao_id=$2 AND estado='PENDENTE' AND desistido_em IS NULL FOR UPDATE",[id,u.denominacao_id])).rows[0];
   if(!s)throw erro(409,'Solicitação indisponível ou já respondida.');
   if(decisao==='AUTORIZADA'){
    const g=(await c.query('SELECT g.id,g.nivel,g.cidade_id,g.denominacao_id FROM cidades c JOIN usuarios g ON g.id=c.responsavel_id AND g.cidade_id=c.id AND g.denominacao_id=c.denominacao_id AND g.nivel=2 AND g.ativo WHERE c.id=$1 AND c.denominacao_id=$2 AND g.id=$3',[s.cidade_id,u.denominacao_id,s.pastor_id])).rows[0];
@@ -157,13 +158,40 @@ async function decidirSolicitacao(u,id,decisao){
   await c.query('COMMIT');signal(u);return {ok:true};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
+async function marcarSolicitacao(u,id,acao){
+ acessoSolicitacoes(u);
+ if(!/^[0-9a-f-]{36}$/i.test(String(id))||!['VISUALIZAR','DESISTIR','CIENTE'].includes(acao))throw erro(400,'Ação inválida.');
+ if((acao==='VISUALIZAR'&&u.nivel!==1)||(acao!=='VISUALIZAR'&&u.nivel!==2))throw erro(403,'Ação não permitida.');
+ const c=await db.connect();
+ try{
+  await c.query('BEGIN');
+  await c.query('SELECT pg_advisory_xact_lock($1::bigint)',[u.denominacao_id]);
+  const s=(await c.query('SELECT * FROM ide_limpeza_solicitacoes WHERE id=$1 AND denominacao_id=$2 FOR UPDATE',[id,u.denominacao_id])).rows[0];
+  if(!s||(u.nivel===2&&(String(s.pastor_id)!==String(u.id)||String(s.cidade_id)!==String(u.cidade_id))))throw erro(404,'Solicitação não encontrada.');
+  if(acao==='VISUALIZAR'){
+   await c.query('UPDATE ide_limpeza_solicitacoes SET visualizado_em=COALESCE(visualizado_em,NOW()) WHERE id=$1',[id]);
+  }else if(acao==='CIENTE'){
+   if(s.estado!=='RECUSADA')throw erro(409,'Ação indisponível.');
+   await c.query('UPDATE ide_limpeza_solicitacoes SET ciente_em=COALESCE(ciente_em,NOW()) WHERE id=$1',[id]);
+  }else{
+   if(!['PENDENTE','AUTORIZADA'].includes(s.estado)||s.executado_em||s.desistido_em)throw erro(409,'Solicitação já encerrada.');
+   if(s.estado==='AUTORIZADA'){
+    const a=await c.query('UPDATE ide_limpeza_autorizacao SET expira_em=NOW() WHERE solicitacao_id=$1 AND usado_em IS NULL AND expira_em>NOW()',[id]);
+    if(!a.rowCount)throw erro(409,'Autorização já encerrada.');
+   }
+   await c.query('UPDATE ide_limpeza_solicitacoes SET desistido_em=NOW() WHERE id=$1',[id]);
+   await c.query('UPDATE ide_limpeza_previa SET expira_em=NOW() WHERE solicitacao_id=$1 AND usado_em IS NULL',[id]);
+  }
+  await c.query('COMMIT');signal(u);return {ok:true};
+ }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
 async function contarPendencias(u){
  acessoSolicitacoes(u);
  const {rows}=await db.query(`SELECT count(*)::int AS n FROM ide_limpeza_solicitacoes s
  JOIN cidades c ON c.id=s.cidade_id AND c.denominacao_id=s.denominacao_id AND c.responsavel_id=s.pastor_id
  JOIN usuarios g ON g.id=s.pastor_id AND g.denominacao_id=s.denominacao_id AND g.ativo AND g.nivel=2
  LEFT JOIN ide_limpeza_autorizacao a ON a.denominacao_id=s.denominacao_id AND a.cidade_id=s.cidade_id AND a.solicitacao_id=s.id
- WHERE s.denominacao_id=$1 AND (($2=1 AND s.estado='PENDENTE') OR ($2=2 AND s.pastor_id=$3 AND s.cidade_id=$4 AND s.estado='AUTORIZADA' AND a.usado_em IS NULL AND a.expira_em>NOW()))`,[u.denominacao_id,u.nivel,u.id,u.cidade_id]);
+ WHERE s.denominacao_id=$1 AND s.desistido_em IS NULL AND (($2=1 AND s.estado='PENDENTE') OR ($2=2 AND s.pastor_id=$3 AND s.cidade_id=$4 AND ((s.estado='AUTORIZADA' AND a.usado_em IS NULL AND a.expira_em>NOW()) OR (s.estado='RECUSADA' AND s.ciente_em IS NULL))))`,[u.denominacao_id,u.nivel,u.id,u.cidade_id]);
  return {pendentes:rows[0].n};
 }
 async function acompanhar(u,cursor,res){
@@ -183,4 +211,4 @@ async function acompanhar(u,cursor,res){
   if(!closed&&!res.destroyed)res.json(result);
  }finally{clearTimeout(timer);changes.off(key,notify);res.off('close',close);}
 }
-module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao,contarPendencias,acompanhar};
+module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao,contarPendencias,acompanhar,marcarSolicitacao};
