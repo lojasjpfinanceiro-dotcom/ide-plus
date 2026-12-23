@@ -58,7 +58,7 @@ class _TaskFormState extends State<TaskForm>{
  if(loading||busy)return;
  setState(()=>loading=true);
  try{
- final id=isCity?await quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):await quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4);
+ final id=await (isCity?quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4));
  if(!mounted||id==null)return;
  if(isCity){final r=await widget.read('/estrutura/cidades');if(!mounted)return;setState((){cities=r;city=id;});}
  await options();
