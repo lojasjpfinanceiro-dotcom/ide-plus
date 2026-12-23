@@ -667,6 +667,7 @@
     }
     let filtrados=[];
     const colunas = campos.slice(0,11).concat([['ativo','Situação']]);
+    const compacto = () => window.matchMedia('(max-width: 700px)').matches;
     function tabela(rows, cols, botoes) {
       return '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;background:var(--painel,#fff)"><tr>'+cols.map(([k,l])=>'<th style="padding:8px;text-align:left">'+h(l)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(u=>'<tr style="border-bottom:1px solid #ddd">'+cols.map(([k])=>'<td style="padding:8px">'+(k==='nome'&&botoes?'<button class="botao sec p" data-ficha="'+h(u.id)+'">'+h(u.nome)+'</button>':h(valor(u,k)||'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
     }
@@ -674,7 +675,7 @@
       const busca=norm($('#cg-busca',c).value);
       filtrados=lista.filter(u=>campos.some(([k])=>norm(valor(u,k)).includes(busca)) && ['nivel','cargo','pais','estado','cidade','ativo'].every(k=>!$('#cg-'+k,c).value||String(u[k])===$('#cg-'+k,c).value)&&aniversario(u,$('#cg-aniv',c).value));
       $('#cg-total',c).textContent=filtrados.length+' de '+lista.length+' usuários · '+filtrados.filter(u=>u.ativo).length+' ativos · '+new Set(filtrados.map(u=>u.cidade_id).filter(Boolean)).size+' cidades';
-      $('#cg-lista',c).innerHTML=filtrados.length?'<div style="overflow:auto;max-height:65vh;margin-top:12px">'+tabela(filtrados,colunas,true)+'</div><p class="ajuda">Toque no nome para ver todos os dados.</p>':'<p class="vazio">Nenhum usuário encontrado.</p>';
+      $('#cg-lista',c).innerHTML=filtrados.length?(compacto()?'<ul class="lista">'+filtrados.map(u=>'<li><div class="info"><strong>'+h(u.nome)+'</strong><small>'+h([u.cargo,NIVEIS[u.nivel],u.cidade,valor(u,'ativo')].filter(Boolean).join(' · '))+'</small><small>'+h([dataBR(u.nascimento),u.telefone].filter(Boolean).join(' · '))+'</small></div><button class="botao sec p" data-ficha="'+h(u.id)+'">Ficha</button></li>').join('')+'</ul>':'<div style="overflow:auto;max-height:65vh;margin-top:12px">'+tabela(filtrados,colunas,true)+'</div>')+'<p class="ajuda">Abra a ficha para ver todos os dados.</p>':'<p class="vazio">Nenhum usuário encontrado.</p>';
     }
     c.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',render));
     $('#cg-gerenciar',c).onclick=()=>{location.hash='usuarios';};
