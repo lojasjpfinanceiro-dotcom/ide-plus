@@ -76,11 +76,13 @@ class _VendorPageState extends State<VendorPage>{
       const Text('Denominações clientes, planos e recebíveis do IDE+.'),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
-        for(var i=0;i<3;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
-        FilledButton.icon(onPressed:busy||loading?null:()=>edit(['cliente','plano','cobranca'][tab]),icon:const Icon(Icons.add),label:Text(['Novo cliente','Novo plano','Nova cobrança'][tab])),
+        for(var i=0;i<4;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis','Auditoria'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
+        if(tab!=3)FilledButton.icon(onPressed:busy||loading?null:()=>edit(['cliente','plano','cobranca'][tab]),icon:const Icon(Icons.add),label:Text(['Novo cliente','Novo plano','Nova cobrança'][tab])),
         if(tab==2)OutlinedButton.icon(onPressed:busy||loading?null:generate,icon:const Icon(Icons.calendar_month_outlined),label:const Text('Gerar mensalidades')),
       ]),
       const SizedBox(height:12),
+      if(tab==3)VendorAudit(request:widget.request),
+      if(tab!=3)...[
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:'Buscar',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh)))),
       if(tab==2)...[
         const SizedBox(height:10),
@@ -115,6 +117,7 @@ class _VendorPageState extends State<VendorPage>{
       ],
       const SizedBox(height:12),
       const Text('Para preservar os históricos, utilize suspensão de clientes, desativação de planos e cancelamento de cobranças em vez de exclusão definitiva.'),
+      ],
     ]);
   }
   Widget card({required String title,required String subtitle,required List<String> details,required List<Widget> actions})=>Padding(padding:const EdgeInsets.only(top:10),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -229,4 +232,101 @@ class _DueDayFormState extends State<DueDayForm>{
     const Text('Somente clientes ativos com planos pagos. As cobranças existentes não serão duplicadas.'),
     Text('Dia de vencimento: ${day.round()}'),Slider(min:1,max:28,divisions:27,value:day,onChanged:(v)=>setState(()=>day=v)),
   ]),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(context,day.round()),child:const Text('Gerar'))]);
+}
+
+const auditEntities={'':'Todas','denominacoes':'Denominações','planos':'Planos','cobrancas':'Cobranças'};
+const auditActions={'':'Todas','INSERT':'Cadastro','UPDATE':'Alteração','DELETE':'Exclusão','REDEFINIR_SENHA':'Redefinição de senha','ALTERAR_CONTATO':'Alteração de contato','ALTERAR_OBSERVACAO':'Alteração de observação'};
+const auditFields={'id':'Código','nome':'Nome','status':'Situação','plano_id':'Plano','preco_mensal':'Mensalidade','max_congregacoes':'Limite de congregações','ativo':'Ativo','denominacao_id':'Denominação','competencia':'Competência','valor':'Valor','vencimento':'Vencimento','pago_em':'Recebimento'};
+class VendorAudit extends StatefulWidget {
+  const VendorAudit({super.key,required this.request});
+  final UserRequest request;
+  @override
+  State<VendorAudit> createState()=>_VendorAuditState();
+}
+class _VendorAuditState extends State<VendorAudit>{
+  String entity='',action='';
+  DateTime? start,end;
+  List<Map<String,dynamic>> rows=[];
+  String? cursor,error;
+  bool loading=false;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load({bool more=false})async{
+    if(loading)return;
+    if(start!=null&&end!=null&&start!.isAfter(end!)){setState(()=>error='A data inicial deve ser anterior à final.');return;}
+    final q=Uri(queryParameters:{
+      if(entity.isNotEmpty)'entidade':entity,
+      if(action.isNotEmpty)'acao':action,
+      if(start!=null)'inicio':isoDate(start!),
+      if(end!=null)'fim':isoDate(end!),
+      if(more&&cursor!=null)'antes_id':cursor!,
+    }).query;
+    setState((){loading=true;error=null;if(!more){rows=[];cursor=null;}});
+    try{
+      final r=await widget.request('/fornecedor/auditoria?$q','GET',{});
+      final list=r['itens'];
+      if(list is! List||list.any((v)=>v is! Map))throw Exception('Resposta inválida da auditoria.');
+      final items=list.map((v)=>Map<String,dynamic>.from(v as Map)).toList();
+      if(mounted)setState((){rows=[...rows,...items];cursor=r['proximo']?.toString();});
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> pick(bool initial)async{
+    final d=await showDatePicker(context:context,initialDate:(initial?start:end)??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));
+    if(mounted&&d!=null)setState((){if(initial){start=d;}else{end=d;}cursor=null;rows=[];});
+  }
+  String value(String key,dynamic v){
+    if(v==null)return '—';
+    if(['valor','preco_mensal'].contains(key))return vendorMoney(v);
+    if(['competencia','vencimento','pago_em'].contains(key))return vendorDate(v);
+    if(v is bool)return v?'Sim':'Não';
+    return clientStates[v]??billStates[v]??v.toString();
+  }
+  String stamp(dynamic v){
+    final d=DateTime.tryParse(v?.toString()??'')?.toLocal();
+    if(d==null)return '—';
+    String pad(int n)=>n.toString().padLeft(2,'0');
+    return '${pad(d.day)}/${pad(d.month)}/${d.year} · ${pad(d.hour)}:${pad(d.minute)}';
+  }
+  Widget record(Map<String,dynamic> r){
+    final a=r['antes'] is Map?Map<String,dynamic>.from(r['antes'] as Map):<String,dynamic>{};
+    final b=r['depois'] is Map?Map<String,dynamic>.from(r['depois'] as Map):<String,dynamic>{};
+    final keys={...a.keys,...b.keys}.where((k)=>a[k]!=b[k]);
+    return Card(child:ExpansionTile(
+      title:Text('${auditActions[r['acao']]??r['acao']} · ${auditEntities[r['entidade']]??r['entidade']} #${r['entidade_id']}'),
+      subtitle:Text('${stamp(r['criado_em'])}\n${r['usuario_nome']??'Administrador'}'),
+      childrenPadding:const EdgeInsets.fromLTRB(16,0,16,16),
+      expandedCrossAxisAlignment:CrossAxisAlignment.start,
+      children:[
+        if(b['nome']!=null||a['nome']!=null)Text((b['nome']??a['nome']).toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
+        for(final k in keys)Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(auditFields[k]??k,style:const TextStyle(fontWeight:FontWeight.bold)),
+          if(a.containsKey(k))Text('Antes: ${value(k,a[k])}'),
+          if(b.containsKey(k))Text('Depois: ${value(k,b[k])}'),
+        ])),
+        if(keys.isEmpty)const Text('Operação registrada sem exposição de dados confidenciais.'),
+      ],
+    ));
+  }
+  @override
+  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Text('Central de auditoria',style:Theme.of(context).textTheme.titleLarge),
+    const Text('Histórico comercial do fornecedor. Horários exibidos no fuso do dispositivo.'),
+    const SizedBox(height:12),
+    DropdownButtonFormField<String>(key:ValueKey('audit-entity-$entity'),initialValue:entity,isExpanded:true,decoration:const InputDecoration(labelText:'Entidade'),items:[for(final e in auditEntities.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:loading?null:(v)=>setState((){entity=v??'';cursor=null;rows=[];})),
+    const SizedBox(height:10),
+    DropdownButtonFormField<String>(key:ValueKey('audit-action-$action'),initialValue:action,isExpanded:true,decoration:const InputDecoration(labelText:'Operação'),items:[for(final e in auditActions.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:loading?null:(v)=>setState((){action=v??'';cursor=null;rows=[];})),
+    const SizedBox(height:10),
+    Wrap(spacing:8,runSpacing:8,children:[
+      OutlinedButton.icon(onPressed:loading?null:()=>pick(true),icon:const Icon(Icons.calendar_today),label:Text(start==null?'Data inicial':vendorDate(isoDate(start!)))),
+      OutlinedButton.icon(onPressed:loading?null:()=>pick(false),icon:const Icon(Icons.calendar_today),label:Text(end==null?'Data final':vendorDate(isoDate(end!)))),
+      FilledButton.icon(onPressed:loading?null:()=>load(),icon:const Icon(Icons.search),label:const Text('Consultar')),
+      TextButton(onPressed:loading?null:(){setState((){entity='';action='';start=null;end=null;});load();},child:const Text('Limpar')),
+    ]),
+    if(loading)const LinearProgressIndicator(),
+    if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    if(!loading&&error==null&&rows.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nenhuma operação registrada neste período.')),
+    for(final r in rows)record(r),
+    if(cursor!=null)OutlinedButton(onPressed:loading?null:()=>load(more:true),child:const Text('Carregar mais')),
+  ]);
 }
