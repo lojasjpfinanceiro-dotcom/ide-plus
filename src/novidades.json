@@ -53,5 +53,20 @@
     ],
     "descricao": "A presidência pode reiniciar os registros operacionais ou toda a estrutura da denominação.",
     "como_usar": "Em Configurações, abra Limpeza de dados. Revise os registros e confirme com a senha. A exclusão é definitiva."
+  },
+  {
+    "id": "cadastros-auxiliares-20261223",
+    "data": "2026-12-23",
+    "titulo": "Cadastros auxiliares em menu próprio",
+    "modulo": "Cadastros auxiliares",
+    "rota": "cadastros-auxiliares",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "As listas de opções usadas nos formulários agora ficam em uma área separada das configurações administrativas.",
+    "como_usar": "Abra Cadastros auxiliares no menu lateral. Os dados e permissões existentes são preservados."
   }
 ]

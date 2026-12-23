@@ -188,7 +188,8 @@ class _SessionPageState extends State<SessionPage> {
         onChanged:(items){if(mounted&&api.token==session&&profile!=null)setState(()=>profile={...profile!,'novidades':items});}));
       if(!mounted||api.token!=session||route==null)return;
       if(route=='gestor-local'&&level==1){await chooseLocalManager();return;}
-      if(route=='configuracoes'&&level==1){setState((){resetContextViews();settingsMode=true;});return;}
+      if(route=='configuracoes'&&level==1){setState((){resetContextViews();settingsMode=true;auxiliaryMode=false;});return;}
+      if(route=='cadastros-auxiliares'&&level>=1&&level<=4){setState((){resetContextViews();settingsMode=true;auxiliaryMode=true;});return;}
       if(route=='usuarios'&&level>=1&&level<=3){setState((){resetContextViews();usersMode=true;});return;}
     }finally{if(mounted)setState(()=>openingNews=false);}
   }
@@ -200,6 +201,7 @@ class _SessionPageState extends State<SessionPage> {
   String initialFollowFilter='PENDENTES',initialAgendaType='TODOS';
   bool initialAgendaToday=false;
   int avisosNavigation=0;
+  bool auxiliaryMode = false;
   bool peopleMode = false, usersMode = false, rolesMode = false, structureMode = false, studyMode = false, campaignsMode = false, reportsMode = false, settingsMode = false, profileMode = false, followMode = false, vendorMode = false, agendaMode = false;
   bool get canCreatePeople => level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.cadastrar'));
   int get level => int.tryParse('${profile?['nivel']}') ?? -1;
@@ -339,7 +341,7 @@ class _SessionPageState extends State<SessionPage> {
     newPassword.clear();
     confirmPassword.clear();
     setState(() {
-      profile = null; summary = null; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; forcePassword = false; busy = false;
+      profile = null; summary = null; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; forcePassword = false; busy = false;
       loadingSummary = false; error = null; summaryError = null; visible = false;
     });
   }
@@ -424,7 +426,7 @@ class _SessionPageState extends State<SessionPage> {
     if(!mounted||route==null||profile==null||level<1||level>3)return;
     if(!['estrutura','configuracoes','cargos','usuarios','pessoas'].contains(route))return;
     setState((){
-      peopleMode=route=='pessoas';usersMode=route=='usuarios';rolesMode=route=='cargos';structureMode=route=='estrutura';settingsMode=route=='configuracoes';
+      peopleMode=route=='pessoas';usersMode=route=='usuarios';rolesMode=route=='cargos';structureMode=route=='estrutura';settingsMode=route=='configuracoes';auxiliaryMode=settingsMode;
       studyMode=false;campaignsMode=false;reportsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;
     });
   }
@@ -436,7 +438,7 @@ class _SessionPageState extends State<SessionPage> {
     if(!mounted||api.token!=session||target==null||profile==null)return;
     setState((){
       avisosNavigation++;
-      peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;reportsMode=false;settingsMode=false;profileMode=false;vendorMode=false;
+      peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;reportsMode=false;settingsMode=false; auxiliaryMode=false;profileMode=false;vendorMode=false;
       agendaMode=target.startsWith('AGENDA_');studyMode=target=='TURMAS';followMode=!agendaMode&&!studyMode;
       initialFollowFilter=followMode?target:'PENDENTES';
       initialAgendaToday=agendaMode;initialAgendaType=target=='AGENDA_HOJE_AULA'?'AULA':target=='AGENDA_HOJE_CAMPANHA'?'CAMPANHA':'TODOS';
@@ -447,7 +449,7 @@ class _SessionPageState extends State<SessionPage> {
     if(!mounted||profile==null||target==null)return;
     if(target=='AVISOS'){await openAvisos();return;}
     if(target=='TAREFAS'){await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));return;}
-    setState((){peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;settingsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;reportsMode=target=='RELATORIOS';studyMode=target=='DISCIPULADO';});
+    setState((){peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;settingsMode=false; auxiliaryMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;reportsMode=target=='RELATORIOS';studyMode=target=='DISCIPULADO';});
   }
   Future<void> openSystemOverview()async{
     final session=api.token;
@@ -459,14 +461,14 @@ class _SessionPageState extends State<SessionPage> {
     if(target=='tasks'){await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));return;}
     setState((){
       peopleMode=target=='people';usersMode=target=='users';rolesMode=target=='roles';structureMode=target=='structure';
-      studyMode=target=='study';campaignsMode=target=='campaigns';reportsMode=target=='reports';settingsMode=target=='settings';
+      studyMode=target=='study';campaignsMode=target=='campaigns';reportsMode=target=='reports';settingsMode=target=='settings';auxiliaryMode=settingsMode;
       followMode=target=='follow';agendaMode=target=='agenda';profileMode=false;vendorMode=false;
       if(followMode){initialFollowFilter='PENDENTES';avisosNavigation++;}
       if(agendaMode){initialAgendaToday=false;initialAgendaType='TODOS';avisosNavigation++;}
     });
   }
   void resetContextViews(){
-    peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;studyMode=false;campaignsMode=false;reportsMode=false;settingsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;
+    peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;studyMode=false;campaignsMode=false;reportsMode=false;settingsMode=false; auxiliaryMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;
     summary=null;summaryError=null;loadingSummary=false;
   }
   Future<void> chooseLocalManager() async {
@@ -522,36 +524,38 @@ class _SessionPageState extends State<SessionPage> {
     if(!delegated&&level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.checklist_outlined),title: const Text('Primeiros passos'),onTap:(){if(!desktop)Navigator.pop(context);openGuide();}),
     if (level == 0) ListTile(leading: const Icon(Icons.business_outlined), title: const Text('Clientes, planos e recebíveis'), selected: vendorMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { vendorMode = true; agendaMode = false; profileMode = false; followMode = false; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { vendorMode = true; agendaMode = false; profileMode = false; followMode = false; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.assignment_outlined), title: const Text('Acompanhamento'), selected: followMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialFollowFilter='PENDENTES'; avisosNavigation++; followMode = true; profileMode = false; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialFollowFilter='PENDENTES'; avisosNavigation++; followMode = true; profileMode = false; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.notifications_none), title: const Text('Central de avisos'), onTap: () { if (!desktop) Navigator.pop(context); openAvisos(); }),
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.favorite_border),title:const Text('Central de cuidado pastoral'),onTap:(){if(!desktop)Navigator.pop(context);showDialog<void>(context:context,builder:(_)=>CareDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.task_alt),title:const Text('Tarefas e responsabilidades'),onTap:()async{if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 3 ? 'Minha equipe' : 'Usuários e equipes','usuarios'), selected: usersMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { rolesMode = true; peopleMode = false; usersMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { rolesMode = true; peopleMode = false; usersMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.church_outlined), title: Text(level == 1 ? 'Estrutura' : 'Congregações'), selected: structureMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { structureMode = true; rolesMode = false; peopleMode = false; usersMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { structureMode = true; rolesMode = false; peopleMode = false; usersMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('Discipulado'), selected: studyMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { studyMode = true; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { studyMode = true; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Campanhas'), selected: campaignsMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { campaignsMode = true; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { campaignsMode = true; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if(level==1||level==2)ListTile(leading:const Icon(Icons.insights_outlined),title:const Text('Painel estratégico pastoral'),onTap:(){if(!desktop)Navigator.pop(context);openPastoral();}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.bar_chart_outlined), title: const Text('Painel gerencial'), selected: reportsMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
-    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { settingsMode = true; profileMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('cadastros-auxiliares'),leading: const Icon(Icons.list_alt_outlined), title: newsTitle('Cadastros auxiliares','cadastros-auxiliares'), selected: settingsMode&&auxiliaryMode,
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
+    if (level == 1 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=false; }); }),
     if(!delegated) ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     const Divider(),
     ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
   ]));
@@ -568,7 +572,7 @@ class _SessionPageState extends State<SessionPage> {
          ('Batizados', f?['batizados'], Icons.water_drop_outlined), ('Afastados', f?['afastados'], Icons.person_off_outlined),
          ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
     return Scaffold(
-      appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? 'IDE+ · Configurações' : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
+      appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:const Icon(Icons.notifications_none)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
@@ -578,7 +582,7 @@ class _SessionPageState extends State<SessionPage> {
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(
           read: api.readList, profile: profile!, canCreate: canCreatePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },

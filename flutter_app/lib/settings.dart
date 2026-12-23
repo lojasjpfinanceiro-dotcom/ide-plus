@@ -3,7 +3,8 @@ import 'users.dart';
 import 'photos.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key,required this.read,required this.request,required this.profile,this.onReset});
+  const SettingsPage({super.key,required this.read,required this.request,required this.profile,this.onReset,this.auxiliary=false});
+  final bool auxiliary;
   final Future<void> Function()? onReset;
   final UserList read;
   final UserRequest request;
@@ -21,7 +22,7 @@ class _SettingsPageState extends State<SettingsPage>{
   bool own(Map<String,dynamic> i)=>level==1?i['padrao']==true:i['padrao']!=true;
   bool active(Map<String,dynamic> i)=>i['ativo']==true&&(level==1||i['desativado_na_cidade']!=true);
   @override
-  void initState(){super.initState();load();}
+  void initState(){super.initState();if(widget.auxiliary){load();}else{loading=false;}}
   Future<void> load()async{
     setState((){loading=true;error=null;});
     try{
@@ -46,7 +47,7 @@ class _SettingsPageState extends State<SettingsPage>{
   Future<void> openReset(String mode)async{
     final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request));
     if(!mounted||ok!=true)return;
-    await load();
+    if(widget.auxiliary)await load();
     if(widget.onReset!=null)await widget.onReset!();
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Limpeza concluída.')));
   }
@@ -60,10 +61,10 @@ class _SettingsPageState extends State<SettingsPage>{
   }
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Text('Configurações',style:Theme.of(context).textTheme.headlineSmall),
-    Text(level==1?'Defina as opções padrão da denominação.':'Opções da denominação e da sua cidade.'),
+    Text(widget.auxiliary?'Cadastros auxiliares':'Configurações',style:Theme.of(context).textTheme.headlineSmall),
+    Text(widget.auxiliary?(level==1?'Defina as opções padrão da denominação.':'Opções da denominação e da sua cidade.'):'Administração da denominação e manutenção dos registros.'),
     const SizedBox(height:12),
-    if(level==1&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(!widget.auxiliary&&level==1&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Limpeza de dados',style:Theme.of(context).textTheme.titleLarge),
       const Text('Área exclusiva da presidência. Exclusões definitivas.'),
       const SizedBox(height:12),
@@ -72,7 +73,7 @@ class _SettingsPageState extends State<SettingsPage>{
     ]))),
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:busy||loading?null:load,child:const Text('Tentar novamente'))],
-    if(!loading)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(widget.auxiliary&&!loading)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(spacing:8,runSpacing:8,alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
         Text(t.value.toString(),style:Theme.of(context).textTheme.titleMedium),
         if(canManage)OutlinedButton.icon(onPressed:busy?null:()=>edit(t.key),icon:const Icon(Icons.add),label:const Text('Adicionar')),
@@ -86,7 +87,7 @@ class _SettingsPageState extends State<SettingsPage>{
         if(canManage&&(own(i)||i['ativo']==true))Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy?null:()=>toggle(i),child:Text(active(i)?'Desativar':'Ativar'))),
       ]),
     ])))),
-    const Text('Para preservar os cadastros vinculados, opções que não são mais utilizadas podem ser desativadas.'),
+    if(widget.auxiliary)const Text('Para preservar os cadastros vinculados, opções que não são mais utilizadas podem ser desativadas.'),
   ]);
 }
 class SettingNameForm extends StatefulWidget{
