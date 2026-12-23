@@ -1,5 +1,17 @@
 [
   {
+    "id": "usuarios-tabela-local-20261223",
+    "data": "2026-12-23",
+    "titulo": "Tabela de usuários para gestores locais",
+    "modulo": "Usuários e equipes",
+    "rota": "usuarios",
+    "niveis": [
+      2
+    ],
+    "descricao": "A gestão local utiliza a mesma tabela de cadastro geral, limitada aos usuários autorizados e às permissões existentes.",
+    "como_usar": "Abra Usuários e equipes. Utilize os filtros, ordene pelos cabeçalhos e abra o menu Ações para administrar as contas autorizadas."
+  },
+  {
     "id": "usuarios-tabela-foto-20261223",
     "data": "2026-12-23",
     "titulo": "Cadastro geral em tabela com foto e CPF",
