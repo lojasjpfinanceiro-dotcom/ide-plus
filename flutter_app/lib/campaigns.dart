@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'users.dart';
 import 'evangelism_panel.dart';
 import 'people.dart' show PersonForm;
@@ -309,7 +310,7 @@ class _CampaignFormState extends State<CampaignForm>{
     content:SizedBox(width:540,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(loading||saving)const LinearProgressIndicator(),
       field(name,'Nome da campanha *',required:true),field(place,'Local *',required:true),field(description,'Descrição',lines:3),
-      select('Cidade',city,cities,existing||level!=1?null:(v)=>load(v)),
+      CityFields(cities:cities,value:city,onChanged:existing||level!=1||loading||saving?null:(v){if(v==null){seq++;setState((){city=null;owner=null;type=null;team={};selectedCongs={};people=[];congs=[];types=[];optionsReady=false;});}else{load(v);}}),
       select('Responsável',owner,people,level==4?null:(v)=>setState(()=>owner=v)),
       select('Tipo de trabalho',type,types,(v)=>setState(()=>type=v),optional:true),
       DropdownButtonFormField<String>(initialValue:status,decoration:const InputDecoration(labelText:'Situação'),items:campaignStatuses.entries.where((e)=>e.key.isNotEmpty).map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:saving?null:(v){if(v!=null)setState(()=>status=v);}),
