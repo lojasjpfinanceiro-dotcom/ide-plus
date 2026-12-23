@@ -286,8 +286,8 @@ class _NewClassFormState extends State<NewClassForm>{
         final r=await widget.request('/discipulado/curriculos','GET',null);
         if(mounted){setState((){curriculumRows=studyRows(r['curriculos']);curriculum=curriculumRows.any((x)=>userId(x['id'])==created)?created:null;});}
       }else{
-        final id=kind=='congregacao'?await quickStructure(context,widget.read,widget.request,widget.profile,'congregacao',city:city):
-          await quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4);
+        final id=await (kind=='congregacao'?quickStructure(context,widget.read,widget.request,widget.profile,'congregacao',city:city):
+          quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4));
         if(!mounted||id==null)return;
         if(kind=='congregacao'){
           final rows=await widget.read('/estrutura/cidades');
