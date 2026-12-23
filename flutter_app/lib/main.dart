@@ -174,6 +174,10 @@ class _SessionPageState extends State<SessionPage> {
   bool switchingContext = false;
   bool openingNews = false;
   int approvalCount=0,approvalGeneration=0;
+  Timer? approvalRetry;
+  Completer<void>? approvalRetryWait;
+  void cancelApprovalRetry(){approvalRetry?.cancel();approvalRetry=null;final wait=approvalRetryWait;approvalRetryWait=null;if(wait!=null&&!wait.isCompleted)wait.complete();}
+  Future<void> waitApprovalRetry(){final wait=Completer<void>();approvalRetryWait=wait;approvalRetry=Timer(const Duration(seconds:3),(){approvalRetry=null;approvalRetryWait=null;if(!wait.isCompleted)wait.complete();});return wait.future;}
   final approvalUpdates=ValueNotifier<List<Map<String,dynamic>>>([]);
   Future<void> refreshApprovals()async{
     if(!mounted||profile==null||delegated||forcePassword||![1,2].contains(level))return;
@@ -181,7 +185,7 @@ class _SessionPageState extends State<SessionPage> {
     try{final r=await api.request('/config/limpeza/pendencias');if(mounted&&api.token==session)setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);}catch(_){}
   }
   void startApprovalPolling(){
-    final generation=++approvalGeneration;approvalCount=0;approvalUpdates.value=[];
+    final generation=++approvalGeneration;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
     if(profile==null||delegated||forcePassword||![1,2].contains(level))return;
     unawaited(watchApprovals(generation,api.token));
   }
@@ -196,7 +200,7 @@ class _SessionPageState extends State<SessionPage> {
         if(!first&&level==2){for(final x in next){final state=x['situacao'];if((state=='AUTORIZADA'||state=='RECUSADA')&&previous[x['id']]!=state){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='AUTORIZADA'?'Limpeza autorizada pelo pastor presidente.':'Solicitação recusada pelo pastor presidente.')));}}}
         cursor=r['cursor'].toString();first=false;approvalUpdates.value=next;
         setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);
-      }catch(_){await Future<void>.delayed(const Duration(seconds:3));}
+      }catch(_){if(!mounted||generation!=approvalGeneration||api.token!=session)return;await waitApprovalRetry();}
     }
   }
 
@@ -236,7 +240,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
-    approvalGeneration++;approvalUpdates.dispose();
+    approvalGeneration++;cancelApprovalRetry();approvalUpdates.dispose();
     devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
@@ -355,7 +359,7 @@ class _SessionPageState extends State<SessionPage> {
     finally{if(mounted)setState(()=>pushBusy=false);}
   }
   Future<void> signOut() async {
-    approvalGeneration++;approvalCount=0;approvalUpdates.value=[];
+    approvalGeneration++;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
     if(delegated){await returnToPresident();return;}
     if(pushBusy)return;
     if(devicePush.enabled){
