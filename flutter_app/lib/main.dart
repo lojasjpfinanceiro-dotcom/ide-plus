@@ -146,6 +146,7 @@ class IdeApp extends StatelessWidget {
         filled: true, fillColor: Colors.white, border: OutlineInputBorder(),
       ),
       cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
+      listTileTheme: const ListTileThemeData(selectedColor:navy,selectedTileColor:Color(0xFFE6EDF8),minLeadingWidth:24,horizontalTitleGap:12),
     ),
     home: SessionPage(api: api),
   );
@@ -412,15 +413,16 @@ class _SessionPageState extends State<SessionPage> {
     ))),
   ))));
 
-  Widget metric(String label, dynamic value, IconData icon) => Card(child: Padding(
-    padding: const EdgeInsets.all(16),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(icon, color: navy), const SizedBox(height: 10),
-      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value?.toString() ?? '—', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: navy))),
-      Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-    ]),
-  ));
-
+  Widget metric(String label, dynamic value, IconData icon) => Card(
+    color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xFFE1E7EF))),
+    child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+      Row(children:[Container(padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:const Color(0xFFEDF2F9),borderRadius:BorderRadius.circular(9)),child:Icon(icon,color:navy,size:18)),const SizedBox(width:8),
+        Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(value?.toString()??'—',style:const TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:navy))))]),
+      const SizedBox(height:7),
+      Text(label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12.5,fontWeight:FontWeight.w500,color:Color(0xFF475569))),
+    ])));
+  Widget menuSection(String label)=>Padding(padding:const EdgeInsets.fromLTRB(16,12,12,4),child:Text(label.toUpperCase(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1,color:Color(0xFF64748B))));
+  void openHome(){setState(resetContextViews);loadSummary();}
   Future<void> openGuide()async{
     final route=await showDialog<String>(context:context,builder:(_)=>SetupGuide(request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||route==null||profile==null||level<1||level>3)return;
@@ -508,26 +510,27 @@ class _SessionPageState extends State<SessionPage> {
     await loadProfile();
     if(mounted)setState(()=>switchingContext=false);
   }
-  Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-    Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
+  Widget navigation({required bool desktop}) => SafeArea(child: ListTileTheme(dense:true,visualDensity:const VisualDensity(vertical:-1),contentPadding:const EdgeInsets.symmetric(horizontal:16),child:ListView(padding: EdgeInsets.zero, children: [
+    Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 32))), PhotoAvatar(photo: profile?['foto'], size: 38)]),
-      const SizedBox(height: 8),
+      Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 25))), PhotoAvatar(photo: profile?['foto'], size: 38)]),
+      const SizedBox(height: 6),
       Text(profile?['nome']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
+    ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
     if(!delegated)ListTile(tileColor:unreadNews>0?const Color(0xFFFFF1C2):null,leading:const Icon(Icons.auto_awesome_outlined),title:Text(unreadNews>0?'Novidades ($unreadNews)':'Novidades do sistema'),onTap:openingNews?null:(){if(!desktop)Navigator.pop(context);openNews();}),
     if(level==1) ListTile(tileColor:newsTile('gestor-local'),leading:const Icon(Icons.switch_account_outlined),title:newsTitle('Atuar como gestor local','gestor-local'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);chooseLocalManager();}),
     if(delegated) ListTile(leading:const Icon(Icons.arrow_back),title:const Text('Voltar à presidência'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);returnToPresident();}),
     if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);openSystemOverview();}),
     if(!delegated&&level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
-    ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.checklist_outlined),title: const Text('Primeiros passos'),onTap:(){if(!desktop)Navigator.pop(context);openGuide();}),
     if (level == 0) ListTile(leading: const Icon(Icons.business_outlined), title: const Text('Clientes, planos e recebíveis'), selected: vendorMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { vendorMode = true; agendaMode = false; profileMode = false; followMode = false; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; }); }),
+    if(level>=1&&level<=4)menuSection('Trabalho pastoral'),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.people_outline), title: const Text('Pessoas'), selected: peopleMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.assignment_outlined), title: const Text('Acompanhamento'), selected: followMode,
@@ -537,6 +540,7 @@ class _SessionPageState extends State<SessionPage> {
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.task_alt),title:const Text('Tarefas e responsabilidades'),onTap:()async{if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; }); }),
+    if(level>=1&&level<=4)menuSection('Gestão e estrutura'),
     if (level >= 1 && level <= 3) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 3 ? 'Minha equipe' : 'Usuários e equipes','usuarios'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
@@ -550,6 +554,7 @@ class _SessionPageState extends State<SessionPage> {
     if(level==1||level==2)ListTile(leading:const Icon(Icons.insights_outlined),title:const Text('Painel estratégico pastoral'),onTap:(){if(!desktop)Navigator.pop(context);openPastoral();}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.bar_chart_outlined), title: const Text('Painel gerencial'), selected: reportsMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
+    if(level>=1&&level<=4)menuSection('Administração'),
     if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('cadastros-auxiliares'),leading: const Icon(Icons.list_alt_outlined), title: newsTitle('Cadastros auxiliares','cadastros-auxiliares'), selected: settingsMode&&auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
     if (level >= 1 && level <= 4 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
@@ -558,7 +563,7 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     const Divider(),
     ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
-  ]));
+  ])));
 
   Widget dashboard() {
     final desktop = MediaQuery.sizeOf(context).width >= 900;
@@ -572,9 +577,10 @@ class _SessionPageState extends State<SessionPage> {
          ('Batizados', f?['batizados'], Icons.water_drop_outlined), ('Afastados', f?['afastados'], Icons.person_off_outlined),
          ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
     return Scaffold(
-      appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
+      appBar: AppBar(toolbarHeight:52,titleSpacing:8,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:Colors.white),title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início',maxLines:1,overflow:TextOverflow.ellipsis), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:const Icon(Icons.notifications_none)),
+        if(peopleMode||usersMode||rolesMode||structureMode||studyMode||campaignsMode||reportsMode||settingsMode||profileMode||followMode||vendorMode||agendaMode)IconButton(tooltip:'Início',onPressed:openHome,icon:const Icon(Icons.home_outlined)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
       drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
@@ -592,13 +598,21 @@ class _SessionPageState extends State<SessionPage> {
           onChanged: () { loadSummary(); },
         ) : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Olá, ${profile?['nome'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 26, color: navy)),
-            Text(level >= 0 && level < roles.length ? 'Nível $level · ${roles[level]}' : 'Nível não reconhecido'),
-            if (profile?['denominacao'] != null) Text('${profile!['denominacao']}'),
-            if (profile?['cidade'] != null) Text('${profile!['cidade']}'),
-            if(level>=1&&level<=3)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined),label:const Text('Guia de configuração inicial'))),
-            if(level==1)Padding(padding:const EdgeInsets.only(top:12),child:FilledButton.icon(onPressed:openSystemOverview,icon:const Icon(Icons.account_tree_outlined),label:const Text('Central de módulos e níveis'))),
-            const SizedBox(height: 24),
+            Card(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xFFE1E7EF))),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                PhotoAvatar(photo:profile?['foto'],size:44),const SizedBox(width:10),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text('Olá, ${profile?['nome'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy),maxLines:2,overflow:TextOverflow.ellipsis),
+                  Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+                  Text([profile?['denominacao'],profile?['cidade']].where((x)=>x!=null&&x.toString().isNotEmpty).join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+                ])),
+              ]),
+              if(level>=1&&level<=3)Wrap(spacing:6,runSpacing:4,children:[
+                TextButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined,size:17),label:const Text('Primeiros passos'),style:TextButton.styleFrom(visualDensity:VisualDensity.compact)),
+                if(level==1)TextButton.icon(onPressed:openSystemOverview,icon:const Icon(Icons.account_tree_outlined,size:17),label:const Text('Módulos e níveis'),style:TextButton.styleFrom(visualDensity:VisualDensity.compact)),
+              ])
+            ]))),
+            const SizedBox(height:12),
             Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [
               const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               if (level >= 1 && level <= 4) FilledButton.icon(onPressed: () => setState(() { peopleMode = true; }), icon: const Icon(Icons.people_outline), label: const Text('Pessoas')),
@@ -610,9 +624,9 @@ class _SessionPageState extends State<SessionPage> {
             ],
             if (level >= 0 && level <= 4) LayoutBuilder(builder: (context, constraints) => GridView(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 420 ? 2 : 1,
-                mainAxisExtent: 164 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble(),
-                crossAxisSpacing: 12, mainAxisSpacing: 12,
+                crossAxisCount: constraints.maxWidth >= 850 ? 4 : constraints.maxWidth >= 260 ? 2 : 1,
+                mainAxisExtent: 96 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble(),
+                crossAxisSpacing: 8, mainAxisSpacing: 8,
               ),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),

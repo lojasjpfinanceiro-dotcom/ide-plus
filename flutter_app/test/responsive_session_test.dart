@@ -62,6 +62,11 @@ void main(){
         expect(find.text('Olá, Usuário de validação'),findsOneWidget);
         expect(calls,contains(role==0?'/api/fornecedor/resumo':'/api/painel/resumo'));
         expect(tester.takeException(),isNull);
+        if(width<900&&role>0){
+          expect(find.text('Convertidos'),findsOneWidget);
+          expect(find.text('Discipulados'),findsOneWidget);
+          expect(tester.getTopLeft(find.text('Convertidos')).dy,tester.getTopLeft(find.text('Discipulados')).dy);
+        }
         if(width<900){
           await tester.tap(find.byType(DrawerButton));
           await tester.pumpAndSettle();

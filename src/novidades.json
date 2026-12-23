@@ -98,5 +98,21 @@
     ],
     "descricao": "Nenhum superior pode apagar os trabalhos de seus liderados pela limpeza parcial. A limpeza geral da cidade exige autorização da presidência.",
     "como_usar": "Abra Configurações e selecione Limpeza parcial — somente meus registros. A presidência pode autorizar uma limpeza geral local por 24 horas."
+  },
+  {
+    "id": "inicio-compacto-20261223",
+    "data": "2026-12-23",
+    "titulo": "Início mais compacto e menu organizado",
+    "modulo": "Interface",
+    "rota": "",
+    "niveis": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Indicadores em duas colunas no celular, identificação compacta, acesso Início no topo do menu e atalhos agrupados por finalidade.",
+    "como_usar": "Abra Início para visualizar os indicadores. Utilize a casinha nas demais telas para voltar rapidamente."
   }
 ]
