@@ -1372,12 +1372,19 @@
     c.innerHTML = `
       <div class="cabecalho"><div><h1>Discipulado</h1>
         <p>Aulas e planos de aulas. Cadastre uma aula diretamente ou organize uma sequência opcional. ${eu.nivel === 1 ? 'O que você montar aqui é o padrão de toda a denominação.' : gerencia ? 'Use o padrão da denominação, desative o que não servir ou copie para adaptar à sua cidade.' : 'Consulte as lições que você vai ensinar.'}</p></div>
-        ${pode_criar ? '<div class="acoes" style="flex-wrap:wrap"><button class="botao" id="nova-aula">Nova aula</button><button class="botao sec" id="novo">Novo plano de aulas</button></div>' : ''}</div>
+        ${pode_criar ? '<div class="acoes" style="flex-wrap:wrap"><button class="botao" id="nova-aula">Nova aula</button><button class="botao sec" id="importar-aulas">Importar 8 aulas iniciais</button><button class="botao sec" id="novo">Novo plano de aulas</button></div>' : ''}</div>
       <section class="painel">${curriculos.length ? `<ul class="lista">${curriculos.map((k) => `
         <li><div class="info"><strong>${h(k.nome)}</strong><small>${detalhe(k)}</small></div>${botoes(k)}</li>`).join('')}</ul>`
         : `<div class="vazio">${pode_criar ? 'Nenhuma aula ainda. Clique em Nova aula para começar.' : 'Nenhuma aula ou plano disponível ainda.'}</div>`}</section>`;
 
     const achar = (id) => curriculos.find((k) => String(k.id) === String(id));
+    $('#importar-aulas') && ($('#importar-aulas').onclick=async()=>{
+      try{
+        if(!await confirmar('Biblioteca inicial','Importar oito aulas sugeridas para revisão e adaptação pela liderança? As aulas existentes serão preservadas.',{botao:'Importar',perigo:false}))return;
+        const r=await api('/discipulado/biblioteca/importar-inicial',{metodo:'POST'});
+        aviso(r.importadas+' aula(s) importada(s).');curriculoAberto=r.curriculo_id;rota();
+      }catch(e){aviso(e.message,true);}
+    });
     $('#nova-aula') && ($('#nova-aula').onclick = async () => {
       const r = await formulario('Nova aula de discipulado', [
         { nome:'titulo', rotulo:'Tema da aula', obrigatorio:true },
