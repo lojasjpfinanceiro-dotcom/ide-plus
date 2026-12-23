@@ -16,11 +16,17 @@ const personStatuses = {
   'DISCIPULADO': 'Em discipulado',
   'BATIZADO': 'Batizados',
   'AFASTADO': 'Afastados',
+  'FUNIL_DISCIPULADO':'Discipulados (total)',
+  'FUNIL_BATIZADO':'Batizados (total)',
+  'CONVERSAO_MES':'Convertidos no mês',
+  'BATISMO_MES':'Batizados no mês',
 };
 
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.read, required this.save, required this.profile,
-    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action,this.request});
+    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action,this.request,this.initialStatus='',this.quickCreate=false});
+  final String initialStatus;
+  final bool quickCreate;
   final ReadList read;
   final SavePerson save;
   final UserRequest? request;
@@ -43,7 +49,7 @@ class _PeoplePageState extends State<PeoplePage> {
   List<Map<String, dynamic>> people = [];
   int requestNumber = 0;
   @override
-  void initState() { super.initState(); load(); }
+  void initState() { super.initState(); status=widget.initialStatus; load(); if(widget.quickCreate&&widget.canCreate)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)create();}); }
   @override
   void dispose() { search.dispose(); super.dispose(); }
   Future<void> load() async {
@@ -133,7 +139,7 @@ class PersonForm extends StatefulWidget {
 }
 class _PersonFormState extends State<PersonForm> {
   final form = GlobalKey<FormState>();
-  final fields = {for (final k in ['nome','telefone','cpf','endereco','numero','bairro','observacao']) k: TextEditingController()};
+  final fields = {for (final k in ['nome','telefone','cpf','endereco','numero','bairro','observacao','local_conversao']) k: TextEditingController()};
   List<Map<String,dynamic>> cities = [], origins = [], congregations = [];
   String? city, congregation, origin, error;
   bool loading = true, saving = false, consent = false, photoBusy = false;
@@ -159,7 +165,7 @@ class _PersonFormState extends State<PersonForm> {
   void dispose() { for (final c in fields.values) { c.dispose(); } super.dispose(); }
   Future<void> init() async {
     try {
-      final rows = await widget.read('/estrutura/cidades');
+      final rows = await widget.read(widget.initial==null?'/pessoas/destinos/cidades':'/estrutura/cidades');
       if (!mounted) return;
       final preferred = (widget.initial?['cidade_id'] ?? widget.profile['cidade_id'])?.toString();
       setState(() { cities = rows; });
@@ -187,7 +193,7 @@ class _PersonFormState extends State<PersonForm> {
     if (raw is List) setState(() { congregations = raw.whereType<Map>().map((x) => Map<String,dynamic>.from(x)).toList(); });
     try {
       final q = Uri(queryParameters: {'tipo':'COMO_CHEGOU','ativos':'1','cidade_id':id}).query;
-      final rows = await widget.read('/config?$q');
+      final rows = await widget.read(widget.initial==null?'/pessoas/destinos/origens/$id':'/config?$q');
       if (mounted && current == sequence) setState(() { origins = rows; });
     } catch (e) {
       if (mounted && current == sequence) setState(() { error = e.toString(); });
@@ -222,6 +228,7 @@ class _PersonFormState extends State<PersonForm> {
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
+  String brDate(DateTime d)=>'${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
   String date(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   Future<void> pick(bool isBirth) async {
     final d = await showDatePicker(context: context, initialDate: isBirth ? birth ?? DateTime(2000) : conversion,
@@ -265,18 +272,20 @@ class _PersonFormState extends State<PersonForm> {
     title: Text(widget.initial == null ? 'Cadastrar convertido' : 'Alterar cadastro'),
     content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (loading) const LinearProgressIndicator(),
-      CityFields(cities:cities,value:city,onChanged:president&&widget.initial==null&&!saving&&!loading?selectCity:null),
+      const Align(alignment:Alignment.centerLeft,child:Text('Cidade onde vai congregar',style:TextStyle(fontWeight:FontWeight.bold))),
+      CityFields(cities:cities,value:city,onChanged:widget.initial==null&&!saving&&!loading?selectCity:null),
       if(president&&widget.request!=null&&widget.initial==null)quickButton('Cadastrar cidade',saving||loading?null:()=>addLinked('cidade')),
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('cpf','CPF'),
-      OutlinedButton(onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : date(birth!)}')),
-      OutlinedButton(onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${date(conversion)}')),
+      OutlinedButton(onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : brDate(birth!)}')),
+      OutlinedButton(onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
       const SizedBox(height: 12),
-      choice('Congregação *', congregation, congregations, (v) => setState(() { congregation = v; })),
+      field('local_conversao','Local onde aconteceu a conversão'),
+      choice('Congregação de destino *', congregation, congregations, (v) => setState(() { congregation = v; })),
       if(president&&widget.request!=null)quickButton('Cadastrar congregação',saving||loading||city==null?null:()=>addLinked('congregacao')),
       choice('Como chegou *', origin, origins, (v) => setState(() { origin = v; })),
-      if(widget.request!=null&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar forma de chegada',saving||loading||city==null?null:()=>addLinked('origem')),
+      if(widget.request!=null&&(president||city==widget.profile['cidade_id']?.toString())&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar forma de chegada',saving||loading||city==null?null:()=>addLinked('origem')),
       field('endereco','Endereço *',required:true), field('numero','Número ou S/N *',required:true),
       field('bairro','Bairro'), field('observacao','Observação'),
       CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),

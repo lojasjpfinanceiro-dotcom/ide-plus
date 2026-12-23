@@ -8,7 +8,7 @@ router.use(autenticar, exigirNivel(1, 2, 3, 4));
 
 router.get('/resumo', async (req, res) => {
   const u = req.usuario;
-  const geral = u.nivel === 1; // fechamento geral soma sede + todas as cidades
+  const geral = false; // Início operacional é sempre local; supervisão estratégica tem rota própria.
   const e = escopoPessoa(u);
   const params = e.valores;
   const filtro = e.sql;

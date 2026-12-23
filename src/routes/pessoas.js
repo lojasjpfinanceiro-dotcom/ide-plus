@@ -14,14 +14,14 @@ router.use(autenticar, exigirNivel(1, 2, 3, 4), (req, res, next) => {
 });
 
 const CAMPOS = ['congregacao_id','nome','foto','cpf','telefone','nascimento','endereco','numero','bairro','observacao',
-  'como_chegou_id','data_conversao','autoriza_dados'];
+  'como_chegou_id','data_conversao','autoriza_dados','local_conversao'];
 
 router.get('/', async (req, res) => {
   const u = req.usuario;
   const escopo = escopoPessoa(u);
   const cidade = req.query.cidade_id ? id(req.query.cidade_id, 'Cidade') : null;
   const busca = req.query.busca ? `%${String(req.query.busca).trim()}%` : null;
-  const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO'].includes(req.query.status) ? req.query.status : null;
+  const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES'].includes(req.query.status) ? req.query.status : null;
   const { rows } = await db.query(
     `SELECT p.id, p.nome, p.foto, p.telefone, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
             p.etapa_antes_afastar, p.data_afastamento,
@@ -31,7 +31,7 @@ router.get('/', async (req, res) => {
        LEFT JOIN config_itens ci ON ci.id = p.como_chegou_id
       WHERE ${escopo.sql}
         AND ($4::text IS NULL OR p.nome ILIKE $4 OR p.telefone ILIKE $4 OR p.cpf ILIKE $4)
-        AND ($5::text IS NULL OR p.status = $5)
+        AND ($5::text IS NULL OR p.status = $5 OR ($5='FUNIL_DISCIPULADO' AND (p.status IN ('DISCIPULADO','BATIZADO') OR p.status='AFASTADO' AND p.etapa_antes_afastar IN ('DISCIPULADO','BATIZADO'))) OR ($5='FUNIL_BATIZADO' AND (p.status='BATIZADO' OR p.status='AFASTADO' AND p.etapa_antes_afastar='BATIZADO')) OR ($5='CONVERSAO_MES' AND p.data_conversao>=date_trunc('month',CURRENT_DATE)) OR ($5='BATISMO_MES' AND p.data_batismo>=date_trunc('month',CURRENT_DATE)))
         AND ($6::bigint IS NULL OR p.cidade_id = $6)
       ORDER BY p.criado_em DESC LIMIT 500`, [...escopo.valores, busca, status, cidade]);
   res.json(rows);
@@ -41,6 +41,18 @@ async function buscar(req) {
   return pessoa(req.usuario, req.params.id);
 }
 
+// Diretório mínimo para encaminhar novos convertidos, sem expor pessoas de outras cidades.
+router.get('/destinos/cidades',async(req,res)=>{
+ if(!pode(req.usuario,'pessoas.cadastrar'))throw erro(403,'Sem permissão para cadastrar.');
+ const {rows}=await db.query(`SELECT c.id,c.nome,c.estado,c.pais,COALESCE((SELECT json_agg(json_build_object('id',g.id,'nome',g.nome) ORDER BY g.nome) FROM congregacoes g WHERE g.cidade_id=c.id AND g.denominacao_id=c.denominacao_id),'[]'::json) AS congregacoes FROM cidades c WHERE c.denominacao_id=$1 ORDER BY c.nome`,[req.usuario.denominacao_id]);
+ res.json(rows);
+});
+router.get('/destinos/origens/:cidade',async(req,res)=>{
+ if(!pode(req.usuario,'pessoas.cadastrar'))throw erro(403,'Sem permissão para cadastrar.');
+ const cidade=id(req.params.cidade,'Cidade');
+ if(!(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidade,req.usuario.denominacao_id])).rowCount)throw erro(404,'Cidade não encontrada.');
+ const {rows}=await db.query(`SELECT i.id,i.nome FROM config_itens i WHERE i.denominacao_id=$1 AND i.tipo='COMO_CHEGOU' AND i.ativo AND (i.cidade_id IS NULL OR i.cidade_id=$2) AND NOT EXISTS(SELECT 1 FROM config_desativados d WHERE d.item_id=i.id AND d.cidade_id=$2) ORDER BY i.nome`,[req.usuario.denominacao_id,cidade]);res.json(rows);
+});
 router.get('/:id', async (req, res) => {
   const p = await buscar(req);
   if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
@@ -55,7 +67,7 @@ async function limpar(req, b, cidadeId, atual=null, client=db) {
     como_chegou_id: 'Como chegou', endereco: 'Endereço', numero: 'Número' };
   const faltando = Object.keys(OBRIG).filter((k) => !v[k] || !String(v[k]).trim());
   if (faltando.length) throw Object.assign(new Error('Preencha os campos obrigatórios: ' + faltando.map((k) => OBRIG[k]).join(', ') + '.'), { status: 400 });
-  for(const [campo,max] of Object.entries({nome:160,telefone:30,endereco:200,numero:20,bairro:100,observacao:4000})){
+  for(const [campo,max] of Object.entries({nome:160,telefone:30,endereco:200,numero:20,bairro:100,observacao:4000,local_conversao:200})){
     v[campo]=texto(v[campo],max,campo,['nome','endereco','numero'].includes(campo));
   }
   if(v.cpf){v.cpf=String(v.cpf).replace(/\D/g,'');if(!/^\d{11}$/.test(v.cpf))throw erro(400,'CPF precisa ter 11 dígitos.');}
@@ -78,7 +90,8 @@ async function limpar(req, b, cidadeId, atual=null, client=db) {
 router.post('/', async (req, res) => {
   const u = req.usuario;
   if (!pode(u, 'pessoas.cadastrar')) return res.status(403).json({ erro: 'Você não tem permissão para cadastrar pessoas.' });
-  const cidadeId = u.nivel === 1 ? id(req.body.cidade_id || u.cidade_id, 'Cidade') : id(u.cidade_id, 'Cidade');
+  const cidadeId = id(req.body.cidade_id || u.cidade_id, 'Cidade de destino');
+  if(req.body.campanha_id&&String(cidadeId)!==String(u.cidade_id))throw erro(400,'Para encaminhar a outra cidade, use o cadastro independente de campanha.');
   if (!(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidadeId,u.denominacao_id])).rowCount) throw erro(400,'Cidade inválida.');
   const v = await limpar(req, req.body, cidadeId);
   v.data_conversao = v.data_conversao || new Date().toISOString().slice(0, 10);

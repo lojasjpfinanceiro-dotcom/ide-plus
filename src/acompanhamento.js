@@ -23,9 +23,9 @@ function data(v, nome = 'Data', obrigatoria = false) {
 function escopoPessoa(u, alias = 'p', inicio = 1) {
   return {
     sql: `${alias}.denominacao_id = $${inicio}
-      AND ($${inicio + 1}::bigint IS NULL OR ${alias}.cidade_id = $${inicio + 1})
+      AND ${alias}.cidade_id = ${inicio + 1}
       AND ($${inicio + 2}::bigint IS NULL OR ${alias}.criado_por = $${inicio + 2} OR ${alias}.responsavel_id = $${inicio + 2})`,
-    valores: [u.denominacao_id, u.nivel === 1 ? null : u.cidade_id, u.nivel === 4 ? u.id : null]
+    valores: [u.denominacao_id, u.cidade_id, null]
   };
 }
 async function pessoa(u, pessoaId, client = db) {

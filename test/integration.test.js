@@ -64,11 +64,12 @@ test('Login e perfil real; usuário sem cidade não obtém escopo geral',async()
   assert.equal((await api('/pessoas',null)).status,401);
 });
 test('Pessoas respeitam denominação, cidade e atribuição do nível 4',async()=>{
-  for(const [user,expected] of [[fixture.president,3],[fixture.pastor,2],[fixture.coordinator,2],[fixture.leader,1],[fixture.external,1]]){
+  for(const [user,expected] of [[fixture.president,2],[fixture.pastor,2],[fixture.coordinator,2],[fixture.leader,2],[fixture.external,1]]){
     const r=await api('/pessoas',user);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.length,expected);
   }
   assert.equal((await api('/pessoas/'+fixture.outside,fixture.president)).status,404);
-  assert.equal((await api('/pessoas/'+fixture.sameCity,fixture.leader)).status,404);
+  assert.equal((await api('/pessoas/'+fixture.sameCity,fixture.leader)).status,200);
+  assert.equal((await api('/pessoas/'+fixture.another,fixture.president)).status,404);
 });
 test('Configuração local não altera padrão geral e filtra opções desativadas',async()=>{
   const x=await api('/config/'+fixture.origin+'/cidade',fixture.pastor,'POST',{ativo:false});
@@ -83,12 +84,12 @@ test('Configuração local não altera padrão geral e filtra opções desativad
 test('Relatório por período e congregação concilia totais e preserva escopo',async()=>{
   const path='/painel/relatorio?inicio=2026-01-01&fim=2026-02-28';
   const r=await api(path,fixture.president);
-  assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.totais.conversoes_periodo,3);
-  assert.equal(r.data.mensal.reduce((a,v)=>a+v.convertidos,0),3);
+  assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.totais.conversoes_periodo,2);
+  assert.equal(r.data.mensal.reduce((a,v)=>a+v.convertidos,0),2);
   const local=await api(path+'&congregacao_id='+fixture.g,fixture.pastor);
   assert.equal(local.status,200,JSON.stringify(local.data));assert.equal(local.data.totais.convertidos,2);
   assert.equal((await api(path+'&cidade_id='+fixture.other,fixture.pastor)).status,403);
-  assert.equal((await api(path,fixture.leader)).data.totais.convertidos,1);
+  assert.equal((await api(path,fixture.leader)).data.totais.convertidos,2);
 });
 test('Cadastrar convertido e reutilizar cadastro em campanha sem duplicar vínculo',async()=>{
   const p=await api('/pessoas',fixture.pastor,'POST',{nome:'Novo convertido teste',congregacao_id:fixture.g,como_chegou_id:fixture.origin,endereco:'Rua teste',numero:'S/N',data_conversao:'2026-01-10',cpf:'12345678901'});
@@ -733,4 +734,12 @@ test('Cadastro auxiliar: exclusão individual sem vínculo e proteção de orige
  assert.equal((await api('/config/'+fixture.origin,fixture.pastor,'DELETE')).status,403);
  assert.equal((await api('/config/'+used,fixture.pastor,'DELETE')).status,409);
  assert.equal((await api('/config/'+unused,fixture.pastor,'DELETE')).status,200);
+});
+
+test('Encaminhamento de convertido para outra cidade não concede acesso ao autor',async()=>{
+ const r=await api('/pessoas',fixture.leader,'POST',{cidade_id:fixture.other,congregacao_id:fixture.g2,nome:'Encaminhado',como_chegou_id:fixture.origin,endereco:'Rua',numero:'S/N',data_conversao:'2026-01-10',local_conversao:'Cidade A'});
+ assert.equal(r.status,201,JSON.stringify(r.data));
+ assert.equal((await api('/pessoas/'+r.data.id,fixture.leader)).status,404);
+ assert.equal((await api('/pessoas/'+r.data.id,fixture.president)).status,404);
+ assert.equal((await db.query('SELECT cidade_id FROM pessoas WHERE id=$1',[r.data.id])).rows[0].cidade_id,fixture.other);
 });

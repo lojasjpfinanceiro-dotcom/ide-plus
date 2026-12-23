@@ -786,3 +786,5 @@ ALTER TABLE ide_limpeza_solicitacoes ADD COLUMN IF NOT EXISTS executado_em TIMES
 UPDATE ide_limpeza_solicitacoes s SET executado_em=a.usado_em FROM ide_limpeza_autorizacao a WHERE a.solicitacao_id=s.id AND a.usado_em IS NOT NULL AND s.executado_em IS NULL;
 DROP INDEX IF EXISTS ide_limpeza_solicitacao_pendente;
 CREATE UNIQUE INDEX ide_limpeza_solicitacao_pendente ON ide_limpeza_solicitacoes(denominacao_id,cidade_id,pastor_id) WHERE estado='PENDENTE' AND desistido_em IS NULL;
+
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS local_conversao VARCHAR(200);
