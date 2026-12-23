@@ -649,3 +649,37 @@ test('Limpeza presidencial: prévia sem exclusão, senha, isolamento e duas moda
  assert.equal((await db.query('SELECT count(*)::int n FROM pessoas WHERE id=$1',[fixture.outside])).rows[0].n,1);
  assert.equal((await db.query('SELECT count(*)::int n FROM ide_limpeza_auditoria WHERE denominacao_id=$1',[d])).rows[0].n,2);
 });
+
+test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e líderes não apagam estrutura',async()=>{
+ const d=await insert("INSERT INTO denominacoes(nome) VALUES('Limpeza local fixture')");
+ const hash=await bcrypt.hash('senha-fixture',4);
+ const c1=await insert("INSERT INTO cidades(denominacao_id,nome,estado) VALUES($1,'Local A','PE')",[d]);
+ const c2=await insert("INSERT INTO cidades(denominacao_id,nome,estado) VALUES($1,'Local B','PE')",[d]);
+ const user=async(n,c,email,creator=null)=>insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash,criado_por) VALUES($1,$2,$3,'Conta limpeza',$4,$5,$6)",[d,n,c,email,hash,creator]);
+ const pastor=await user(2,c1,'local-a@fixture.invalid');
+ const outro=await user(2,c2,'local-b@fixture.invalid');
+ const coord=await user(3,c1,'coord-a@fixture.invalid',pastor);
+ const lider=await user(4,c1,'lider-a@fixture.invalid',coord);
+ await db.query('UPDATE cidades SET responsavel_id=$1 WHERE id=$2',[pastor,c1]);
+ const g=await insert("INSERT INTO congregacoes(denominacao_id,cidade_id,nome) VALUES($1,$2,'Congregação local')",[d,c1]);
+ const p2=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome) VALUES($1,$2,'Outra cidade')",[d,c2]);
+ const t1=await insert("INSERT INTO tarefas_equipes(denominacao_id,cidade_id,titulo,prazo,criado_por,responsavel_id) VALUES($1,$2,'Equipe A',CURRENT_DATE,$3,$3)",[d,c1,lider]);
+ const t2=await insert("INSERT INTO tarefas_equipes(denominacao_id,cidade_id,titulo,prazo,criado_por,responsavel_id) VALUES($1,$2,'Pastor A',CURRENT_DATE,$3,$3)",[d,c1,pastor]);
+ const preview='/config/limpeza/previa',execute='/config/limpeza/executar';
+ assert.equal((await api(preview,coord,'POST',{modalidade:'GERAL'})).status,403);
+ assert.equal((await api(preview,lider,'POST',{modalidade:'GERAL'})).status,403);
+ assert.equal((await api(preview,outro,'POST',{modalidade:'GERAL'})).status,403);
+ const a=await api(preview,coord,'POST',{modalidade:'PARCIAL'});assert.equal(a.status,200,JSON.stringify(a.data));assert.equal(a.data.contagem.tarefas_equipes,1);
+ const b={modalidade:'PARCIAL',chave:a.data.chave,confirmacao:a.data.frase,senha:'senha-fixture'};
+ assert.equal((await api(execute,lider,'POST',b)).status,409);
+ assert.equal((await api(execute,coord,'POST',b)).status,200);
+ assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t1])).rowCount,0);
+ assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t2])).rowCount,1);
+ const q=await api(preview,pastor,'POST',{modalidade:'GERAL'});assert.equal(q.status,200,JSON.stringify(q.data));
+ const done=await api(execute,pastor,'POST',{modalidade:'GERAL',chave:q.data.chave,confirmacao:q.data.frase,senha:'senha-fixture'});assert.equal(done.status,200,JSON.stringify(done.data));
+ assert.equal((await db.query('SELECT id FROM congregacoes WHERE id=$1',[g])).rowCount,0);
+ assert.equal((await db.query('SELECT id FROM usuarios WHERE id=$1',[pastor])).rowCount,1);
+ assert.equal((await db.query('SELECT id FROM cidades WHERE id=$1',[c1])).rowCount,1);
+ assert.equal((await db.query('SELECT id FROM pessoas WHERE id=$1',[p2])).rowCount,1);
+ assert.equal((await db.query('SELECT id FROM usuarios WHERE id=$1',[outro])).rowCount,1);
+});

@@ -68,5 +68,20 @@
     ],
     "descricao": "As listas de opções usadas nos formulários agora ficam em uma área separada das configurações administrativas.",
     "como_usar": "Abra Cadastros auxiliares no menu lateral. Os dados e permissões existentes são preservados."
+  },
+  {
+    "id": "limpeza-hierarquia-20261223",
+    "data": "2026-12-23",
+    "titulo": "Limpeza por área de responsabilidade",
+    "modulo": "Configurações",
+    "rota": "configuracoes",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Cada responsável pode revisar e limpar registros dentro de seu próprio escopo. O pastor local oficialmente responsável pela cidade pode realizar limpeza geral ou parcial. Coordenadores e líderes podem limpar atividades autorizadas, preservando registros compartilhados.",
+    "como_usar": "Abra Configurações, revise a prévia e confirme com sua senha. Não é possível limpar outra cidade ou equipe."
   }
 ]

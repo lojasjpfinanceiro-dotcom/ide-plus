@@ -45,7 +45,7 @@ class _SettingsPageState extends State<SettingsPage>{
     await change(item==null?'/config':'/config/${item['id']}',item==null?'POST':'PUT',{'tipo':type,'nome':value});
   }
   Future<void> openReset(String mode)async{
-    final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request));
+    final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request,level:level));
     if(!mounted||ok!=true)return;
     if(widget.auxiliary)await load();
     if(widget.onReset!=null)await widget.onReset!();
@@ -64,11 +64,11 @@ class _SettingsPageState extends State<SettingsPage>{
     Text(widget.auxiliary?'Cadastros auxiliares':'Configurações',style:Theme.of(context).textTheme.headlineSmall),
     Text(widget.auxiliary?(level==1?'Defina as opções padrão da denominação.':'Opções da denominação e da sua cidade.'):'Administração da denominação e manutenção dos registros.'),
     const SizedBox(height:12),
-    if(!widget.auxiliary&&level==1&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(!widget.auxiliary&&level>=1&&level<=4&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Limpeza de dados',style:Theme.of(context).textTheme.titleLarge),
-      const Text('Área exclusiva da presidência. Exclusões definitivas.'),
+      Text(level==1?'Toda a denominação.':level==2?'Somente a cidade sob sua responsabilidade oficial.':level==3?'Somente registros operacionais da equipe.':'Somente seus próprios registros operacionais.'),
       const SizedBox(height:12),
-      OutlinedButton.icon(onPressed:busy?null:()=>openReset('GERAL'),icon:const Icon(Icons.delete_forever),label:const Text('Limpeza geral')),
+      if(level<=2)OutlinedButton.icon(onPressed:busy?null:()=>openReset('GERAL'),icon:const Icon(Icons.delete_forever),label:const Text('Limpeza geral')),
       OutlinedButton.icon(onPressed:busy?null:()=>openReset('PARCIAL'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Limpeza parcial')),
     ]))),
     if(loading||busy)const LinearProgressIndicator(),
@@ -168,7 +168,8 @@ class _ProfilePageState extends State<ProfilePage>{
 }
 
 class PresidentialReset extends StatefulWidget{
- const PresidentialReset({super.key,required this.mode,required this.request});
+ const PresidentialReset({super.key,required this.mode,required this.request,this.level=1});
+ final int level;
  final String mode;
  final UserRequest request;
  @override
@@ -200,7 +201,7 @@ class _PresidentialResetState extends State<PresidentialReset>{
  final counts=preview?['contagem'];
  return PopScope(canPop:!busy,child:AlertDialog(title:Text(geral?'Limpeza geral':'Limpeza parcial'),
  content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
- Text(geral?'Apaga usuários, cidades, congregações e registros. Mantém somente seu acesso e a denominação.':'Apaga trabalhos e alunos. Mantém usuários administrativos, cidades, congregações e cargos.'),
+ Text(widget.level==1?(geral?'Apaga usuários, cidades, congregações e registros. Mantém seu acesso e a denominação.':'Apaga trabalhos e alunos. Mantém a estrutura administrativa.'):widget.level==2?(geral?'Apaga equipes subordinadas, congregações e trabalhos da sua cidade. Mantém sua conta e a cidade.':'Apaga trabalhos e alunos da sua cidade. Mantém a estrutura administrativa.'):'Apaga somente atividades e registros de autoria autorizada. Cadastros de pessoas, turmas, campanhas compartilhadas e estrutura são preservados.'),
  const Text('A operação é definitiva. Verifique se possui uma cópia de segurança.'),
  if(counts is Map)...[
  const Divider(),

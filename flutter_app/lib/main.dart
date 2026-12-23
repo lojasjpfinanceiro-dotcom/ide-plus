@@ -188,7 +188,7 @@ class _SessionPageState extends State<SessionPage> {
         onChanged:(items){if(mounted&&api.token==session&&profile!=null)setState(()=>profile={...profile!,'novidades':items});}));
       if(!mounted||api.token!=session||route==null)return;
       if(route=='gestor-local'&&level==1){await chooseLocalManager();return;}
-      if(route=='configuracoes'&&level==1){setState((){resetContextViews();settingsMode=true;auxiliaryMode=false;});return;}
+      if(route=='configuracoes'&&level>=1&&level<=4&&!delegated){setState((){resetContextViews();settingsMode=true;auxiliaryMode=false;});return;}
       if(route=='cadastros-auxiliares'&&level>=1&&level<=4){setState((){resetContextViews();settingsMode=true;auxiliaryMode=true;});return;}
       if(route=='usuarios'&&level>=1&&level<=3){setState((){resetContextViews();usersMode=true;});return;}
     }finally{if(mounted)setState(()=>openingNews=false);}
@@ -552,7 +552,7 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('cadastros-auxiliares'),leading: const Icon(Icons.list_alt_outlined), title: newsTitle('Cadastros auxiliares','cadastros-auxiliares'), selected: settingsMode&&auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
-    if (level == 1 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
+    if (level >= 1 && level <= 4 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=false; }); }),
     if(!delegated) ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
