@@ -170,8 +170,8 @@ class _StructureFormState extends State<StructureForm>{
     if(saving||loading)return;
     setState(()=>loading=true);
     try{
-      final id=kind=='cidade'?await quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):
-        await quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4);
+      final id=await (kind=='cidade'?quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):
+        quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4));
       if(!mounted||id==null)return;
       final rows=await widget.read(kind=='cidade'?'/estrutura/cidades':'/usuarios');
       if(mounted){setState((){if(kind=='cidade'){cityRows=rows;city=id;owner=null;leader=null;}else{userRows=rows;if(kind=='dirigente'){leader=id;}else{owner=id;}}});}
