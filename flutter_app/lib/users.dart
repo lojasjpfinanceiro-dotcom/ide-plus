@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
 import 'photos.dart';
 
 typedef UserList = Future<List<Map<String,dynamic>>> Function(String path);
@@ -40,7 +41,7 @@ class _UsersPageState extends State<UsersPage> {
   Future<void> openForm(Map<String,dynamic> user) async {
     if (!canManage) return;
     final saved = await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => UserForm(
-      initial:user, profile:widget.profile, cities:cities, cargos:cargos, request:widget.request,
+      initial:user, profile:widget.profile, cities:cities, cargos:cargos, request:widget.request,read:widget.read,
     ));
     if (!mounted || saved != true) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Usuário salvo.')));
@@ -175,10 +176,12 @@ class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
 }
 
 class UserForm extends StatefulWidget {
-  const UserForm({super.key,required this.initial,required this.profile,required this.cities,required this.cargos,required this.request});
+  const UserForm({super.key,required this.initial,required this.profile,required this.cities,required this.cargos,required this.request,this.read,this.fixedCity});
   final Map<String,dynamic> initial,profile;
   final List<Map<String,dynamic>> cities,cargos;
   final UserRequest request;
+  final UserList? read;
+  final String? fixedCity;
   @override
   State<UserForm> createState() => _UserFormState();
 }
@@ -186,6 +189,7 @@ class _UserFormState extends State<UserForm> {
   final form = GlobalKey<FormState>();
   final fields = {for(final k in ['nome','cpf','email','telefone','senha']) k:TextEditingController()};
   late Map<String,dynamic> account;
+  late List<Map<String,dynamic>> cityRows,roleRows;
   late int selectedLevel;
   String? city,cargo,error,notice;
   bool outside = false,active = true,saving = false,checking = false,obscure = true,photoBusy = false;
@@ -193,19 +197,20 @@ class _UserFormState extends State<UserForm> {
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
   List<int> get levels => [1,2,3,4].where((n) => manager == 1 || n > manager).toList();
-  List<Map<String,dynamic>> get availableCargos => widget.cargos.where((c) =>
+  List<Map<String,dynamic>> get availableCargos => roleRows.where((c) =>
     (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
     (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&
       selectedLevel == userLevel(account['nivel']) && city == userId(account['cidade_id']))).toList();
   @override
-  void initState() { super.initState(); fill(widget.initial); }
+  void initState() { super.initState();cityRows=widget.cities;roleRows=widget.cargos;fill(widget.initial); }
   void fill(Map<String,dynamic> value) {
     account = Map<String,dynamic>.from(value);
     for(final k in fields.keys) { fields[k]!.text = k == 'senha' ? '' : value[k]?.toString() ?? ''; }
     final n = userLevel(value['nivel']);
     selectedLevel = levels.contains(n) ? n : manager == 1 ? 2 : manager+1;
     city = manager == 1 ? userId(value['cidade_id'] ?? widget.profile['cidade_id']) : userId(widget.profile['cidade_id']);
-    if(!widget.cities.any((c) => userId(c['id']) == city)) city = null;
+    if(!cityRows.any((c) => userId(c['id']) == city)) city = null;
+    if(widget.fixedCity!=null&&!editing){city=widget.fixedCity;}
     cargo = userId(value['cargo_id']);
     if(!availableCargos.any((c) => userId(c['id']) == cargo)) cargo = null;
     outside = value['fora_do_brasil'] == true;
@@ -240,6 +245,7 @@ class _UserFormState extends State<UserForm> {
     try {
       if(!await checkCpf() || !mounted) return;
       if(!(form.currentState?.validate() ?? false)) return;
+      if(widget.fixedCity!=null&&city!=widget.fixedCity)throw Exception('A conta deve pertencer à cidade selecionada no cadastro anterior.');
       if(selectedLevel >= 2 && city == null) throw Exception('Selecione a cidade de atuação.');
       final body = <String,dynamic>{
         for(final e in fields.entries) if(e.key != 'senha' || e.value.text.isNotEmpty) e.key:e.key == 'senha' ? e.value.text : e.value.text.trim(),
@@ -250,6 +256,18 @@ class _UserFormState extends State<UserForm> {
     } catch(e) {
       if(mounted) setState(() { error = e.toString(); });
     } finally { if(mounted) setState(() { saving = false; }); }
+  }
+  Future<void> addLinked(bool isCity)async{
+    final read=widget.read;
+    if(read==null||saving||checking)return;
+    setState(()=>checking=true);
+    try{
+      final id=isCity?await quickStructure(context,read,widget.request,widget.profile,'cidade'):await quickRole(context,read,widget.request,widget.profile,selectedLevel);
+      if(!mounted||id==null)return;
+      final rows=await read(isCity?'/estrutura/cidades':'/cargos');
+      if(mounted){setState((){if(isCity){cityRows=rows;city=id;cargo=null;}else{roleRows=rows;cargo=availableCargos.any((r)=>userId(r['id'])==id)?id:null;}});}
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>checking=false);}}
   }
   Widget field(String k,String label,{String? Function(String?)? validate}) => Padding(padding:const EdgeInsets.only(bottom:12),
     child:TextFormField(controller:fields[k],enabled:!saving && !checking,keyboardType:k=='email'?TextInputType.emailAddress:k=='cpf'||k=='telefone'?TextInputType.phone:TextInputType.text,decoration:InputDecoration(labelText:label),validator:validate));
@@ -286,8 +304,10 @@ class _UserFormState extends State<UserForm> {
         items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
         onChanged:saving || checking || own ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
       const SizedBox(height:12),
-      CityFields(cities:widget.cities,value:city,cityLabel:'Cidade de atuação',requiredValue:selectedLevel>=2,clearable:selectedLevel==1,onChanged:manager==1&&!saving&&!checking?(v)=>setState((){city=v;cargo=null;}):null),
+      CityFields(cities:cityRows,value:city,cityLabel:'Cidade de atuação',requiredValue:selectedLevel>=2,clearable:selectedLevel==1,onChanged:manager==1&&widget.fixedCity==null&&!saving&&!checking?(v)=>setState((){city=v;cargo=null;}):null),
+      if(manager==1&&widget.read!=null&&widget.fixedCity==null)quickButton('Cadastrar cidade',saving||checking?null:()=>addLinked(true)),
       select('Cargo / função',cargo,availableCargos,(v) => setState(() { cargo=v; })),
+      if(widget.read!=null&&canQuick(widget.profile,'cargos.gerenciar')&&(manager==1||selectedLevel>manager))quickButton('Cadastrar cargo / função',saving||checking?null:()=>addLinked(false)),
       TextFormField(controller:fields['senha'],enabled:!saving && !checking,obscureText:obscure,decoration:InputDecoration(
         labelText:editing ? 'Nova senha (opcional)' : 'Senha provisória *',
         suffixIcon:IconButton(onPressed:() => setState(() { obscure=!obscure; }),icon:Icon(obscure ? Icons.visibility : Icons.visibility_off))),
