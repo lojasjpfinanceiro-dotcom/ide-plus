@@ -217,5 +217,17 @@
     ],
     "descricao": "Cada pessoa aparece somente na etapa atual: convertido, discipulado, batizado ou afastado. Os indicadores mensais preservam os acontecimentos do período.",
     "como_usar": "Toque nos indicadores para consultar a lista da etapa correspondente."
+  },
+  {
+    "id": "cadastro-geral-denominacao-20261223",
+    "data": "2026-12-23",
+    "titulo": "Cadastro geral da denominação",
+    "modulo": "Usuários e equipes",
+    "rota": "usuarios",
+    "niveis": [
+      1
+    ],
+    "descricao": "Consulte todos os usuários dos níveis 1 a 5 da sua denominação, com dados cadastrais, cargos, cidades, aniversários e ficha individual, sem alterar as responsabilidades de gestão.",
+    "como_usar": "No menu Usuários e equipes, toque em Cadastro geral da denominação. Use os filtros e toque no nome para abrir a ficha. A opção Minha responsabilidade mantém a gestão direta."
   }
 ]
