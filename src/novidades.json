@@ -229,5 +229,17 @@
     ],
     "descricao": "Consulte todos os usuários dos níveis 1 a 5 da sua denominação, com dados cadastrais, cargos, cidades, aniversários e ficha individual, sem alterar as responsabilidades de gestão.",
     "como_usar": "No menu Usuários e equipes, toque em Cadastro geral da denominação. Use os filtros e toque no nome para abrir a ficha. A opção Minha responsabilidade mantém a gestão direta."
+  },
+  {
+    "id": "cadastro-geral-tabela-cpf-20261223",
+    "data": "2026-12-23",
+    "titulo": "Tabela geral com CPF e ordenação",
+    "modulo": "Usuários e equipes",
+    "rota": "usuarios",
+    "niveis": [
+      1
+    ],
+    "descricao": "O cadastro geral agora apresenta uma tabela também no celular, com CPF, indicação de documentos não informados e ordenação em todas as colunas.",
+    "como_usar": "Abra Usuários e equipes > Cadastro geral da denominação. Toque no cabeçalho CPF para agrupar os registros sem CPF no início. Deslize para os lados para consultar as outras colunas."
   }
 ]

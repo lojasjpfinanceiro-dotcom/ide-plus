@@ -45,7 +45,7 @@ router.get('/', async (req, res) => {
 router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
   res.set('Cache-Control','no-store');
   const {rows}=await db.query(`
-    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,
+    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cpf,
       u.fora_do_brasil,u.trocar_senha,
       COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
       EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
