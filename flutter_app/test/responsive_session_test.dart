@@ -80,6 +80,9 @@ void main(){
           await tester.pumpAndSettle();
         }
         expect(find.widgetWithText(ListTile,'Meu perfil'),findsNothing);
+        expect(find.widgetWithText(ListTile,'Primeiros passos'),findsNothing);
+        expect(find.widgetWithText(ListTile,'Sair'),findsNothing);
+        expect(find.widgetWithText(FilledButton,'Pessoas'),findsNothing);
         expect(find.widgetWithText(ListTile,'Central de avisos'),findsNothing);
         final avatar=find.byKey(ValueKey(width<900?'profile-drawer':'profile-home'));
         if(width<900){

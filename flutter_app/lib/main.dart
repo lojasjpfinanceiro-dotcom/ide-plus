@@ -527,13 +527,11 @@ class _SessionPageState extends State<SessionPage> {
     ])),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); loadSummary(); }),
-    if(!delegated)ListTile(tileColor:unreadNews>0?const Color(0xFFFFF1C2):null,leading:const Icon(Icons.auto_awesome_outlined),title:Text(unreadNews>0?'Novidades ($unreadNews)':'Novidades do sistema'),onTap:openingNews?null:(){if(!desktop)Navigator.pop(context);openNews();}),
+    if(!delegated&&unreadNews==0)ListTile(leading:const Icon(Icons.auto_awesome_outlined),title:const Text('Histórico de novidades'),onTap:openingNews?null:(){if(!desktop)Navigator.pop(context);openNews();}),
     if(level==1) ListTile(tileColor:newsTile('gestor-local'),leading:const Icon(Icons.switch_account_outlined),title:newsTitle('Atuar como gestor local','gestor-local'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);chooseLocalManager();}),
-    if(delegated) ListTile(leading:const Icon(Icons.arrow_back),title:const Text('Voltar à presidência'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);returnToPresident();}),
     if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);openSystemOverview();}),
     if(!delegated&&level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
-    if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.checklist_outlined),title: const Text('Primeiros passos'),onTap:(){if(!desktop)Navigator.pop(context);openGuide();}),
     if (level == 0) ListTile(leading: const Icon(Icons.business_outlined), title: const Text('Clientes, planos e recebíveis'), selected: vendorMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { vendorMode = true; agendaMode = false; profileMode = false; followMode = false; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; }); }),
     if(level>=1&&level<=4)menuSection('Trabalho pastoral'),
@@ -564,8 +562,6 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
     if (level >= 1 && level <= 4 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=false; }); }),
-    const Divider(),
-    ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
   ])));
 
   Widget dashboard() {
@@ -612,13 +608,11 @@ class _SessionPageState extends State<SessionPage> {
               ]),
               if(level>=1&&level<=3)Wrap(spacing:6,runSpacing:4,children:[
                 TextButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined,size:17),label:const Text('Primeiros passos'),style:TextButton.styleFrom(visualDensity:VisualDensity.compact)),
-                if(level==1)TextButton.icon(onPressed:openSystemOverview,icon:const Icon(Icons.account_tree_outlined,size:17),label:const Text('Módulos e níveis'),style:TextButton.styleFrom(visualDensity:VisualDensity.compact)),
               ])
             ]))),
             const SizedBox(height:12),
             Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [
               const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              if (level >= 1 && level <= 4) FilledButton.icon(onPressed: () => setState(() { peopleMode = true; }), icon: const Icon(Icons.people_outline), label: const Text('Pessoas')),
             ]),
             if (loadingSummary) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LinearProgressIndicator()),
             if (summaryError != null) ...[
