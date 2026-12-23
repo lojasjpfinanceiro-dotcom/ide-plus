@@ -99,6 +99,9 @@ router.get('/me', autenticar, async (req, res) => {
 router.put('/me', autenticar, async (req, res) => {
   const { foto, telefone, senha_atual, senha_nova } = req.body;
   if (senha_nova) {
+    if (req.usuario.nivel === 0 && (typeof senha_nova !== 'string' || senha_nova.length < 12 || Buffer.byteLength(senha_nova) > 72)) {
+      return res.status(400).json({ erro: 'A senha do fornecedor precisa ter pelo menos 12 caracteres e no máximo 72 bytes.' });
+    }
     if (String(senha_nova).length < 6) return res.status(400).json({ erro: 'A nova senha precisa ter ao menos 6 caracteres.' });
     const { rows } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
     if (req.usuario.trocar_senha) {
@@ -109,8 +112,21 @@ router.put('/me', autenticar, async (req, res) => {
     } else if (!(await bcrypt.compare(String(senha_atual || ''), rows[0].senha_hash))) {
       return res.status(400).json({ erro: 'A senha atual não confere.' });
     }
-    await db.query('UPDATE usuarios SET senha_hash = $1, trocar_senha = FALSE WHERE id = $2',
-      [await bcrypt.hash(senha_nova, 10), req.usuario.id]);
+    if (req.usuario.nivel === 0) {
+      const hash = await bcrypt.hash(senha_nova, 12);
+      const ok = await require('../acompanhamento').transacao(async c => {
+        const r = await c.query(
+          'UPDATE usuarios SET senha_hash=$1,trocar_senha=FALSE,sessao_versao=sessao_versao+1,tentativas_login=0,bloqueado_ate=NULL WHERE id=$2 AND senha_hash=$3 AND sessao_versao=$4 RETURNING id',
+          [hash, req.usuario.id, rows[0].senha_hash, req.usuario.sessao_versao]);
+        if (!r.rowCount) return false;
+        await c.query('UPDATE fornecedor_recuperacao SET usado=TRUE WHERE usuario_id=$1', [req.usuario.id]);
+        return true;
+      });
+      if (!ok) return res.status(409).json({ erro: 'A senha ou sessão foi alterada. Entre novamente.' });
+    } else {
+      await db.query('UPDATE usuarios SET senha_hash = $1, trocar_senha = FALSE WHERE id = $2',
+        [await bcrypt.hash(senha_nova, 10), req.usuario.id]);
+    }
   } else if (req.usuario.trocar_senha) {
     return res.status(400).json({ erro: 'Crie a sua nova senha.' });
   }
