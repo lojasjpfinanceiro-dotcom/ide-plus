@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
+import 'users.dart' show UserRequest,userId;
 import 'photos.dart';
 
 typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
@@ -18,9 +20,10 @@ const personStatuses = {
 
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.read, required this.save, required this.profile,
-    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action});
+    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action,this.request});
   final ReadList read;
   final SavePerson save;
+  final UserRequest? request;
   final Map<String, dynamic> profile;
   final bool canCreate;
   final bool canEdit;
@@ -59,7 +62,7 @@ class _PeoplePageState extends State<PeoplePage> {
 
   Future<void> create() async {
     final saved = await showDialog<bool>(context: context, barrierDismissible: false,
-      builder: (_) => PersonForm(read: widget.read, save: widget.save, profile: widget.profile));
+      builder: (_) => PersonForm(read: widget.read, save: widget.save, profile: widget.profile,request:widget.request));
     if (!mounted || saved != true) return;
     widget.onChanged();
     await load();
@@ -76,7 +79,7 @@ class _PeoplePageState extends State<PeoplePage> {
         final record = await read('/pessoas/$id');
         if (!mounted) return false;
         final saved = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => PersonForm(
-          read: widget.read, profile: widget.profile, initial: record,
+          read: widget.read, profile: widget.profile, initial: record,request:widget.request,
           save: (data) => widget.edit!(id, data),
         ));
         return saved == true;
@@ -119,9 +122,10 @@ class _PeoplePageState extends State<PeoplePage> {
 }
 
 class PersonForm extends StatefulWidget {
-  const PersonForm({super.key, required this.read, required this.save, required this.profile, this.initial});
+  const PersonForm({super.key, required this.read, required this.save, required this.profile, this.initial,this.request});
   final ReadList read;
   final SavePerson save;
+  final UserRequest? request;
   final Map<String, dynamic> profile;
   final Map<String,dynamic>? initial;
   @override
@@ -191,6 +195,33 @@ class _PersonFormState extends State<PersonForm> {
       if (mounted && current == sequence) setState(() { loading = false; });
     }
   }
+  Future<void> addLinked(String kind)async{
+    final request=widget.request;
+    if(request==null||saving||loading)return;
+    final current=city;
+    setState(()=>loading=true);
+    try{
+      final id=kind=='origem'?await quickConfig(context,request,'COMO_CHEGOU','Cadastrar forma de chegada'):
+        await quickStructure(context,widget.read,request,widget.profile,kind,city:kind=='congregacao'?current:null);
+      if(!mounted||id==null)return;
+      if(kind=='origem'){
+        final q=Uri(queryParameters:{'tipo':'COMO_CHEGOU','ativos':'1','cidade_id':current!}).query;
+        final rows=await widget.read('/config?$q');
+        if(mounted){setState((){origins=rows;origin=rows.any((r)=>userId(r['id'])==id)?id:null;});}
+      }else{
+        final rows=await widget.read('/estrutura/cidades');
+        if(!mounted)return;
+        setState(()=>cities=rows);
+        if(kind=='cidade'){await selectCity(id);}
+        else{
+          final raw=rows.where((r)=>userId(r['id'])==current).firstOrNull?['congregacoes'];
+          final list=raw is List?raw.whereType<Map>().map((r)=>Map<String,dynamic>.from(r)).toList():<Map<String,dynamic>>[];
+          if(mounted){setState((){congregations=list;congregation=list.any((r)=>userId(r['id'])==id)?id:null;});}
+        }
+      }
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
   String date(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   Future<void> pick(bool isBirth) async {
     final d = await showDatePicker(context: context, initialDate: isBirth ? birth ?? DateTime(2000) : conversion,
@@ -235,6 +266,7 @@ class _PersonFormState extends State<PersonForm> {
     content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (loading) const LinearProgressIndicator(),
       CityFields(cities:cities,value:city,onChanged:president&&widget.initial==null&&!saving&&!loading?selectCity:null),
+      if(president&&widget.request!=null&&widget.initial==null)quickButton('Cadastrar cidade',saving||loading?null:()=>addLinked('cidade')),
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('cpf','CPF'),
@@ -242,7 +274,9 @@ class _PersonFormState extends State<PersonForm> {
       OutlinedButton(onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${date(conversion)}')),
       const SizedBox(height: 12),
       choice('Congregação *', congregation, congregations, (v) => setState(() { congregation = v; })),
+      if(president&&widget.request!=null)quickButton('Cadastrar congregação',saving||loading||city==null?null:()=>addLinked('congregacao')),
       choice('Como chegou *', origin, origins, (v) => setState(() { origin = v; })),
+      if(widget.request!=null&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar forma de chegada',saving||loading||city==null?null:()=>addLinked('origem')),
       field('endereco','Endereço *',required:true), field('numero','Número ou S/N *',required:true),
       field('bairro','Bairro'), field('observacao','Observação'),
       CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),
