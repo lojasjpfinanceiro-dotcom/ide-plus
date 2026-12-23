@@ -157,7 +157,8 @@ void main(){
     await typeField(tester,'Bairro','Bairro teste');
     final shortcut=find.text('Cadastrar responsável');
     await tester.ensureVisible(shortcut);await tester.tap(shortcut);await tester.pumpAndSettle();
-    await tester.tap(find.text('Usuários existentes'));await tester.pumpAndSettle();
+    expect(find.text('Selecionar responsável'),findsOneWidget);
+    await tester.ensureVisible(find.text('Responsável teste').last);
     await tester.tap(find.text('Responsável teste').last);await tester.pumpAndSettle();
     expect(find.text('Responsável teste'),findsOneWidget);
     expect(find.text('Congregação teste'),findsOneWidget);
