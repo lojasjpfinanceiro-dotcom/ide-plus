@@ -9,16 +9,20 @@ router.use(autenticar, exigirNivel(1, 2, 3));
 
 const podeGerenciar = (u) => u.nivel === 1 || pode(u, 'usuarios.gerenciar');
 
-// Nível 1 vê todos; 2 e 3 veem os da sua cidade em níveis abaixo do seu
+// Administração de contas: somente o próximo nível e a responsabilidade direta.
 function escopo(u, alias = 'u') {
-  if (u.nivel === 1) return { sql: `${alias}.denominacao_id = $1`, params: [u.denominacao_id] };
+  if (u.nivel === 1) return {
+    sql: `${alias}.denominacao_id = $1 AND (${alias}.id = $2 OR (${alias}.nivel IN (1,2) AND ${alias}.criado_por = $2))`,
+    params: [u.denominacao_id, u.id]
+  };
   return {
-    sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel > $3`,
-    params: [u.denominacao_id, u.cidade_id, u.nivel]
+    sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel = $3 AND ${alias}.criado_por = $4`,
+    params: [u.denominacao_id, u.cidade_id, u.nivel + 1, u.id]
   };
 }
 
 router.get('/', async (req, res) => {
+  if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão para gerenciar usuários.' });
   const e = escopo(req.usuario);
   const { rows } = await db.query(
     `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
@@ -41,7 +45,7 @@ async function validar(req, dados, atual) {
   const u = req.usuario;
   const nivel = Number(dados.nivel);
   if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= 4)) return 'Escolha o nível do usuário.';
-  if (u.nivel !== 1 && nivel <= u.nivel) return 'Você só pode cadastrar usuários de níveis abaixo do seu.';
+  if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
   if (!dados.nome) return 'Informe o nome.';
 
   // Login: CPF para quem está no Brasil; e-mail para o Nível 1 e para quem mora fora do país
@@ -195,6 +199,7 @@ router.delete('/:id', async (req, res) => {
 
 // ---- Permissões individuais (marcar quem tem acesso ou não)
 router.get('/:id/permissoes', async (req, res) => {
+  if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
   const { rows } = await db.query(
