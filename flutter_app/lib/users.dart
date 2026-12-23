@@ -23,6 +23,7 @@ class _UsersPageState extends State<UsersPage> {
   bool loading = true;
   String? error;
   int? filterLevel;
+  bool geral = false;
   int get level => userLevel(widget.profile['nivel']);
   bool get canManage => level == 1 || (widget.profile['permissoes'] is List && (widget.profile['permissoes'] as List).contains('usuarios.gerenciar'));
   @override
@@ -64,8 +65,16 @@ class _UsersPageState extends State<UsersPage> {
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
         Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
-        if(canManage) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:const Text('Novo usuário')),
+        if(canManage && !geral) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:const Text('Novo usuário')),
       ]),
+      if(level == 1) ...[
+        const SizedBox(height:12),
+        Wrap(spacing:8,runSpacing:8,children:[
+          ChoiceChip(label:const Text('Minha responsabilidade'),selected:!geral,onSelected:(_)=>setState(()=>geral=false)),
+          ChoiceChip(label:const Text('Cadastro geral da denominação'),selected:geral,onSelected:(_)=>setState(()=>geral=true)),
+        ]),
+      ],
+      if(level==1 && geral) DenominationDirectory(read:widget.read) else ...[
       const SizedBox(height:12),
       const Text('Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
@@ -96,6 +105,7 @@ class _UsersPageState extends State<UsersPage> {
             onTap:canManage ? () => openForm(u) : null,
           )));
         }),
+      ],
       ],
     ]);
   }
@@ -141,7 +151,7 @@ class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
         if(account == null) throw Exception('Esta pessoa já possui usuário fora da sua área de gestão.');
         Navigator.pop(context,account);
       } else {
-        Navigator.pop(context,{for(final k in ['nome','cpf','telefone','foto','cidade_id']) k:p[k]});
+        Navigator.pop(context,{for(final k in ['nome','cpf','telefone','foto','cidade_id','nascimento']) k:p[k]});
       }
     } catch(e) { if(mounted) setState(() { error = e.toString(); choosing = false; }); }
   }
@@ -188,7 +198,7 @@ class UserForm extends StatefulWidget {
 }
 class _UserFormState extends State<UserForm> {
   final form = GlobalKey<FormState>();
-  final fields = {for(final k in ['nome','cpf','email','telefone','senha']) k:TextEditingController()};
+  final fields = {for(final k in ['nome','cpf','email','telefone','senha','nascimento']) k:TextEditingController()};
   late Map<String,dynamic> account;
   late List<Map<String,dynamic>> cityRows,roleRows;
   late int selectedLevel;
@@ -304,6 +314,17 @@ class _UserFormState extends State<UserForm> {
         return null;
       }),
       field('telefone','Telefone / WhatsApp'),
+      Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(
+        controller:fields['nascimento'],readOnly:true,enabled:!saving&&!checking,
+        decoration:InputDecoration(labelText:'Nascimento (AAAA-MM-DD)',suffixIcon:IconButton(
+          tooltip:'Limpar nascimento',onPressed:saving||checking?null:()=>setState(()=>fields['nascimento']!.clear()),icon:const Icon(Icons.clear))),
+        onTap:()async{
+          final now=DateTime.now();
+          final current=DateTime.tryParse(fields['nascimento']!.text);
+          final selected=await showDatePicker(context:context,initialDate:current!=null&&current.year>=1900&&!current.isAfter(now)?current:DateTime(now.year-30),firstDate:DateTime(1900),lastDate:now);
+          if(mounted&&selected!=null)setState(()=>fields['nascimento']!.text=selected.toIso8601String().substring(0,10));
+        },
+      )),
       DropdownButtonFormField<int>(key:ValueKey('level-$selectedLevel'),initialValue:selectedLevel,decoration:const InputDecoration(labelText:'Nível de acesso'),
         items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
         onChanged:saving || checking || own ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
@@ -390,5 +411,85 @@ class _IndividualPermissionsState extends State<IndividualPermissions>{
       actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
         if(!total)FilledButton(onPressed:loading||saving||rows.isEmpty?null:save,child:const Text('Salvar acessos'))],
     ));
+  }
+}
+
+class DenominationDirectory extends StatefulWidget {
+  const DenominationDirectory({super.key,required this.read});
+  final UserList read;
+  @override
+  State<DenominationDirectory> createState()=>_DenominationDirectoryState();
+}
+class _DenominationDirectoryState extends State<DenominationDirectory>{
+  List<Map<String,dynamic>> rows=[];
+  final search=TextEditingController();
+  final filters=<String,String>{};
+  bool loading=true;
+  String? error;
+  static const labels={'nome':'Nome','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
+  @override
+  void initState(){super.initState();load();}
+  @override
+  void dispose(){search.dispose();super.dispose();}
+  Future<void> load()async{
+    setState((){loading=true;error=null;});
+    try{final data=await widget.read('/usuarios/cadastro-geral');if(mounted)setState(()=>rows=data);}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  String value(Map<String,dynamic> u,String k){
+    final v=u[k];if(v==null)return '';
+    if(k=='nivel'){final n=userLevel(v);return n==5?'5 — Aluno':n>=0&&n<userRoles.length?'$n — ${userRoles[n]}':v.toString();}
+    if(k=='ativo')return v==true?'Ativo':'Inativo';
+    if(k=='fora_do_brasil'||k=='trocar_senha')return v==true?'Sim':'Não';
+    if(k=='nascimento'||k=='criado_em'){final d=DateTime.tryParse(v.toString());if(d!=null)return '${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';}
+    return v.toString();
+  }
+  bool birthday(Map<String,dynamic> u){
+    final f=filters['aniv']??'';if(f.isEmpty)return true;
+    final d=DateTime.tryParse(u['nascimento']?.toString()??'');if(d==null)return false;
+    final now=DateTime.now();if(f=='Mês')return d.month==now.month;
+    for(var i=0;i<(f=='Hoje'?1:7);i++){final x=DateTime(now.year,now.month,now.day+i);if(x.month==d.month&&x.day==d.day)return true;}return false;
+  }
+  List<Map<String,dynamic>> get filtered=>rows.where((u)=>labels.keys.any((k)=>value(u,k).toLowerCase().contains(search.text.trim().toLowerCase()))&&filters.entries.every((e)=>e.key=='aniv'||e.value.isEmpty||value(u,e.key)==e.value)&&birthday(u)).toList();
+  Widget filter(String k,String label,List<String> options){
+    final selected=filters[k]??'';
+    return SizedBox(width:180,child:DropdownButtonFormField<String>(key:ValueKey('$k-$selected'),initialValue:options.contains(selected)?selected:'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Todos')),for(final s in options)DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))],onChanged:(v)=>setState(()=>filters[k]=v??'')));
+  }
+  void ficha(Map<String,dynamic> u){
+    showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(value(u,'nome')),content:SizedBox(width:480,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline),
+      for(final e in labels.entries) Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Text('${e.value}: ${value(u,e.key).isEmpty?'Não informado':value(u,e.key)}')),
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+  }
+  @override
+  Widget build(BuildContext context){
+    final result=filtered;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const SizedBox(height:12),
+      Text('Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
+      const Text('Consulta dos níveis 1 a 5, sem alterar as responsabilidades de gestão.'),
+      const SizedBox(height:12),
+      TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort()),
+        filter('aniv','Aniversariantes',['Hoje','Próximos 7 dias','Mês']),
+        TextButton(onPressed:(){setState((){filters.clear();search.clear();});},child:const Text('Limpar filtros')),
+        IconButton(onPressed:loading?null:load,tooltip:'Atualizar',icon:const Icon(Icons.refresh)),
+      ]),
+      if(loading)const LinearProgressIndicator(),
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(!loading&&error==null)...[
+        const SizedBox(height:12),
+        Text('${result.length} de ${rows.length} usuários · ${result.where((u)=>u['ativo']==true).length} ativos · ${result.map((u)=>u['cidade_id']).where((x)=>x!=null).toSet().length} cidades'),
+        if(result.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.')),
+        LayoutBuilder(builder:(context,box){
+          if(box.maxWidth<850)return Column(children:[for(final u in result)Card(child:ListTile(leading:PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline),title:Text(value(u,'nome')),subtitle:Text(['nivel','cargo','cidade','nascimento','telefone','ativo'].map((k)=>value(u,k)).where((s)=>s.isNotEmpty).join(' · ')),trailing:const Icon(Icons.chevron_right),onTap:()=>ficha(u)))]);
+          const cols=['nome','nivel','cargo','cidade','nascimento','idade','ativo'];
+          return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columnSpacing:18,columns:[for(final k in cols)DataColumn(label:Text(labels[k]!))],rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(Text(value(u,k)),onTap:()=>ficha(u))])]));
+        }),
+      ],
+    ]);
   }
 }
