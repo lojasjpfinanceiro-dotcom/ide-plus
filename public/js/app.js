@@ -1328,13 +1328,24 @@
     };
     c.innerHTML = `
       <div class="cabecalho"><div><h1>Discipulado</h1>
-        <p>Currículos, módulos e lições. ${eu.nivel === 1 ? 'O que você montar aqui é o padrão de toda a denominação.' : gerencia ? 'Use o padrão da denominação, desative o que não servir ou copie para adaptar à sua cidade.' : 'Consulte as lições que você vai ensinar.'}</p></div>
-        ${pode_criar ? '<button class="botao" id="novo">Novo currículo</button>' : ''}</div>
+        <p>Aulas e planos de aulas. Cadastre uma aula diretamente ou organize uma sequência opcional. ${eu.nivel === 1 ? 'O que você montar aqui é o padrão de toda a denominação.' : gerencia ? 'Use o padrão da denominação, desative o que não servir ou copie para adaptar à sua cidade.' : 'Consulte as lições que você vai ensinar.'}</p></div>
+        ${pode_criar ? '<div class="acoes" style="flex-wrap:wrap"><button class="botao" id="nova-aula">Nova aula</button><button class="botao sec" id="novo">Novo plano de aulas</button></div>' : ''}</div>
       <section class="painel">${curriculos.length ? `<ul class="lista">${curriculos.map((k) => `
         <li><div class="info"><strong>${h(k.nome)}</strong><small>${detalhe(k)}</small></div>${botoes(k)}</li>`).join('')}</ul>`
-        : `<div class="vazio">${pode_criar ? 'Nenhum currículo ainda. Comece por “Novo currículo”, por exemplo “Discipulado Básico”.' : 'Nenhum currículo disponível ainda.'}</div>`}</section>`;
+        : `<div class="vazio">${pode_criar ? 'Nenhuma aula ainda. Clique em Nova aula para começar.' : 'Nenhuma aula ou plano disponível ainda.'}</div>`}</section>`;
 
     const achar = (id) => curriculos.find((k) => String(k.id) === String(id));
+    $('#nova-aula') && ($('#nova-aula').onclick = async () => {
+      const r = await formulario('Nova aula de discipulado', [
+        { nome:'titulo', rotulo:'Tema da aula', obrigatorio:true },
+        { nome:'versiculos', rotulo:'Texto bíblico' },
+        { nome:'objetivo', rotulo:'Objetivo', tipo:'textarea' },
+        { nome:'resumo', rotulo:'Conteúdo e tarefas para o aluno', tipo:'textarea' },
+        { nome:'slides_arquivo_id', rotulo:'Material (PDF ou imagem)', tipo:'arquivo', aceita:'application/pdf,image/*' },
+        { nome:'video_url', rotulo:'Vídeo (link)' }
+      ], {}, { aoSalvar:d=>api('/discipulado/aulas-biblioteca',{metodo:'POST',corpo:d}) });
+      if(r){ aviso('Aula salva.'); rota(); }
+    });
     $('#novo') && ($('#novo').onclick = () => editarCurriculo());
     c.onclick = async (ev) => {
       const b = ev.target.closest('button'); if (!b) return;
@@ -1357,17 +1368,17 @@
 
   async function editarCurriculo(k = { frequencia_minima: 75, nota_minima: 70, tentativas_prova: 2, ativo: true }, depois = rota) {
     const campos = [
-      { nome: 'nome', rotulo: 'Nome do currículo', exemplo: 'Discipulado Básico', obrigatorio: true, inteira: true },
+      { nome: 'nome', rotulo: 'Nome do plano de aulas', exemplo: 'Discipulado Básico', obrigatorio: true, inteira: true },
       { nome: 'descricao', rotulo: 'Descrição', tipo: 'textarea', exemplo: 'Primeiros passos do novo convertido até o batismo' },
       { nome: 'frequencia_minima', rotulo: 'Frequência mínima (%)', tipo: 'number', exemplo: '75', ajuda: 'Presença mínima para ser aprovado.' },
       { nome: 'nota_minima', rotulo: 'Nota mínima na prova (%)', tipo: 'number', exemplo: '70' },
       { nome: 'tentativas_prova', rotulo: 'Tentativas na prova final', tipo: 'number', exemplo: '2' },
-      ...(k.id ? [{ nome: 'ativo', rotulo: 'Currículo ativo', tipo: 'checkbox' }] : [])
+      ...(k.id ? [{ nome: 'ativo', rotulo: 'Plano ativo', tipo: 'checkbox' }] : [])
     ];
-    const r = await formulario(k.id ? 'Alterar currículo' : 'Novo currículo', campos, k, {
+    const r = await formulario(k.id ? 'Alterar plano de aulas' : 'Novo plano de aulas', campos, k, {
       aoSalvar: (d) => api(k.id ? '/discipulado/curriculos/' + k.id : '/discipulado/curriculos', { metodo: k.id ? 'PUT' : 'POST', corpo: d })
     });
-    if (r) { aviso('Currículo salvo.'); depois(); }
+    if (r) { aviso('Plano salvo.'); depois(); }
   }
 
   async function verCurriculo(c, id) {
@@ -1381,7 +1392,7 @@
     ].filter(Boolean).map((t) => `<span class="etiqueta">${t}</span>`).join(' ');
     let n = 0;
     c.innerHTML = `
-      <div class="cabecalho"><div><button class="botao sec p" id="voltar">← Currículos</button>
+      <div class="cabecalho"><div><button class="botao sec p" id="voltar">← Aulas e planos</button>
         <h1 style="margin-top:10px">${h(k.nome)}</h1>
         <p>${k.modulos.length} módulo(s) · ${total} lição(ões) · cerca de ${total} encontro(s) · presença mínima ${k.frequencia_minima}% · prova ${k.nota_minima}% (${k.tentativas_prova} tentativa(s))${k.editavel ? '' : ' · somente leitura'}</p></div>
         ${k.editavel ? '<div class="acoes" style="flex-wrap:wrap"><button class="botao sec" id="alterar">Alterar</button><button class="botao" id="novo-mod">Novo módulo</button></div>' : ''}</div>
@@ -1389,7 +1400,7 @@
       ${k.modulos.length ? k.modulos.map((m) => `
         <section class="painel">
           <div class="cabecalho" style="margin:0 0 6px"><div><h2 style="margin:0">Módulo ${m.ordem} — ${h(m.nome)}</h2>${m.descricao ? `<p>${h(m.descricao)}</p>` : ''}</div>
-            ${k.editavel ? `<div class="acoes" style="flex-wrap:wrap"><button class="botao sec p" data-mod-ed="${m.id}">Alterar</button><button class="botao sec p" data-mod-ex="${m.id}">Excluir</button><button class="botao p" data-lic-nova="${m.id}">Nova lição</button></div>` : ''}</div>
+            ${k.editavel ? `<div class="acoes" style="flex-wrap:wrap"><button class="botao sec p" data-mod-ed="${m.id}">Alterar</button><button class="botao sec p" data-mod-ex="${m.id}">Excluir</button><button class="botao p" data-lic-nova="${m.id}">Nova aula</button></div>` : ''}</div>
           ${m.licoes.length ? `<ul class="lista">${m.licoes.map((l) => `
             <li><div class="info"><strong>${++n}. ${h(l.titulo)}</strong><small>${h(l.objetivo || l.versiculos || '')}</small><div style="margin-top:4px">${selos(l)}</div></div>
               <div class="acoes" style="flex-wrap:wrap;justify-content:flex-end"><button class="botao sec p" data-lic-ver="${l.id}">Ver</button>
@@ -1417,12 +1428,12 @@
 
     async function editarLicao(mid, l = {}) {
       const valores = { ...l, perguntas_txt: perguntasEmTexto(l.perguntas), slides_arquivo_id: l.slides_arquivo_id || '' };
-      const r = await formulario(l.id ? 'Alterar lição' : 'Nova lição', [
-        { nome: 'titulo', rotulo: 'Tema da lição', exemplo: 'A salvação em Cristo', obrigatorio: true },
+      const r = await formulario(l.id ? 'Alterar aula' : 'Nova aula', [
+        { nome: 'titulo', rotulo: 'Tema da aula', exemplo: 'A salvação em Cristo', obrigatorio: true },
         { nome: 'ordem', rotulo: 'Ordem no módulo', tipo: 'number', exemplo: String((modulo(mid)?.licoes.length || 0) + 1) },
         { nome: 'objetivo', rotulo: 'Objetivo', tipo: 'textarea', exemplo: 'Que o aluno entenda que a salvação é pela graça' },
         { nome: 'versiculos', rotulo: 'Versículos-chave', exemplo: 'Efésios 2.8-9; João 3.16', inteira: true },
-        { nome: 'resumo', rotulo: 'Resumo para o professor', tipo: 'textarea', exemplo: 'Comece perguntando o que a turma entende por salvação…' },
+        { nome: 'resumo', rotulo: 'Conteúdo e tarefas para o aluno', tipo: 'textarea', exemplo: 'Comece perguntando o que a turma entende por salvação…' },
         { nome: 'slides_arquivo_id', rotulo: 'Slides (PDF)', tipo: 'arquivo', aceita: 'application/pdf,image/*', nomeAtual: l.slides_nome,
           ajuda: 'No PowerPoint ou Google Slides: Arquivo → Baixar → PDF. Até 15 MB.' },
         { nome: 'slides_url', rotulo: 'Ou link dos slides', exemplo: 'https://docs.google.com/presentation/…', inteira: true },
@@ -1438,13 +1449,13 @@
           return api(l.id ? '/discipulado/licoes/' + l.id : `/discipulado/modulos/${mid}/licoes`, { metodo: l.id ? 'PUT' : 'POST', corpo });
         }
       });
-      if (r) { aviso('Lição salva.'); rota(); }
+      if (r) { aviso('Aula salva.'); rota(); }
     }
 
     function verLicao(l) {
       const bloco = (t, v) => (v ? `<h3 style="margin:14px 0 4px">${t}</h3><p style="margin:0;white-space:pre-line">${h(v)}</p>` : '');
       abrirModal(l.titulo, `
-        ${bloco('Objetivo', l.objetivo)}${bloco('Versículos-chave', l.versiculos)}${bloco('Resumo para o professor', l.resumo)}
+        ${bloco('Objetivo', l.objetivo)}${bloco('Versículos-chave', l.versiculos)}${bloco('Conteúdo e tarefas para o aluno', l.resumo)}
         <div class="acoes" style="flex-wrap:wrap;margin-top:16px">
           ${l.slides_arquivo_id ? `<button class="botao" data-abrir-arq="${l.slides_arquivo_id}">Abrir slides</button>` : ''}
           ${l.slides_url ? `<a class="botao sec" href="${h(l.slides_url)}" target="_blank" rel="noopener">Slides (link)</a>` : ''}
