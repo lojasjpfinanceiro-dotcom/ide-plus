@@ -328,46 +328,68 @@ router.get('/alunos/:alunoId/provas', async (req, res) => {
   res.json({ provas: rows, aluno_nome: inscricao.pessoa_id });
 });
 
-// Gerar diploma para aluno
-router.post('/alunos/:alunoId/diploma', async (req, res) => {
-  const u = req.usuario;
-  const inscricao = (await db.query(
-    `SELECT it.*, t.id AS turma_id, p.nome AS pessoa_nome, p.cpf, p.foto
-     FROM inscricoes_turma it
-     JOIN turmas t ON t.id = it.turma_id
-     JOIN pessoas p ON p.id = it.pessoa_id
-     WHERE it.id = $1 AND t.denominacao_id = $2`,
-    [req.params.alunoId, u.denominacao_id]
-  )).rows[0];
-  
-  if (!inscricao) return res.status(404).json({ erro: 'Aluno não encontrado.' });
-  
-  if (inscricao.status !== 'CONCLUIDO') 
-    return res.status(400).json({ erro: 'Aluno ainda não concluiu o discipulado.' });
-  
-  try {
-    const numero = `DIP-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    
-    const { rows } = await db.query(
-      `INSERT INTO diplomas (inscricao_id, turma_id, pessoa_id, curriculo_id, numero_diploma, 
-                            data_conclusao, presenca_percentual, nota_final)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 
-               (SELECT ROUND(COUNT(*)::numeric / 
-                       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $2) * 100, 2)
-                FROM presenca_aulas pa
-                WHERE pa.inscricao_id = $1 AND pa.presente),
-               $6)
-       RETURNING id, numero_diploma`,
-      [inscricao.id, inscricao.turma_id, inscricao.pessoa_id, 
-       (await carregarTurma(u, inscricao.turma_id)).curriculo_id,
-       numero, inscricao.nota_prova || 0]
-    );
-    
-    res.status(201).json({ diploma_id: rows[0].id, numero: rows[0].numero_diploma });
-  } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ erro: 'Diploma já gerado para este aluno.' });
-    throw e;
+// Avaliação acompanhada pelo professor. O gabarito permanece no servidor.
+async function inscricaoAutorizada(u, alunoId){
+ const a=(await db.query('SELECT it.*,p.nome AS pessoa_nome FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1',[id(alunoId,'Aluno')])).rows[0];
+ if(!a)throw erro(404,'Aluno não encontrado.');
+ const turma=await carregarTurma(u,a.turma_id);
+ if(!turma)throw erro(404,'Aluno não encontrado.');
+ return {a,turma};
+}
+router.post('/alunos/:alunoId/avaliacao/iniciar',async(req,res)=>{
+ const u=req.usuario,{a,turma}=await inscricaoAutorizada(u,req.params.alunoId);
+ if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão.');
+ const resultado=await transacao(async client=>{
+  const atual=(await client.query('SELECT * FROM inscricoes_turma WHERE id=$1 FOR UPDATE',[a.id])).rows[0];
+  if(!['INSCRITO','ATIVO'].includes(atual.status)||atual.prova_concluida)throw erro(400,'Aluno indisponível para nova avaliação.');
+  const regra=(await client.query('SELECT tentativas_prova FROM curriculos WHERE id=$1',[turma.curriculo_id])).rows[0];
+  const pendente=(await client.query(`SELECT p.id,p.perguntas,p.numero_tentativa FROM provas p WHERE p.turma_id=$1 AND p.perguntas->>'inscricao'=$2 AND NOT EXISTS(SELECT 1 FROM respostas_prova r WHERE r.prova_id=p.id AND r.inscricao_id=$3) ORDER BY p.id DESC LIMIT 1`,[turma.id,String(a.id),a.id])).rows[0];
+  if(pendente)return {prova_id:pendente.id,tentativa:pendente.numero_tentativa,perguntas:pendente.perguntas.itens.map(({pergunta,opcoes})=>({pergunta,opcoes}))};
+  if(atual.tentativas_prova>=regra.tentativas_prova)throw erro(400,'Limite de tentativas atingido.');
+  if((await client.query('SELECT 1 FROM aulas_ministradas WHERE turma_id=$1 AND NOT professora_confirmou LIMIT 1',[turma.id])).rowCount)throw erro(400,'Conclua as aulas programadas antes da avaliação.');
+  const {rows}=await client.query(`SELECT DISTINCT l.id,l.perguntas FROM aulas_ministradas am JOIN licoes l ON l.id=am.licao_id WHERE am.turma_id=$1 AND am.professora_confirmou ORDER BY l.id`,[turma.id]);
+  const itens=rows.flatMap(x=>Array.isArray(x.perguntas)?x.perguntas:[]).filter(p=>p.pergunta&&Array.isArray(p.opcoes)&&p.opcoes.length>=2&&Number.isInteger(p.correta)&&p.correta>=0&&p.correta<p.opcoes.length).slice(0,100);
+  if(!itens.length)throw erro(400,'Nenhuma pergunta de fixação nas aulas ministradas.');
+  const tentativa=atual.tentativas_prova+1;
+  const prova=(await client.query('INSERT INTO provas(turma_id,curriculo_id,numero_tentativa,perguntas) VALUES($1,$2,$3,$4) RETURNING id',[turma.id,turma.curriculo_id,tentativa,JSON.stringify({inscricao:String(a.id),itens})])).rows[0];
+  return {prova_id:prova.id,tentativa,perguntas:itens.map(({pergunta,opcoes})=>({pergunta,opcoes}))};
+ });
+ res.json(resultado);
+});
+router.post('/alunos/:alunoId/avaliacao/responder',async(req,res)=>{
+ const u=req.usuario,{a,turma}=await inscricaoAutorizada(u,req.params.alunoId);
+ if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão.');
+ const provaId=id(req.body.prova_id,'Avaliação'), respostas=req.body.respostas;
+ const resultado=await transacao(async client=>{
+  const atual=(await client.query('SELECT * FROM inscricoes_turma WHERE id=$1 FOR UPDATE',[a.id])).rows[0];
+  if(!['INSCRITO','ATIVO'].includes(atual.status)||atual.prova_concluida)throw erro(400,'Avaliação indisponível.');
+  const p=(await client.query('SELECT * FROM provas WHERE id=$1 AND turma_id=$2',[provaId,turma.id])).rows[0];
+  if(!p||p.perguntas.inscricao!==String(a.id)||p.numero_tentativa!==atual.tentativas_prova+1)throw erro(400,'Avaliação inválida.');
+  const itens=p.perguntas.itens;
+  if(!Array.isArray(respostas)||respostas.length!==itens.length||respostas.some((v,i)=>!Number.isInteger(v)||v<0||v>=itens[i].opcoes.length))throw erro(400,'Responda todas as perguntas.');
+  const acertos=respostas.filter((v,i)=>v===itens[i].correta).length, percentual=Math.round(acertos*10000/itens.length)/100, aprovado=percentual>=turma.nota_minima_prova;
+  await client.query('INSERT INTO respostas_prova(prova_id,inscricao_id,respostas,pontuacao,percentual,aprovado) VALUES($1,$2,$3,$4,$5,$6)',[p.id,a.id,JSON.stringify(respostas),acertos,percentual,aprovado]);
+  await client.query('UPDATE inscricoes_turma SET tentativas_prova=tentativas_prova+1,nota_prova=GREATEST(COALESCE(nota_prova,0),$2),prova_concluida=$3 WHERE id=$1',[a.id,percentual,aprovado]);
+  return {acertos,total:itens.length,percentual,aprovado};
+ });
+ res.json(resultado);
+});
+// Emissão idempotente, com acesso à turma validado antes de gravar.
+router.post('/alunos/:alunoId/diploma',async(req,res)=>{
+ const u=req.usuario,{a,turma}=await inscricaoAutorizada(u,req.params.alunoId);
+ if(u.nivel>3||!pode(u,'discipulado.turmas'))throw erro(403,'Emissão reservada à coordenação autorizada.');
+ const resultado=await transacao(async client=>{
+  const atual=(await client.query('SELECT * FROM inscricoes_turma WHERE id=$1 FOR UPDATE',[a.id])).rows[0];
+  if(atual.status!=='CONCLUIDO'||!atual.data_conclusao)throw erro(400,'Aluno ainda não concluiu o discipulado.');
+  let d=(await client.query('SELECT * FROM diplomas WHERE inscricao_id=$1 ORDER BY id LIMIT 1',[a.id])).rows[0];
+  if(!d){
+   const numero='DIP-'+require('crypto').randomBytes(12).toString('hex').toUpperCase();
+   d=(await client.query(`INSERT INTO diplomas(inscricao_id,turma_id,pessoa_id,curriculo_id,numero_diploma,data_conclusao,presenca_percentual,nota_final)
+    SELECT $1,$2,$3,$4,$5,$6,ROUND(COUNT(*) FILTER(WHERE pa.presente)::numeric*100/NULLIF(COUNT(*),0),2),$7 FROM aulas_ministradas am LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=$1 WHERE am.turma_id=$2 AND am.professora_confirmou RETURNING *`,[a.id,turma.id,a.pessoa_id,turma.curriculo_id,numero,atual.data_conclusao,atual.nota_prova])).rows[0];
   }
+  return {diploma_id:d.id,numero:d.numero_diploma,data_conclusao:d.data_conclusao,data_emissao:d.data_emissao,presenca:d.presenca_percentual,nota:d.nota_final,nome:a.pessoa_nome,turma:turma.nome};
+ });
+ res.json(resultado);
 });
 
 // ======================== RELATÓRIOS ========================
