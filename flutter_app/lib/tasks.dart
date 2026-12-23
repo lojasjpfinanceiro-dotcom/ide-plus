@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
 import 'users.dart';
 import 'study.dart' show studyRows,studyDate,isoDate;
 
@@ -53,6 +54,18 @@ class _TaskFormState extends State<TaskForm>{
  catch(e){if(mounted&&n==seq)setState(()=>error=e.toString());}
  finally{if(mounted&&n==seq)setState(()=>loading=false);}
  }
+ Future<void> addLinked(bool isCity)async{
+ if(loading||busy)return;
+ setState(()=>loading=true);
+ try{
+ final id=isCity?await quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):await quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4);
+ if(!mounted||id==null)return;
+ if(isCity){final r=await widget.read('/estrutura/cidades');if(!mounted)return;setState((){cities=r;city=id;});}
+ await options();
+ if(mounted&&!isCity){setState(()=>responsible=people.any((r)=>userId(r['id'])==id)?id:null);}
+ }catch(e){if(mounted){setState(()=>error=e.toString());}}
+ finally{if(mounted){setState(()=>loading=false);}}
+ }
  Future<void> save()async{
  if(busy||loading||city==null||responsible==null||title.text.trim().isEmpty)return;
  setState((){busy=true;error=null;});
@@ -63,7 +76,9 @@ class _TaskFormState extends State<TaskForm>{
  @override Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(title:const Text('Delegar tarefa'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
  CityFields(cities:cities,value:city,onChanged:userLevel(widget.profile['nivel'])==1&&!busy&&!loading?(v){setState((){city=v;responsible=null;people=[];});if(v!=null){options();}}:null),
  if(loading)const LinearProgressIndicator(),
+ if(userLevel(widget.profile['nivel'])==1)quickButton('Cadastrar cidade',busy||loading?null:()=>addLinked(true)),
  select('Responsável',responsible,people,(v)=>setState(()=>responsible=v)),
+ if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar responsável',busy||loading||city==null?null:()=>addLinked(false)),
  TextField(controller:title,enabled:!busy,maxLength:160,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Título')),
  TextField(controller:description,enabled:!busy,maxLength:4000,maxLines:3,decoration:const InputDecoration(labelText:'Descrição')),
  TextButton.icon(onPressed:busy?null:()async{final d=await showDatePicker(context:context,initialDate:due,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>due=d);},icon:const Icon(Icons.calendar_today),label:Text('Prazo: ${isoDate(due)}')),
