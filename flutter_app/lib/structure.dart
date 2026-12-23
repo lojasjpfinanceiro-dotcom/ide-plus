@@ -84,11 +84,12 @@ class _StructurePageState extends State<StructurePage>{
   }
 }
 class StructureForm extends StatefulWidget{
-  const StructureForm({super.key,required this.kind,required this.initial,required this.level,required this.cities,required this.users,required this.read,required this.request,this.profile=const {}});
+  const StructureForm({super.key,required this.kind,required this.initial,required this.level,required this.cities,required this.users,required this.read,required this.request,this.profile=const {},this.fixedCity});
   final String kind;
   final Map<String,dynamic> initial;
   final int level;
   final Map<String,dynamic> profile;
+  final String? fixedCity;
   final List<Map<String,dynamic>> cities,users;
   final UserList read;
   final UserRequest request;
@@ -215,8 +216,8 @@ class _StructureFormState extends State<StructureForm>{
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:all,onChanged:saving?null:(v)=>setState(()=>all=v??false),title:const Text('Responsável por todas as congregações')),
       ],
       if(!isCity&&!isDen&&!leaderOnly)...[
-        CityFields(cities:cityRows,value:city,onChanged:loading||saving?null:(v)=>setState((){city=v;owner=null;leader=null;})),
-        if(widget.level==1)quickButton('Cadastrar cidade',loading||saving?null:()=>addLinked('cidade')),
+        CityFields(cities:cityRows,value:city,onChanged:loading||saving||widget.fixedCity!=null?null:(v)=>setState((){city=v;owner=null;leader=null;})),
+        if(widget.level==1&&widget.fixedCity==null)quickButton('Cadastrar cidade',loading||saving?null:()=>addLinked('cidade')),
         TextFormField(controller:district,enabled:!saving,decoration:const InputDecoration(labelText:'Bairro')),
         const SizedBox(height:12),
         TextFormField(controller:address,enabled:!saving,decoration:const InputDecoration(labelText:'Endereço')),
