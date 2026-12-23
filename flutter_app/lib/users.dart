@@ -74,7 +74,7 @@ class _UsersPageState extends State<UsersPage> {
           ChoiceChip(label:const Text('Cadastro geral da denominação'),selected:geral,onSelected:(_)=>setState(()=>geral=true)),
         ]),
       ],
-      if(level==1 && geral) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
+      if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
       const SizedBox(height:12),
       const Text('Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
@@ -447,7 +447,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     finally{if(mounted)setState(()=>loading=false);}
   }
   String value(Map<String,dynamic> u,String k){
-    final v=u[k];if(v==null)return '';
+    final v=u[k];if(v==null)return k=='cpf'&&u['tem_cpf']==true?(u['cpf_mascarado']?.toString()??'Protegido'):'';
     if(k=='cpf'){final digits=v.toString().replaceAll(RegExp(r'\D'),'');if(digits.length==11)return '${digits.substring(0,3)}.${digits.substring(3,6)}.${digits.substring(6,9)}-${digits.substring(9)}';}
     if(k=='nivel'){final n=userLevel(v);return n==5?'5 — Aluno':n>=0&&n<userRoles.length?'$n — ${userRoles[n]}':v.toString();}
     if(k=='ativo')return v==true?'Ativo':'Inativo';
@@ -462,7 +462,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     for(var i=0;i<(f=='Hoje'?1:7);i++){final x=DateTime(now.year,now.month,now.day+i);if(x.month==d.month&&x.day==d.day)return true;}return false;
   }
   List<Map<String,dynamic>> get filtered=>rows.where((u)=>labels.keys.any((k)=>value(u,k).toLowerCase().contains(search.text.trim().toLowerCase()))&&filters.entries.every((e)=>e.key=='aniv'||e.value.isEmpty||(e.key=='cpf_status'?(hasCpf(u)?'Com CPF':'Sem CPF')==e.value:value(u,e.key)==e.value))&&birthday(u)).toList();
-  bool hasCpf(Map<String,dynamic> u)=>(u['cpf']?.toString().trim()??'').isNotEmpty;
+  bool hasCpf(Map<String,dynamic> u)=>u['tem_cpf']==true||(u['cpf']?.toString().trim()??'').isNotEmpty;
   int compareRows(Map<String,dynamic> a,Map<String,dynamic> b){
     final av=value(a,sortKey),bv=value(b,sortKey);
     int cmp;
@@ -536,8 +536,8 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     final result=filtered..sort(compareRows);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
-      Text('Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
-      const Text('Consulta dos níveis 1 a 5. As ações de gestão ficam habilitadas para contas sob sua responsabilidade direta; as demais são somente leitura.'),
+      Text(userLevel(widget.profile['nivel'])==2?'Cadastro geral da gestão local':'Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
+      Text(userLevel(widget.profile['nivel'])==2?'Usuários autorizados da sua cidade e responsabilidade direta.':'Consulta dos níveis 1 a 5. As ações de gestão ficam habilitadas para contas sob sua responsabilidade direta; as demais são somente leitura.'),
       const SizedBox(height:12),
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
