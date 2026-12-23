@@ -425,12 +425,16 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   final search=TextEditingController();
   final filters=<String,String>{};
   bool loading=true;
+  String sortKey='nome';
+  bool ascending=true;
+  final horizontal=ScrollController();
+  static const cols=['nome','cpf','nivel','cargo','cidade','nascimento','idade','telefone','email','pais','estado','congregacoes','ativo','denominacao','cadastrado_por','criado_em','id','fora_do_brasil','trocar_senha'];
   String? error;
-  static const labels={'nome':'Nome','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
+  static const labels={'nome':'Nome','cpf':'CPF','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
   @override
   void initState(){super.initState();load();}
   @override
-  void dispose(){search.dispose();super.dispose();}
+  void dispose(){search.dispose();horizontal.dispose();super.dispose();}
   Future<void> load()async{
     setState((){loading=true;error=null;});
     try{final data=await widget.read('/usuarios/cadastro-geral');if(mounted)setState(()=>rows=data);}
@@ -439,6 +443,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   }
   String value(Map<String,dynamic> u,String k){
     final v=u[k];if(v==null)return '';
+    if(k=='cpf'){final digits=v.toString().replaceAll(RegExp(r'\D'),'');if(digits.length==11)return '${digits.substring(0,3)}.${digits.substring(3,6)}.${digits.substring(6,9)}-${digits.substring(9)}';}
     if(k=='nivel'){final n=userLevel(v);return n==5?'5 — Aluno':n>=0&&n<userRoles.length?'$n — ${userRoles[n]}':v.toString();}
     if(k=='ativo')return v==true?'Ativo':'Inativo';
     if(k=='fora_do_brasil'||k=='trocar_senha')return v==true?'Sim':'Não';
@@ -452,6 +457,23 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     for(var i=0;i<(f=='Hoje'?1:7);i++){final x=DateTime(now.year,now.month,now.day+i);if(x.month==d.month&&x.day==d.day)return true;}return false;
   }
   List<Map<String,dynamic>> get filtered=>rows.where((u)=>labels.keys.any((k)=>value(u,k).toLowerCase().contains(search.text.trim().toLowerCase()))&&filters.entries.every((e)=>e.key=='aniv'||e.value.isEmpty||value(u,e.key)==e.value)&&birthday(u)).toList();
+  bool hasCpf(Map<String,dynamic> u)=>(u['cpf']?.toString().trim()??'').isNotEmpty;
+  int compareRows(Map<String,dynamic> a,Map<String,dynamic> b){
+    final av=value(a,sortKey),bv=value(b,sortKey);
+    int cmp;
+    if(sortKey=='cpf' && hasCpf(a)!=hasCpf(b)) {
+      cmp=hasCpf(a)?1:-1;
+    } else if(['nivel','idade','id'].contains(sortKey)){
+      cmp=(int.tryParse(a[sortKey]?.toString()??'')??-1).compareTo(int.tryParse(b[sortKey]?.toString()??'')??-1);
+    } else if(['nascimento','criado_em'].contains(sortKey)){
+      cmp=(a[sortKey]?.toString()??'').compareTo(b[sortKey]?.toString()??'');
+    } else {
+      cmp=av.toLowerCase().compareTo(bv.toLowerCase());
+    }
+    if(cmp==0)return value(a,'nome').toLowerCase().compareTo(value(b,'nome').toLowerCase());
+    return ascending?cmp:-cmp;
+  }
+  void sortBy(String key){setState((){if(sortKey==key){ascending=!ascending;}else{sortKey=key;ascending=true;}});}
   Widget filter(String k,String label,List<String> options){
     final selected=filters[k]??'';
     return SizedBox(width:180,child:DropdownButtonFormField<String>(key:ValueKey('$k-$selected'),initialValue:options.contains(selected)?selected:'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Todos')),for(final s in options)DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))],onChanged:(v)=>setState(()=>filters[k]=v??'')));
@@ -464,7 +486,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   }
   @override
   Widget build(BuildContext context){
-    final result=filtered;
+    final result=filtered..sort(compareRows);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
       Text('Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
@@ -484,11 +506,24 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
         const SizedBox(height:12),
         Text('${result.length} de ${rows.length} usuários · ${result.where((u)=>u['ativo']==true).length} ativos · ${result.map((u)=>u['cidade_id']).where((x)=>x!=null).toSet().length} cidades'),
         if(result.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.')),
-        LayoutBuilder(builder:(context,box){
-          if(box.maxWidth<850)return Column(children:[for(final u in result)Card(child:ListTile(leading:PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline),title:Text(value(u,'nome')),subtitle:Text(['nivel','cargo','cidade','nascimento','telefone','ativo'].map((k)=>value(u,k)).where((s)=>s.isNotEmpty).join(' · ')),trailing:const Icon(Icons.chevron_right),onTap:()=>ficha(u)))]);
-          const cols=['nome','nivel','cargo','cidade','nascimento','idade','ativo'];
-          return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columnSpacing:18,columns:[for(final k in cols)DataColumn(label:Text(labels[k]!))],rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(Text(value(u,k)),onTap:()=>ficha(u))])]));
-        }),
+        Text('CPF: ${result.where(hasCpf).length} informado(s) · ${result.where((u)=>!hasCpf(u)).length} não informado(s)',style:const TextStyle(fontWeight:FontWeight.w600)),
+        const SizedBox(height:6),
+        const Text('Toque no cabeçalho para ordenar. Deslize a tabela para os lados para ver as demais colunas.',style:TextStyle(fontSize:12)),
+        if(result.isNotEmpty) Scrollbar(
+          controller:horizontal,thumbVisibility:true,notificationPredicate:(n)=>n.metrics.axis==Axis.horizontal,
+          child:SingleChildScrollView(controller:horizontal,scrollDirection:Axis.horizontal,
+            child:DataTable(
+              sortColumnIndex:cols.indexOf(sortKey),sortAscending:ascending,columnSpacing:16,horizontalMargin:10,
+              headingRowHeight:42,dataRowMinHeight:38,dataRowMaxHeight:54,
+              headingRowColor:WidgetStatePropertyAll(Theme.of(context).colorScheme.surfaceContainerHighest),
+              columns:[for(final k in cols)DataColumn(label:Text(labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:(_,__)=>sortBy(k))],
+              rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(
+                k=='cpf'&&!hasCpf(u)?const Text('Não informado',style:TextStyle(color:Colors.red,fontWeight:FontWeight.w600)):
+                ConstrainedBox(constraints:BoxConstraints(maxWidth:k=='nome'?170:k=='cargo'?220:240),child:Text(value(u,k).isEmpty?'—':value(u,k),maxLines:2,overflow:TextOverflow.ellipsis)),
+                onTap:()=>ficha(u))])],
+            ),
+          ),
+        ),
       ],
     ]);
   }
