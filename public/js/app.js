@@ -1301,9 +1301,18 @@
   async function verTurmaProfessor(c,turmaId) {
     const [r,a] = await Promise.all([api('/nivel4/turmas/'+turmaId+'/alunos'),api('/nivel4/turmas/'+turmaId+'/aulas')]);
     c.innerHTML = `<div class="cabecalho"><div><button class="botao sec p" id="voltar-turmas">← Minhas Aulas</button><h1>${h(r.turma.nome)}</h1><p>Aulas e presenças registradas pela equipe.</p></div></div>
-      <section class="painel"><h2>Alunos</h2>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div><button class="botao sec p" data-progresso="${p.id}">Progresso</button>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
+      <section class="painel"><h2>Alunos</h2><button class="botao p" id="inscrever-aluno">Inscrever aluno</button>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div><button class="botao sec p" data-progresso="${p.id}">Progresso</button>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
       <section class="painel" style="margin-top:16px"><h2>Aulas</h2><button class="botao p" id="programar-aula">Programar aula</button>${a.aulas.length ? `<ul class="lista">${a.aulas.map(x=>`<li><div class="info"><strong>${h(x.licao_titulo)}</strong><small>${dataBR(x.data_aula)} · ${h(x.local || x.tipo_aula)} · ${x.presentes} presentes</small></div><button class="botao sec p" data-chamada="${x.id}">Fazer chamada</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma aula programada ainda.</p>'}</section>`;
     $('#voltar-turmas',c).onclick=()=>VISTAS['minhas-aulas'](c);
+    $('#inscrever-aluno',c).onclick=async()=>{
+      try{
+        const filtro=await formulario('Buscar pessoa cadastrada',[{nome:'busca',rotulo:'Nome ou parte do nome'}],{}, {salvar:'Buscar'});
+        if(!filtro)return;
+        const resultado=await api('/nivel4/turmas/'+turmaId+'/candidatos?busca='+encodeURIComponent(filtro.busca||''));
+        if(!resultado.pessoas.length)return aviso('Nenhuma pessoa disponível para inscrição.',true);
+        if(await formulario('Inscrever aluno',[{nome:'pessoa_id',rotulo:'Pessoa',tipo:'select',obrigatorio:true,opcoes:resultado.pessoas.map(p=>[p.id,p.nome+' — '+(STATUS[p.status]||p.status)])}],{}, {aoSalvar:d=>api('/nivel4/turmas/'+turmaId+'/alunos',{metodo:'POST',corpo:d})})){aviso('Aluno inscrito no discipulado.');await verTurmaProfessor(c,turmaId);}
+      }catch(e){aviso(e.message,true);}
+    };
     $('#programar-aula',c).onclick=async()=>{
       try{
         const lista=await api('/discipulado/curriculos');
