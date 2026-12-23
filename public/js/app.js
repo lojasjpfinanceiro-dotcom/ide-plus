@@ -372,7 +372,7 @@
     m.push(['campanhas', n === 4 ? 'Minhas Campanhas' : 'Campanhas', 'campanhas']);
     m.push(['acompanhamento', n === 4 ? 'Minhas Pessoas' : 'Acompanhamento', 'acompanhamento']);
     if (n <= 3) m.push(['discipulado', 'Discipulado', 'discipulado']);
-    if (n === 4) m.push(['minhas-aulas', 'Minhas Aulas', 'minhas-aulas']);
+    if (n >= 1 && n <= 4) m.push(['minhas-aulas', n === 4 ? 'Minhas Aulas' : 'Turmas e batismo', 'minhas-aulas']);
     if (n <= 2) m.push(['configuracoes', 'Configurações', 'config']);
     if (n <= 3) m.push(['guia', 'Guia de início', 'guia']);
     return m;
@@ -1284,7 +1284,9 @@
 
   VISTAS['minhas-aulas'] = async c => {
     const r = await api('/nivel4/turmas');
+    const fila = eu.nivel<=3 ? await api('/nivel4/encaminhados-batismo') : {alunos:[]};
     c.innerHTML = `<div class="cabecalho"><div><span class="operacao-kicker">DISCIPULADO</span><h1>Minhas Aulas</h1><p>Turmas e alunos vinculados ao seu usuário.</p></div></div>
+      ${eu.nivel<=3 ? `<section class="painel"><h2>Encaminhados para batismo</h2>${fila.alunos.map(a=>`<p>${h(a.nome)} · ${h(a.turma)}</p>`).join('') || '<p>Nenhum encaminhamento pendente.</p>'}</section>` : ''}
       <div class="grade duas">${r.turmas.length ? r.turmas.map(t => `<section class="painel campanha-card"><h2>${h(t.nome)}</h2><p>${h(t.curriculo_nome)}</p>
       <p class="ajuda">${t.total_alunos} alunos · desde ${dataBR(t.data_inicio)}</p><button class="botao" data-turma="${t.id}">Abrir turma</button></section>`).join('')
       : '<section class="painel vazio">Você ainda não tem turmas atribuídas. A coordenação pode organizar as suas turmas.</section>'}</div>`;
@@ -1293,18 +1295,34 @@
   async function verTurmaProfessor(c,turmaId) {
     const [r,a] = await Promise.all([api('/nivel4/turmas/'+turmaId+'/alunos'),api('/nivel4/turmas/'+turmaId+'/aulas')]);
     c.innerHTML = `<div class="cabecalho"><div><button class="botao sec p" id="voltar-turmas">← Minhas Aulas</button><h1>${h(r.turma.nome)}</h1><p>Aulas e presenças registradas pela equipe.</p></div></div>
-      <section class="painel"><h2>Alunos</h2>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div></li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
-      <section class="painel" style="margin-top:16px"><h2>Aulas</h2>${a.aulas.length ? `<ul class="lista">${a.aulas.map(x=>`<li><div class="info"><strong>${h(x.licao_titulo)}</strong><small>${dataBR(x.data_aula)} · ${h(x.local || x.tipo_aula)} · ${x.presentes} presentes</small></div><button class="botao sec p" data-chamada="${x.id}">Fazer chamada</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma aula programada ainda.</p>'}</section>`;
+      <section class="painel"><h2>Alunos</h2>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
+      <section class="painel" style="margin-top:16px"><h2>Aulas</h2><button class="botao p" id="programar-aula">Programar aula</button>${a.aulas.length ? `<ul class="lista">${a.aulas.map(x=>`<li><div class="info"><strong>${h(x.licao_titulo)}</strong><small>${dataBR(x.data_aula)} · ${h(x.local || x.tipo_aula)} · ${x.presentes} presentes</small></div><button class="botao sec p" data-chamada="${x.id}">Fazer chamada</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma aula programada ainda.</p>'}</section>`;
     $('#voltar-turmas',c).onclick=()=>VISTAS['minhas-aulas'](c);
+    $('#programar-aula',c).onclick=async()=>{
+      try{
+        const lista=await api('/discipulado/curriculos');
+        const planos=await Promise.all(lista.curriculos.filter(k=>k.ativo&&!k.desativado_na_cidade).map(k=>api('/discipulado/curriculos/'+k.id)));
+        const aulas=planos.flatMap(k=>k.modulos.flatMap(m=>m.licoes.map(l=>[l.id,l.titulo+' — '+k.nome])));
+        if(!aulas.length)return aviso('Cadastre uma aula na biblioteca primeiro.',true);
+        if(await formulario('Programar aula',[{nome:'licao_id',rotulo:'Aula',tipo:'select',opcoes:aulas,obrigatorio:true},{nome:'data_aula',rotulo:'Data',tipo:'date',obrigatorio:true},{nome:'hora_inicio',rotulo:'Hora',tipo:'time'},{nome:'local',rotulo:'Local'}],{}, {aoSalvar:d=>api('/nivel4/turmas/'+turmaId+'/aulas',{metodo:'POST',corpo:d})})){aviso('Aula programada.');await verTurmaProfessor(c,turmaId);}
+      }catch(e){aviso(e.message,true);}
+    };
+    c.querySelectorAll('[data-encaminhar]').forEach(b=>b.onclick=async()=>{
+      try{
+        if(!await confirmar('Concluir discipulado','Confirma que o aluno concluiu os ensinamentos e tarefas e está pronto para avaliação pastoral?',{botao:'Encaminhar',perigo:false}))return;
+        await api('/nivel4/turmas/'+turmaId+'/alunos/'+b.dataset.encaminhar+'/encaminhar-batismo',{metodo:'POST',corpo:{confirmar:true}});
+        aviso('Encaminhado para avaliação pastoral.');await verTurmaProfessor(c,turmaId);
+      }catch(e){aviso(e.message,true);}
+    });
     c.querySelectorAll('[data-chamada]').forEach(b=>b.onclick=async()=>{
       try {
         const aula=a.aulas.find(x=>String(x.id)===b.dataset.chamada);
         const chamada=await api('/nivel4/aulas/'+aula.id+'/presencas');
-        const valores=Object.fromEntries(chamada.alunos.map(p=>['aluno_'+p.inscricao_id,p.presente]));
-        const campos=chamada.alunos.map(p=>({nome:'aluno_'+p.inscricao_id,rotulo:p.nome,tipo:'checkbox'}));
+        const valores=Object.fromEntries(chamada.alunos.flatMap(p=>[['aluno_'+p.inscricao_id,p.presente],['tarefa_'+p.inscricao_id,p.tarefa_concluida]]));
+        const campos=chamada.alunos.flatMap(p=>[{nome:'aluno_'+p.inscricao_id,rotulo:p.nome+' — Presença',tipo:'checkbox'},{nome:'tarefa_'+p.inscricao_id,rotulo:p.nome+' — Tarefa concluída',tipo:'checkbox'}]);
         if(!campos.length)return aviso('Esta turma ainda não tem alunos.');
         if(await formulario('Chamada — '+aula.licao_titulo,campos,valores,{aoSalvar:d=>api('/nivel4/aulas/'+aula.id+'/chamada',{
-          metodo:'POST',corpo:{presencas:chamada.alunos.map(p=>({inscricao_id:p.inscricao_id,presente:d['aluno_'+p.inscricao_id]}))}
+          metodo:'POST',corpo:{presencas:chamada.alunos.map(p=>({inscricao_id:p.inscricao_id,presente:d['aluno_'+p.inscricao_id],tarefa_concluida:d['tarefa_'+p.inscricao_id]}))}
         })})){aviso('Chamada salva.');await verTurmaProfessor(c,turmaId);}
       }catch(e){aviso(e.message,true);}
     });
@@ -1340,7 +1358,8 @@
         { nome:'titulo', rotulo:'Tema da aula', obrigatorio:true },
         { nome:'versiculos', rotulo:'Texto bíblico' },
         { nome:'objetivo', rotulo:'Objetivo', tipo:'textarea' },
-        { nome:'resumo', rotulo:'Conteúdo e tarefas para o aluno', tipo:'textarea' },
+        { nome:'resumo', rotulo:'Conteúdo da aula', tipo:'textarea' },
+        { nome:'tarefa', rotulo:'Tarefa para o aluno', tipo:'textarea' },
         { nome:'slides_arquivo_id', rotulo:'Material (PDF ou imagem)', tipo:'arquivo', aceita:'application/pdf,image/*' },
         { nome:'video_url', rotulo:'Vídeo (link)' }
       ], {}, { aoSalvar:d=>api('/discipulado/aulas-biblioteca',{metodo:'POST',corpo:d}) });
@@ -1433,7 +1452,8 @@
         { nome: 'ordem', rotulo: 'Ordem no módulo', tipo: 'number', exemplo: String((modulo(mid)?.licoes.length || 0) + 1) },
         { nome: 'objetivo', rotulo: 'Objetivo', tipo: 'textarea', exemplo: 'Que o aluno entenda que a salvação é pela graça' },
         { nome: 'versiculos', rotulo: 'Versículos-chave', exemplo: 'Efésios 2.8-9; João 3.16', inteira: true },
-        { nome: 'resumo', rotulo: 'Conteúdo e tarefas para o aluno', tipo: 'textarea', exemplo: 'Comece perguntando o que a turma entende por salvação…' },
+        { nome:'tarefa', rotulo:'Tarefa para o aluno', tipo:'textarea' },
+        { nome: 'resumo', rotulo: 'Conteúdo da aula', tipo: 'textarea', exemplo: 'Comece perguntando o que a turma entende por salvação…' },
         { nome: 'slides_arquivo_id', rotulo: 'Slides (PDF)', tipo: 'arquivo', aceita: 'application/pdf,image/*', nomeAtual: l.slides_nome,
           ajuda: 'No PowerPoint ou Google Slides: Arquivo → Baixar → PDF. Até 15 MB.' },
         { nome: 'slides_url', rotulo: 'Ou link dos slides', exemplo: 'https://docs.google.com/presentation/…', inteira: true },
@@ -1455,7 +1475,7 @@
     function verLicao(l) {
       const bloco = (t, v) => (v ? `<h3 style="margin:14px 0 4px">${t}</h3><p style="margin:0;white-space:pre-line">${h(v)}</p>` : '');
       abrirModal(l.titulo, `
-        ${bloco('Objetivo', l.objetivo)}${bloco('Versículos-chave', l.versiculos)}${bloco('Conteúdo e tarefas para o aluno', l.resumo)}
+        ${bloco('Objetivo', l.objetivo)}${bloco('Versículos-chave', l.versiculos)}${bloco('Conteúdo da aula', l.resumo)}${bloco('Tarefa para o aluno',l.tarefa)}
         <div class="acoes" style="flex-wrap:wrap;margin-top:16px">
           ${l.slides_arquivo_id ? `<button class="botao" data-abrir-arq="${l.slides_arquivo_id}">Abrir slides</button>` : ''}
           ${l.slides_url ? `<a class="botao sec" href="${h(l.slides_url)}" target="_blank" rel="noopener">Slides (link)</a>` : ''}
