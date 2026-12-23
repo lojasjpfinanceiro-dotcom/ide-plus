@@ -743,3 +743,25 @@ test('Encaminhamento de convertido para outra cidade não concede acesso ao auto
  assert.equal((await api('/pessoas/'+r.data.id,fixture.president)).status,404);
  assert.equal((await db.query('SELECT cidade_id FROM pessoas WHERE id=$1',[r.data.id])).rows[0].cidade_id,fixture.other);
 });
+
+test('Indicadores do início são exclusivos por etapa e as listas correspondem aos totais',async()=>{
+ const u=fixture.pastor;
+ const person=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,criado_por,nome,data_conversao) VALUES($1,$2,$3,$4,'Teste de indicador exclusivo',CURRENT_DATE)",[fixture.d,fixture.city,fixture.g,u]);
+ const keys=['convertidos','discipulados','batizados','afastados'];
+ const states=['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO'];
+ const summary=async()=>{const r=await api('/painel/resumo?compacto=1',u);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.funil;};
+ const first=await summary();
+ try{
+ for(let i=0;i<states.length;i++){
+  await db.query("UPDATE pessoas SET status=$2,etapa_antes_afastar=CASE WHEN $2='AFASTADO' THEN 'DISCIPULADO' ELSE NULL END WHERE id=$1",[person,states[i]]);
+  const current=await summary();
+  for(let j=0;j<keys.length;j++){
+   assert.equal(current[keys[j]],first[keys[j]]-(j===0?1:0)+(j===i?1:0),keys[j]);
+   const list=await api('/pessoas?status='+states[j],u);
+   assert.equal(list.status,200);assert.equal(list.data.some(p=>String(p.id)===String(person)),i===j);
+   assert.equal(list.data.length,current[keys[j]]);
+  }
+  assert.equal(current.convertidos_mes,first.convertidos_mes);
+ }
+ }finally{await db.query('DELETE FROM pessoas WHERE id=$1',[person]);}
+});

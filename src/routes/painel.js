@@ -16,9 +16,9 @@ router.get('/resumo', async (req, res) => {
   // Etapa alcançada: para o afastado, vale a etapa em que ele estava quando se afastou
   const ALC = `CASE WHEN p.status = 'AFASTADO' THEN COALESCE(p.etapa_antes_afastar, 'CONVERTIDO') ELSE p.status END`;
   const funil = (await db.query(
-    `SELECT COUNT(*)::int AS convertidos,
-            COUNT(*) FILTER (WHERE ${ALC} IN ('DISCIPULADO','BATIZADO'))::int AS discipulados,
-            COUNT(*) FILTER (WHERE ${ALC} = 'BATIZADO')::int AS batizados,
+    `SELECT COUNT(*) FILTER (WHERE p.status='CONVERTIDO')::int AS convertidos,
+            COUNT(*) FILTER (WHERE p.status='DISCIPULADO')::int AS discipulados,
+            COUNT(*) FILTER (WHERE p.status='BATIZADO')::int AS batizados,
             COUNT(*) FILTER (WHERE p.status = 'AFASTADO')::int AS afastados,
             COUNT(*) FILTER (WHERE p.status = 'AFASTADO' AND ${ALC} = 'CONVERTIDO')::int AS afastados_convertidos,
             COUNT(*) FILTER (WHERE p.status = 'AFASTADO' AND ${ALC} = 'DISCIPULADO')::int AS afastados_discipulado,
@@ -33,9 +33,9 @@ router.get('/resumo', async (req, res) => {
   const porCidade = geral ? (await db.query(
     `SELECT c.id, c.nome, c.estado, c.is_sede,
             (SELECT COUNT(*) FROM congregacoes g WHERE g.cidade_id = c.id)::int AS congregacoes,
-            COUNT(p.id)::int AS convertidos,
-            COUNT(p.id) FILTER (WHERE ${ALC} IN ('DISCIPULADO','BATIZADO'))::int AS discipulados,
-            COUNT(p.id) FILTER (WHERE ${ALC} = 'BATIZADO')::int AS batizados,
+            COUNT(p.id) FILTER (WHERE p.status='CONVERTIDO')::int AS convertidos,
+            COUNT(p.id) FILTER (WHERE p.status='DISCIPULADO')::int AS discipulados,
+            COUNT(p.id) FILTER (WHERE p.status='BATIZADO')::int AS batizados,
             COUNT(p.id) FILTER (WHERE p.status = 'AFASTADO')::int AS afastados
        FROM cidades c LEFT JOIN pessoas p ON p.cidade_id = c.id
       WHERE c.denominacao_id = $1
@@ -88,8 +88,8 @@ router.get('/estrategico',async(req,res)=>{
  ON r.id=p.responsavel_id AND r.denominacao_id=p.denominacao_id AND r.cidade_id=p.cidade_id
  WHERE p.denominacao_id=$1 AND ($2::bigint IS NULL OR p.cidade_id=$2) AND ($3::bigint IS NULL OR p.cidade_id=$3)
  ), pessoas AS (
- SELECT COUNT(*)::int AS convertidos,
- COUNT(*) FILTER(WHERE p.status IN ('DISCIPULADO','BATIZADO'))::int AS discipulados_ativos,
+ SELECT COUNT(*) FILTER(WHERE p.status='CONVERTIDO')::int AS convertidos,
+ COUNT(*) FILTER(WHERE p.status='DISCIPULADO')::int AS discipulados_ativos,
  COUNT(*) FILTER(WHERE p.status='BATIZADO')::int AS batizados_ativos,
  COUNT(*) FILTER(WHERE p.status='AFASTADO')::int AS afastados,
  COUNT(*) FILTER(WHERE p.data_conversao BETWEEN l.inicio AND l.hoje)::int AS conversoes_mes,

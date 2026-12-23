@@ -202,5 +202,20 @@
     ],
     "descricao": "A limpeza geral local exige solicitação própria e aprovação no sininho. Autorizações antecipadas antigas não são aceitas e cada aprovação só permite uma execução.",
     "como_usar": "O pastor local solicita a limpeza. O presidente responde no sino. Após executar, uma nova limpeza exige outra solicitação."
+  },
+  {
+    "id": "indicadores-etapa-exclusiva-20261223",
+    "data": "2026-12-23",
+    "titulo": "Indicadores por situação atual",
+    "modulo": "Início",
+    "rota": "",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Cada pessoa aparece somente na etapa atual: convertido, discipulado, batizado ou afastado. Os indicadores mensais preservam os acontecimentos do período.",
+    "como_usar": "Toque nos indicadores para consultar a lista da etapa correspondente."
   }
 ]

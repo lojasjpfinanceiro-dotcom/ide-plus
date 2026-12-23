@@ -448,7 +448,7 @@ class _SessionPageState extends State<SessionPage> {
   ))));
 
   String initialPeopleStatus='';bool quickPerson=false;
-  void openIndicator(String label){if(level<1||level>4)return;setState((){resetContextViews();peopleMode=true;initialPeopleStatus=const {'Convertidos':'','Discipulados':'FUNIL_DISCIPULADO','Batizados':'FUNIL_BATIZADO','Afastados':'AFASTADO','Convertidos no mês':'CONVERSAO_MES','Batizados no mês':'BATISMO_MES'}[label]??'';quickPerson=label=='Convertidos'&&canCreatePeople;avisosNavigation++;});}
+  void openIndicator(String label){if(level<1||level>4)return;setState((){resetContextViews();peopleMode=true;initialPeopleStatus=const {'Convertidos':'CONVERTIDO','Discipulados':'DISCIPULADO','Batizados':'BATIZADO','Afastados':'AFASTADO','Convertidos no mês':'CONVERSAO_MES','Batizados no mês':'BATISMO_MES'}[label]??'';quickPerson=label=='Convertidos'&&canCreatePeople;avisosNavigation++;});}
   Widget metric(String label, dynamic value, IconData icon) => Card(
     color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xFFE1E7EF))),
     child:InkWell(borderRadius:BorderRadius.circular(14),onTap:level>=1&&level<=4?()=>openIndicator(label):null,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[

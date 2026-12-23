@@ -16,8 +16,6 @@ const personStatuses = {
   'DISCIPULADO': 'Em discipulado',
   'BATIZADO': 'Batizados',
   'AFASTADO': 'Afastados',
-  'FUNIL_DISCIPULADO':'Discipulados (total)',
-  'FUNIL_BATIZADO':'Batizados (total)',
   'CONVERSAO_MES':'Convertidos no mês',
   'BATISMO_MES':'Batizados no mês',
 };
