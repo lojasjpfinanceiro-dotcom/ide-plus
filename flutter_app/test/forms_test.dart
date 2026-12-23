@@ -155,7 +155,7 @@ void main(){
     }));
     await typeField(tester,'Nome *','Congregação teste');
     await typeField(tester,'Bairro','Bairro teste');
-    final shortcut=find.text('Cadastrar / localizar responsável');
+    final shortcut=find.text('Cadastrar responsável');
     await tester.ensureVisible(shortcut);await tester.tap(shortcut);await tester.pumpAndSettle();
     await tester.tap(find.text('Usuários existentes'));await tester.pumpAndSettle();
     await tester.tap(find.text('Responsável teste').last);await tester.pumpAndSettle();
