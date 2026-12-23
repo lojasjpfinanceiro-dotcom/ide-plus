@@ -86,7 +86,7 @@ router.get('/curriculos/:id', async (req, res) => {
   const modulos = (await db.query('SELECT * FROM modulos WHERE curriculo_id = $1 ORDER BY ordem, id', [c.id])).rows;
   const licoes = (await db.query(
     `SELECT l.id, l.modulo_id, l.ordem, l.titulo, l.objetivo, l.versiculos, l.resumo, l.video_url, l.slides_url,
-            l.slides_arquivo_id, a.nome AS slides_nome, l.perguntas
+            l.slides_arquivo_id, a.nome AS slides_nome, l.perguntas, l.tarefa
        FROM licoes l JOIN modulos m ON m.id = l.modulo_id
        LEFT JOIN arquivos a ON a.id = l.slides_arquivo_id
       WHERE m.curriculo_id = $1 ORDER BY l.ordem, l.id`, [c.id])).rows;
@@ -173,9 +173,9 @@ router.post('/curriculos/:id/copiar', async (req, res) => {
         [novo.id, m.ordem, m.nome, m.descricao])).rows[0];
       await cx.query(
         `INSERT INTO licoes (denominacao_id, cidade_id, modulo_id, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                             slides_url, slides_arquivo_id, perguntas, criado_por)
+                             slides_url, slides_arquivo_id, perguntas, criado_por, tarefa)
          SELECT denominacao_id, $2, $3, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                slides_url, slides_arquivo_id, perguntas, $4 FROM licoes WHERE modulo_id = $1`,
+                slides_url, slides_arquivo_id, perguntas, $4,tarefa FROM licoes WHERE modulo_id = $1`,
         [m.id, novo.cidade_id, nm.id, u.id]);
     }
     await cx.query('COMMIT');
@@ -234,7 +234,7 @@ async function dadosLicao(u, b, atual = {}) {
   return {
     titulo: String(b.titulo ?? atual.titulo ?? '').trim(),
     ordem: inteiro(b.ordem, 1, 999, atual.ordem ?? null),
-    objetivo: txt('objetivo'), versiculos: txt('versiculos'), resumo: txt('resumo'),
+    objetivo: txt('objetivo'), versiculos: txt('versiculos'), resumo: txt('resumo'), tarefa: txt('tarefa'),
     video_url: txt('video_url'), slides_url: txt('slides_url'), slides_arquivo_id: slides,
     perguntas: JSON.stringify(b.perguntas === undefined ? atual.perguntas || [] : limparPerguntas(b.perguntas))
   };
@@ -258,7 +258,7 @@ router.post('/aulas-biblioteca', async (req, res) => {
     const ordem = (await cx.query('SELECT COALESCE(MAX(ordem),0)+1 AS n FROM licoes WHERE modulo_id=$1',[m.id])).rows[0].n;
     const l = (await cx.query(`INSERT INTO licoes (denominacao_id,cidade_id,modulo_id,ordem,titulo,objetivo,versiculos,resumo,video_url,slides_url,slides_arquivo_id,perguntas,criado_por)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [u.denominacao_id,cidade,m.id,ordem,d.titulo,d.objetivo,d.versiculos,d.resumo,d.video_url,d.slides_url,d.slides_arquivo_id,d.perguntas,u.id])).rows[0];
+      [u.denominacao_id,cidade,m.id,ordem,d.titulo,d.objetivo,d.versiculos,d.resumo,d.video_url,d.slides_url,d.slides_arquivo_id,d.perguntas,u.id,d.tarefa])).rows[0];
     await cx.query('COMMIT');
     res.status(201).json({...l,curriculo_id:c.id});
   } catch(e) { await cx.query('ROLLBACK'); throw e; } finally { cx.release(); }
@@ -274,10 +274,10 @@ router.post('/modulos/:id/licoes', async (req, res) => {
   if (!d.ordem) d.ordem = (await db.query('SELECT COALESCE(MAX(ordem),0)+1 AS n FROM licoes WHERE modulo_id = $1', [r.m.id])).rows[0].n;
   const { rows } = await db.query(
     `INSERT INTO licoes (denominacao_id, cidade_id, modulo_id, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                         slides_url, slides_arquivo_id, perguntas, criado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+                         slides_url, slides_arquivo_id, perguntas, criado_por, tarefa)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
     [u.denominacao_id, r.c.cidade_id, r.m.id, d.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url,
-     d.slides_url, d.slides_arquivo_id, d.perguntas, u.id]);
+     d.slides_url, d.slides_arquivo_id, d.perguntas, u.id,d.tarefa]);
   res.status(201).json(rows[0]);
 });
 
@@ -297,8 +297,8 @@ router.put('/licoes/:id', async (req, res) => {
   if (!d.titulo) return res.status(400).json({ erro: 'Informe o tema da lição.' });
   await db.query(
     `UPDATE licoes SET ordem=$1, titulo=$2, objetivo=$3, versiculos=$4, resumo=$5, video_url=$6, slides_url=$7,
-                       slides_arquivo_id=$8, perguntas=$9 WHERE id=$10`,
-    [d.ordem || r.l.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url, d.slides_url, d.slides_arquivo_id, d.perguntas, r.l.id]);
+                       slides_arquivo_id=$8, perguntas=$9, tarefa=$11 WHERE id=$10`,
+    [d.ordem || r.l.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url, d.slides_url, d.slides_arquivo_id, d.perguntas, r.l.id,d.tarefa]);
   res.json({ ok: true });
 });
 
