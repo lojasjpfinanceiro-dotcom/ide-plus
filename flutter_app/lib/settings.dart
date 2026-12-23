@@ -44,6 +44,21 @@ class _SettingsPageState extends State<SettingsPage>{
     if(!mounted||value==null)return;
     await change(item==null?'/config':'/config/${item['id']}',item==null?'POST':'PUT',{'tipo':type,'nome':value});
   }
+  Future<void> authorizeCity()async{
+    try{
+      final cities=await widget.read('/estrutura/cidades');
+      if(!mounted)return;
+      final selected=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Autorizar limpeza geral da cidade'),content:SizedBox(width:460,height:300,child:ListView(children:[
+        const Text('A autorização vale por 24 horas e uma única limpeza. O pastor local deverá confirmar com a própria senha.'),
+        for(final c in cities)ListTile(title:Text(c['nome'].toString()),subtitle:Text(c['responsavel_nome']?.toString()??'Sem responsável'),onTap:()=>Navigator.pop(ctx,c['id'].toString()))
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))]));
+      if(!mounted||selected==null)return;
+      final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar autorização'),content:const Text('Autorizar o pastor local a apagar a estrutura e registros desta cidade? Nenhuma exclusão será feita agora.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Autorizar'))]));
+      if(!mounted||ok!=true)return;
+      await widget.request('/config/limpeza/autorizar-cidade','POST',{'cidade_id':selected});
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Autorização concedida por 24 horas.')));
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+  }
   Future<void> openReset(String mode)async{
     final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request,level:level));
     if(!mounted||ok!=true)return;
@@ -66,10 +81,11 @@ class _SettingsPageState extends State<SettingsPage>{
     const SizedBox(height:12),
     if(!widget.auxiliary&&level>=1&&level<=4&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Limpeza de dados',style:Theme.of(context).textTheme.titleLarge),
-      Text(level==1?'Toda a denominação.':level==2?'Somente a cidade sob sua responsabilidade oficial.':level==3?'Somente registros operacionais da equipe.':'Somente seus próprios registros operacionais.'),
+      Text(level==1?'Limpeza geral da denominação ou parcial dos seus registros.':level==2?'Limpeza geral da cidade com autorização ou parcial dos seus registros.':'Somente seus próprios registros operacionais.'),
       const SizedBox(height:12),
       if(level<=2)OutlinedButton.icon(onPressed:busy?null:()=>openReset('GERAL'),icon:const Icon(Icons.delete_forever),label:const Text('Limpeza geral')),
-      OutlinedButton.icon(onPressed:busy?null:()=>openReset('PARCIAL'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Limpeza parcial')),
+      OutlinedButton.icon(onPressed:busy?null:()=>openReset('PARCIAL'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Limpeza parcial — somente meus registros')),
+      if(level==1)OutlinedButton.icon(onPressed:busy?null:authorizeCity,icon:const Icon(Icons.verified_user_outlined),label:const Text('Autorizar limpeza geral de uma cidade')),
     ]))),
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:busy||loading?null:load,child:const Text('Tentar novamente'))],
@@ -201,7 +217,7 @@ class _PresidentialResetState extends State<PresidentialReset>{
  final counts=preview?['contagem'];
  return PopScope(canPop:!busy,child:AlertDialog(title:Text(geral?'Limpeza geral':'Limpeza parcial'),
  content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
- Text(widget.level==1?(geral?'Apaga usuários, cidades, congregações e registros. Mantém seu acesso e a denominação.':'Apaga trabalhos e alunos. Mantém a estrutura administrativa.'):widget.level==2?(geral?'Apaga equipes subordinadas, congregações e trabalhos da sua cidade. Mantém sua conta e a cidade.':'Apaga trabalhos e alunos da sua cidade. Mantém a estrutura administrativa.'):'Apaga somente atividades e registros de autoria autorizada. Cadastros de pessoas, turmas, campanhas compartilhadas e estrutura são preservados.'),
+ Text(geral?(widget.level==1?'Apaga a estrutura e os registros da denominação. Mantém seu acesso e a denominação.':'Apaga a estrutura e os registros da sua cidade mediante autorização. Mantém sua conta e a cidade.'):'Apaga somente seus registros operacionais não compartilhados. Não apaga trabalhos de subordinados, pessoas, turmas, campanhas ou cadastros vinculados.'),
  const Text('A operação é definitiva. Verifique se possui uma cópia de segurança.'),
  if(counts is Map)...[
  const Divider(),

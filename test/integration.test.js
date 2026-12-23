@@ -634,12 +634,12 @@ test('Limpeza presidencial: prévia sem exclusão, senha, isolamento e duas moda
  await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,nome,data_conversao) VALUES($1,$2,$3,'Pessoa limpeza','2026-01-01')",[d,city,g]);
  const preview='/config/limpeza/previa',execute='/config/limpeza/executar';
  assert.equal((await api(preview,gestor,'POST',{modalidade:'GERAL'})).status,403);
- const first=await api(preview,p,'POST',{modalidade:'PARCIAL'});assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.contagem.pessoas,1);
+ const first=await api(preview,p,'POST',{modalidade:'PARCIAL'});assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.contagem.pessoas,undefined);
  const body={modalidade:'PARCIAL',chave:first.data.chave,confirmacao:first.data.frase,senha:'incorreta'};
  assert.equal((await api(execute,p,'POST',body)).status,403);
  assert.equal((await db.query('SELECT count(*)::int n FROM pessoas WHERE denominacao_id=$1',[d])).rows[0].n,1);
  assert.equal((await api(execute,p,'POST',{...body,senha:'senha-fixture'})).status,200);
- assert.equal((await db.query('SELECT count(*)::int n FROM pessoas WHERE denominacao_id=$1',[d])).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int n FROM pessoas WHERE denominacao_id=$1',[d])).rows[0].n,1);
  assert.equal((await db.query('SELECT count(*)::int n FROM usuarios WHERE denominacao_id=$1',[d])).rows[0].n,2);
  assert.equal((await db.query('SELECT count(*)::int n FROM congregacoes WHERE denominacao_id=$1',[d])).rows[0].n,1);
  const second=await api(preview,p,'POST',{modalidade:'GERAL'});assert.equal(second.status,200);
@@ -669,12 +669,15 @@ test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e l
  assert.equal((await api(preview,coord,'POST',{modalidade:'GERAL'})).status,403);
  assert.equal((await api(preview,lider,'POST',{modalidade:'GERAL'})).status,403);
  assert.equal((await api(preview,outro,'POST',{modalidade:'GERAL'})).status,403);
- const a=await api(preview,coord,'POST',{modalidade:'PARCIAL'});assert.equal(a.status,200,JSON.stringify(a.data));assert.equal(a.data.contagem.tarefas_equipes,1);
+ const a=await api(preview,coord,'POST',{modalidade:'PARCIAL'});assert.equal(a.status,200,JSON.stringify(a.data));assert.equal(a.data.contagem.tarefas_equipes,0);
  const b={modalidade:'PARCIAL',chave:a.data.chave,confirmacao:a.data.frase,senha:'senha-fixture'};
  assert.equal((await api(execute,lider,'POST',b)).status,409);
  assert.equal((await api(execute,coord,'POST',b)).status,200);
- assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t1])).rowCount,0);
+ assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t1])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t2])).rowCount,1);
+ const pres=await user(1,c1,'pres-local@fixture.invalid');
+ assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
+ assert.equal((await api('/config/limpeza/autorizar-cidade',pres,'POST',{cidade_id:c1})).status,200);
  const q=await api(preview,pastor,'POST',{modalidade:'GERAL'});assert.equal(q.status,200,JSON.stringify(q.data));
  const done=await api(execute,pastor,'POST',{modalidade:'GERAL',chave:q.data.chave,confirmacao:q.data.frase,senha:'senha-fixture'});assert.equal(done.status,200,JSON.stringify(done.data));
  assert.equal((await db.query('SELECT id FROM congregacoes WHERE id=$1',[g])).rowCount,0);
@@ -682,4 +685,14 @@ test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e l
  assert.equal((await db.query('SELECT id FROM cidades WHERE id=$1',[c1])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM pessoas WHERE id=$1',[p2])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM usuarios WHERE id=$1',[outro])).rowCount,1);
+});
+
+test('Limpeza parcial presidencial não exclui tarefas de subordinados ou tarefas repassadas',async()=>{
+ const d=fixture.d,c=fixture.city,p=fixture.president,g=fixture.pastor;
+ const make=async(a,b)=>insert("INSERT INTO tarefas_equipes(denominacao_id,cidade_id,titulo,prazo,criado_por,responsavel_id) VALUES($1,$2,'Teste individual',CURRENT_DATE,$3,$4)",[d,c,a,b]);
+ const own=await make(p,p),shared=await make(p,g),other=await make(g,g);
+ const a=await api('/config/limpeza/previa',p,'POST',{modalidade:'PARCIAL'});assert.equal(a.status,200,JSON.stringify(a.data));
+ const r=await api('/config/limpeza/executar',p,'POST',{modalidade:'PARCIAL',chave:a.data.chave,confirmacao:a.data.frase,senha:'senha-fixture'});assert.equal(r.status,200,JSON.stringify(r.data));
+ assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[own])).rowCount,0);
+ assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=ANY($1::bigint[])',[[shared,other]])).rowCount,2);
 });

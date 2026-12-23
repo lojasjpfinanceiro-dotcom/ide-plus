@@ -12,7 +12,7 @@ function autorizado(u,m){
 }
 async function plano(c,u,m){
  const den=u.denominacao_id;
- if(u.nivel===1){
+ if(u.nivel===1&&m==='GERAL'){
   const p=operacionais.map(t=>({t,w:'denominacao_id=$1',v:[den]}));
   p.push({t:'usuarios',w:m==='GERAL'?'denominacao_id=$1 AND id<>$2':'denominacao_id=$1 AND nivel=5',v:m==='GERAL'?[den,u.id]:[den]});
   if(m==='GERAL')for(const t of estrutura)p.push({t,w:'denominacao_id=$1',v:[den]});
@@ -20,7 +20,7 @@ async function plano(c,u,m){
  }
  const cidade=u.cidade_id;
  const base='denominacao_id=$1 AND cidade_id=$2';
- if(u.nivel===2){
+ if(u.nivel===2&&m==='GERAL'){
   const official=(await c.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2 AND responsavel_id=$3',[cidade,den,u.id])).rowCount;
   if(!official)throw erro(403,'A limpeza da cidade exige que você seja seu responsável oficial.');
   const p=operacionais.filter(t=>!['comunicados','arquivos'].includes(t)).map(t=>({t,w:base,v:[den,cidade]}));
@@ -32,29 +32,44 @@ async function plano(c,u,m){
   if(m==='GERAL')for(const t of ['congregacoes','cargos'])p.push({t,w:base,v:[den,cidade]});
   return p;
  }
- // Equipes: atribuição explícita, mesma cidade e denominação. Registros compartilhados são preservados.
- const ids=u.nivel===3?(await c.query('SELECT id FROM usuarios WHERE denominacao_id=$1 AND cidade_id=$2 AND (id=$3 OR (nivel=4 AND criado_por=$3))',[den,cidade,u.id])).rows.map(r=>r.id):[u.id];
- const v=[den,cidade,ids];
- const own=col=>col+'=ANY($3::bigint[])';
+ // PARCIAL: somente autoria individual, inclusive para a presidência.
+ // Registros compartilhados ou com dependências de outros usuários não são excluídos.
+ const v=[den,cidade,u.id];
+ const scope=u.nivel===1?'denominacao_id=$1 AND ($2::bigint IS NULL OR $2::bigint IS NOT NULL)':base;
+ const own=col=>col+'=$3';
  const optional=col=>'('+col+' IS NULL OR '+own(col)+')';
  const p=[];
- // Não excluir pessoas/turmas/campanhas compartilhadas: remover apenas registros operacionais individuais
- // cujos vínculos não atingem a equipe de terceiros.
- p.push({t:'tarefas_equipes',w:base+' AND '+own('criado_por')+' AND '+optional('responsavel_id')+' AND NOT EXISTS (SELECT 1 FROM tarefas_historico h WHERE h.tarefa_id=tarefas_equipes.id AND h.usuario_id IS NOT NULL AND NOT (h.usuario_id=ANY($3::bigint[])))',v});
- p.push({t:'agenda_eventos_administrativos',w:base+' AND '+own('criado_por')+' AND '+optional('responsavel_id'),v});
- p.push({t:'agenda_eventos',w:base+' AND '+own('criado_por')+' AND campanha_id IS NULL',v});
- p.push({t:'metas_estrategicas',w:base+' AND '+own('criado_por'),v});
- p.push({t:'pessoa_acompanhamentos',w:'usuario_id=ANY($3::bigint[]) AND EXISTS (SELECT 1 FROM pessoas p WHERE p.id=pessoa_acompanhamentos.pessoa_id AND p.denominacao_id=$1 AND p.cidade_id=$2)',v});
- p.push({t:'visitas',w:'usuario_id=ANY($3::bigint[]) AND EXISTS (SELECT 1 FROM pessoas p WHERE p.id=visitas.pessoa_id AND p.denominacao_id=$1 AND p.cidade_id=$2)',v});
+ p.push({t:'tarefas_equipes',w:scope+' AND '+own('criado_por')+' AND '+optional('responsavel_id')+' AND NOT EXISTS (SELECT 1 FROM tarefas_historico h WHERE h.tarefa_id=tarefas_equipes.id AND h.usuario_id IS DISTINCT FROM $3)',v});
+ p.push({t:'agenda_eventos_administrativos',w:scope+' AND '+own('criado_por')+' AND '+optional('responsavel_id')+' AND congregacao_id IS NULL',v});
+ p.push({t:'agenda_eventos',w:scope+' AND '+own('criado_por')+' AND campanha_id IS NULL AND privado=TRUE',v});
+ // Metas estratégicas são distribuídas aos subordinados; preservar em vez de excluir.
+ p.push({t:'pessoa_acompanhamentos',w:'usuario_id=$3 AND EXISTS (SELECT 1 FROM pessoas p WHERE p.id=pessoa_acompanhamentos.pessoa_id AND p.denominacao_id=$1 AND ('+(u.nivel===1?'$2::bigint IS NULL OR $2::bigint IS NOT NULL':'p.cidade_id=$2')+'))',v});
+ p.push({t:'visitas',w:'usuario_id=$3 AND EXISTS (SELECT 1 FROM pessoas p WHERE p.id=visitas.pessoa_id AND p.denominacao_id=$1 AND ('+(u.nivel===1?'$2::bigint IS NULL OR $2::bigint IS NOT NULL':'p.cidade_id=$2')+'))',v});
+ // Pessoas, campanhas, turmas, currículos, comunicados, configurações e estrutura
+ // são registros compartilhados; não há exclusão em cascata no modo individual.
  return p;
 }
 async function contar(c,p){const out={};for(const {t,w,v} of p)out[t]=Number((await c.query('SELECT count(*)::int AS n FROM '+t+' WHERE '+w,v)).rows[0].n);return out;}
+async function autorizarCidade(u,cidade){
+ if(u.nivel!==1||u.delegacao||u.trocar_senha)throw erro(403,'Somente a presidência pode autorizar.');
+ if(!/^[1-9][0-9]*$/.test(String(cidade)))throw erro(400,'Cidade inválida.');
+ const alvo=(await db.query('SELECT c.responsavel_id FROM cidades c JOIN usuarios g ON g.id=c.responsavel_id AND g.denominacao_id=c.denominacao_id AND g.cidade_id=c.id AND g.nivel=2 AND g.ativo WHERE c.id=$1 AND c.denominacao_id=$2',[cidade,u.denominacao_id])).rows[0];
+ if(!alvo)throw erro(409,'Cidade sem pastor local responsável ativo.');
+ await db.query("INSERT INTO ide_limpeza_autorizacao(denominacao_id,cidade_id,pastor_id,presidente_id,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '24 hours') ON CONFLICT(denominacao_id,cidade_id) DO UPDATE SET pastor_id=EXCLUDED.pastor_id,presidente_id=EXCLUDED.presidente_id,expira_em=EXCLUDED.expira_em,usado_em=NULL",[u.denominacao_id,cidade,alvo.responsavel_id,u.id]);
+ return {ok:true};
+}
+async function verificarAutorizacao(c,u,m,lock=false){
+ if(u.nivel!==2||m!=='GERAL')return;
+ const q=await c.query('SELECT 1 FROM ide_limpeza_autorizacao WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND usado_em IS NULL AND expira_em>NOW()'+(lock?' FOR UPDATE':''),[u.denominacao_id,u.cidade_id,u.id]);
+ if(!q.rowCount)throw erro(403,'A limpeza geral da cidade precisa de autorização da presidência.');
+}
 async function previa(u,m){
  modalidade(m);autorizado(u,m);
+ await verificarAutorizacao(db,u,m);
  const contagem=await contar(db,await plano(db,u,m));
  const chave=randomUUID();
  await db.query("INSERT INTO ide_limpeza_previa(id,denominacao_id,usuario_id,modalidade,contagem,expira_em) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes')",[chave,u.denominacao_id,u.id,m,JSON.stringify(contagem)]);
- return {chave,modalidade:m,contagem,frase:frase(m),escopo:u.nivel===1?'Denominação':u.nivel===2?'Cidade':u.nivel===3?'Equipe':'Registros próprios'};
+ return {chave,modalidade:m,contagem,frase:frase(m),escopo:m==='PARCIAL'?'Registros próprios':u.nivel===1?'Denominação':'Cidade'};
 }
 async function executar(u,b){
  const m=modalidade(b.modalidade);autorizado(u,m);
@@ -74,19 +89,21 @@ async function executar(u,b){
  }
  const chave=(await c.query('SELECT * FROM ide_limpeza_previa WHERE id=$1 AND denominacao_id=$2 AND usuario_id=$3 AND modalidade=$4 AND usado_em IS NULL AND expira_em>NOW() FOR UPDATE',[b.chave,u.denominacao_id,u.id,m])).rows[0];
  if(!chave)throw erro(409,'Prévia expirada ou já utilizada. Gere uma nova.');
+ await verificarAutorizacao(c,u,m,true);
  const p=await plano(c,u,m);
  const atual=await contar(c,p);
- if(Object.keys(atual).some(k=>atual[k]!==Number(chave.contagem[k])))throw erro(409,'Os registros mudaram desde a prévia. Revise novamente.');
+ if(Object.keys(atual).length!==Object.keys(chave.contagem).length||Object.keys(atual).some(k=>atual[k]!==Number(chave.contagem[k])))throw erro(409,'Os registros mudaram desde a prévia. Revise novamente.');
  // Todas as exclusões são explícitas por denominação; dependentes são removidos pelas FKs.
  // Não se altera a denominação, faturamento, plano, geografia global ou registros de auditoria.
- if(u.nivel===1)await c.query('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE denominacao_id=$1 AND encerrado_em IS NULL',[u.denominacao_id]);
- if(u.nivel===2)await c.query('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE denominacao_id=$1 AND cidade_id=$2 AND encerrado_em IS NULL',[u.denominacao_id,u.cidade_id]);
+ if(m==='GERAL'&&u.nivel===1)await c.query('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE denominacao_id=$1 AND encerrado_em IS NULL',[u.denominacao_id]);
+ if(m==='GERAL'&&u.nivel===2)await c.query('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE denominacao_id=$1 AND cidade_id=$2 AND encerrado_em IS NULL',[u.denominacao_id,u.cidade_id]);
  for(const {t,w,v} of p)await c.query('DELETE FROM '+t+' WHERE '+w,v);
  if(m==='GERAL'&&u.nivel===1)await c.query('UPDATE usuarios SET cidade_id=NULL,cargo_id=NULL,criado_por=NULL WHERE id=$1 AND denominacao_id=$2',[u.id,u.denominacao_id]);
  await c.query('UPDATE usuarios SET tentativas_login=0,bloqueado_ate=NULL WHERE id=$1',[u.id]);
+ if(m==='GERAL'&&u.nivel===2)await c.query('UPDATE ide_limpeza_autorizacao SET usado_em=NOW() WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3',[u.denominacao_id,u.cidade_id,u.id]);
  await c.query('UPDATE ide_limpeza_previa SET usado_em=NOW() WHERE id=$1',[b.chave]);
  await c.query('INSERT INTO ide_limpeza_auditoria(denominacao_id,usuario_id,modalidade,contagem) VALUES($1,$2,$3,$4)',[u.denominacao_id,u.id,m,JSON.stringify(atual)]);
  await c.query('COMMIT');return {ok:true,modalidade:m,contagem:atual};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
-module.exports={previa,executar};
+module.exports={previa,executar,autorizarCidade};

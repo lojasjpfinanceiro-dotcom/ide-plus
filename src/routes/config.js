@@ -16,6 +16,7 @@ const TIPOS = {
 
 router.get('/tipos', (req, res) => res.json(TIPOS));
 const limpeza=require('../limpeza');
+router.post('/limpeza/autorizar-cidade',exigirNivel(1),async(req,res)=>res.json(await limpeza.autorizarCidade(req.usuario,req.body.cidade_id)));
 router.post('/limpeza/previa',exigirNivel(1,2,3,4),async(req,res)=>res.json(await limpeza.previa(req.usuario,req.body.modalidade)));
 router.post('/limpeza/executar',exigirNivel(1,2,3,4),async(req,res)=>res.json(await limpeza.executar(req.usuario,req.body)));
 

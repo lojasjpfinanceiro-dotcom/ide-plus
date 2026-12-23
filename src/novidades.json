@@ -51,7 +51,7 @@
     "niveis": [
       1
     ],
-    "descricao": "A presidência pode reiniciar os registros operacionais ou toda a estrutura da denominação.",
+    "descricao": "A presidência pode limpar seus registros próprios ou reiniciar toda a estrutura da denominação pela limpeza geral.",
     "como_usar": "Em Configurações, abra Limpeza de dados. Revise os registros e confirme com a senha. A exclusão é definitiva."
   },
   {
@@ -81,7 +81,22 @@
       3,
       4
     ],
-    "descricao": "Cada responsável pode revisar e limpar registros dentro de seu próprio escopo. O pastor local oficialmente responsável pela cidade pode realizar limpeza geral ou parcial. Coordenadores e líderes podem limpar atividades autorizadas, preservando registros compartilhados.",
+    "descricao": "Cada responsável pode limpar somente seus registros na modalidade parcial. A limpeza geral da cidade exige autorização da presidência.",
     "como_usar": "Abra Configurações, revise a prévia e confirme com sua senha. Não é possível limpar outra cidade ou equipe."
+  },
+  {
+    "id": "limpeza-individual-20261223",
+    "data": "2026-12-23",
+    "titulo": "Limpeza parcial individual",
+    "modulo": "Configurações",
+    "rota": "configuracoes",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Nenhum superior pode apagar os trabalhos de seus liderados pela limpeza parcial. A limpeza geral da cidade exige autorização da presidência.",
+    "como_usar": "Abra Configurações e selecione Limpeza parcial — somente meus registros. A presidência pode autorizar uma limpeza geral local por 24 horas."
   }
 ]

@@ -728,3 +728,9 @@ CREATE TABLE IF NOT EXISTS ide_limpeza_auditoria (
  id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL,
  modalidade TEXT NOT NULL, contagem JSONB NOT NULL, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS ide_limpeza_autorizacao (
+ denominacao_id BIGINT NOT NULL, cidade_id BIGINT NOT NULL, pastor_id BIGINT NOT NULL, presidente_id BIGINT NOT NULL,
+ expira_em TIMESTAMPTZ NOT NULL, usado_em TIMESTAMPTZ,
+ PRIMARY KEY(denominacao_id,cidade_id)
+);
