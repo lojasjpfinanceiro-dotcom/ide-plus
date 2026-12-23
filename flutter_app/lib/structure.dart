@@ -162,19 +162,9 @@ class _StructureFormState extends State<StructureForm>{
     finally{if(mounted&&current==seq){setState(()=>loading=false);}}
   }
   List<Map<String,dynamic>> people(String? current)=>[
-    ...userRows.where((u)=>u['ativo']!=false||userId(u['id'])==current),
+    ...userRows.where((u)=>(userId(u['id'])==current)||(u['ativo']!=false&&userLevel(u['nivel'])>=1&&userLevel(u['nivel'])<=4&&(isCity||city==null||userId(u['cidade_id'])==city))),
     if(current!=null&&!userRows.any((u)=>userId(u['id'])==current)){'id':current,'nome':'Vínculo atual (preservar)'},
   ];
-  Widget select(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> change,{String keyName='id',bool required=false}){
-    final available=rows.any((x)=>userId(x[keyName])==value)?value:null;
-    return Padding(padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(
-      key:ValueKey('$label-$available'),initialValue:available,isExpanded:true,decoration:InputDecoration(labelText:label),
-      items:[if(!required)const DropdownMenuItem(value:'',child:Text('Sem seleção')),
-        ...rows.map((r)=>DropdownMenuItem(value:userId(r[keyName]),child:Text(r['nome']?.toString()??'',overflow:TextOverflow.ellipsis)))],
-      onChanged:loading||saving?null:(v)=>change(userId(v)),
-      validator:required?(v)=>v==null||v.isEmpty?'Selecione uma opção.':null:null,
-    ));
-  }
   Future<void> addLinked(String kind)async{
     if(saving||loading)return;
     setState(()=>loading=true);
