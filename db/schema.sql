@@ -637,3 +637,60 @@ CREATE TABLE IF NOT EXISTS fornecedor_recuperacao (
  codigo_hash TEXT NOT NULL, solicitado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  expira_em TIMESTAMPTZ NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, usado BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+-- Auditoria comercial: somente operações autenticadas do fornecedor.
+CREATE TABLE IF NOT EXISTS fornecedor_auditoria (
+ id BIGSERIAL PRIMARY KEY, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ usuario_id BIGINT NOT NULL, usuario_nome TEXT NOT NULL,
+ entidade TEXT NOT NULL, entidade_id BIGINT NOT NULL, acao TEXT NOT NULL,
+ antes JSONB, depois JSONB
+);
+CREATE INDEX IF NOT EXISTS fornecedor_auditoria_data_idx ON fornecedor_auditoria(criado_em DESC,id DESC);
+CREATE INDEX IF NOT EXISTS fornecedor_auditoria_entidade_idx ON fornecedor_auditoria(entidade,entidade_id,id DESC);
+CREATE OR REPLACE FUNCTION fornecedor_auditar() RETURNS trigger LANGUAGE plpgsql AS $audit$
+DECLARE
+ ator TEXT := NULLIF(current_setting('ide.fornecedor_id',true),'');
+ nome TEXT := current_setting('ide.fornecedor_nome',true);
+ a JSONB; d JSONB; campos TEXT[]; chave BIGINT; operacao TEXT := TG_OP; entidade TEXT := TG_TABLE_NAME;
+BEGIN
+ IF ator IS NULL THEN RETURN NULL; END IF;
+ IF TG_TABLE_NAME='usuarios' THEN
+   IF TG_OP='UPDATE' AND NEW.nivel=1 AND OLD.senha_hash IS DISTINCT FROM NEW.senha_hash THEN
+     INSERT INTO fornecedor_auditoria(usuario_id,usuario_nome,entidade,entidade_id,acao)
+       VALUES(ator::bigint,COALESCE(nome,''),'denominacoes',NEW.denominacao_id,'REDEFINIR_SENHA');
+   END IF;
+   RETURN NULL;
+ END IF;
+ campos := CASE TG_TABLE_NAME
+   WHEN 'denominacoes' THEN ARRAY['id','nome','status','plano_id']
+   WHEN 'planos' THEN ARRAY['id','nome','preco_mensal','max_congregacoes','ativo']
+   WHEN 'cobrancas' THEN ARRAY['id','denominacao_id','competencia','valor','vencimento','status','pago_em']
+ END;
+ IF TG_OP<>'INSERT' THEN
+   SELECT jsonb_object_agg(key,value) INTO a FROM jsonb_each(to_jsonb(OLD)) WHERE key=ANY(campos);
+ END IF;
+ IF TG_OP<>'DELETE' THEN
+   SELECT jsonb_object_agg(key,value) INTO d FROM jsonb_each(to_jsonb(NEW)) WHERE key=ANY(campos);
+ END IF;
+ IF TG_OP='UPDATE' AND a IS NOT DISTINCT FROM d THEN
+   -- Registra alteração de contatos/observações, sem armazenar seu conteúdo.
+   IF TG_TABLE_NAME='denominacoes' AND (to_jsonb(OLD)->'contato_nome' IS DISTINCT FROM to_jsonb(NEW)->'contato_nome' OR to_jsonb(OLD)->'contato_telefone' IS DISTINCT FROM to_jsonb(NEW)->'contato_telefone') THEN
+     operacao := 'ALTERAR_CONTATO';
+   ELSIF TG_TABLE_NAME='cobrancas' AND to_jsonb(OLD)->'observacao' IS DISTINCT FROM to_jsonb(NEW)->'observacao' THEN
+     operacao := 'ALTERAR_OBSERVACAO';
+   ELSE RETURN NULL; END IF;
+ END IF;
+ chave := COALESCE(d->>'id',a->>'id')::bigint;
+ INSERT INTO fornecedor_auditoria(usuario_id,usuario_nome,entidade,entidade_id,acao,antes,depois)
+ VALUES(ator::bigint,COALESCE(nome,''),entidade,chave,operacao,a,d);
+ RETURN NULL;
+END;
+$audit$;
+DROP TRIGGER IF EXISTS fornecedor_auditoria_trg ON denominacoes;
+CREATE TRIGGER fornecedor_auditoria_trg AFTER INSERT OR UPDATE OR DELETE ON denominacoes FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
+DROP TRIGGER IF EXISTS fornecedor_auditoria_trg ON planos;
+CREATE TRIGGER fornecedor_auditoria_trg AFTER INSERT OR UPDATE OR DELETE ON planos FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
+DROP TRIGGER IF EXISTS fornecedor_auditoria_trg ON cobrancas;
+CREATE TRIGGER fornecedor_auditoria_trg AFTER INSERT OR UPDATE OR DELETE ON cobrancas FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
+DROP TRIGGER IF EXISTS fornecedor_auditoria_senha_trg ON usuarios;
+CREATE TRIGGER fornecedor_auditoria_senha_trg AFTER UPDATE OF senha_hash ON usuarios FOR EACH ROW EXECUTE FUNCTION fornecedor_auditar();
