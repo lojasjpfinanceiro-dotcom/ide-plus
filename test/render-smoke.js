@@ -17,6 +17,12 @@ async function main(){
   const version=JSON.parse(await read('/api/versao','application/json')).versao;
   assert.ok(typeof version==='string'&&version.length>0,'Versão ausente');
   console.log('Versão publicada: '+version.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80));
+  const entrada=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(45000),headers:{'Cache-Control':'no-cache'}});
+  assert.equal(entrada.status,302,'O endereço principal ainda não redireciona ao Flutter.');
+  assert.equal(entrada.headers.get('location'),'/flutter/index.html');
+  assert.ok((entrada.headers.get('cache-control')||'').includes('no-store'));
+  console.log('Endereço principal: redirecionamento correto para o IDE+ Flutter.');
+  await read('/antigo','text/html');
   const page=await read('/flutter/index.html','text/html');
   assert.ok(/<base\s+href=["']\/flutter\/["']/i.test(page),'Base Flutter incorreta');
   assert.ok(page.includes('flutter_bootstrap.js'),'Bootstrap ausente');
