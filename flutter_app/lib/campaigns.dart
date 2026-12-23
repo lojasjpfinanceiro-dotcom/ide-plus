@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
 import 'users.dart';
 import 'evangelism_panel.dart';
 import 'people.dart' show PersonForm;
@@ -40,7 +41,7 @@ class _CampaignsPageState extends State<CampaignsPage>{
   }
   Future<void> create()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>CampaignForm(
-      request:widget.request,profile:widget.profile,initial:const {}));
+      request:widget.request,profile:widget.profile,initial:const {},read:widget.read));
     if(mounted&&saved==true)await load();
   }
   Future<void> detail(Map<String,dynamic> row)async{
@@ -116,14 +117,14 @@ class _CampaignDetailState extends State<CampaignDetail>{
     finally{if(mounted){setState(()=>loading=false);}}
   }
   Future<void> edit()async{
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>CampaignForm(request:widget.request,profile:widget.profile,initial:data));
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>CampaignForm(request:widget.request,profile:widget.profile,initial:data,read:widget.read));
     if(mounted&&saved==true)await load();
   }
   Future<void> registerPerson()async{
     final city=userId(data['cidade_id']);
     if(city==null)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonForm(
-      profile:{...widget.profile,'cidade_id':city},read:widget.read,
+      profile:{...widget.profile,'cidade_id':city},read:widget.read,request:widget.request,
       save:(body)async{
         if(userId(body['cidade_id'])!=city)throw Exception('A pessoa deve pertencer à cidade desta campanha.');
         await widget.request('/pessoas','POST',{...body,'campanha_id':widget.id});
@@ -151,6 +152,7 @@ class _CampaignDetailState extends State<CampaignDetail>{
         ResultMetrics(data:data['resultados'] is Map?data['resultados'] as Map:const {}),
         const Divider(),
         Text('Equipe',style:Theme.of(context).textTheme.titleMedium),
+      if(widget.read!=null&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar integrante',loading||saving||city==null?null:()=>addLinked('equipe')),
         for(final u in studyRows(data['equipe']))ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(u['nome']?.toString()??''),subtitle:userId(u['id'])==userId(data['responsavel_id'])?const Text('Responsável'):null),
         const Divider(),
         Text('Congregações',style:Theme.of(context).textTheme.titleMedium),
@@ -221,9 +223,10 @@ class _CampaignPeoplePickerState extends State<CampaignPeoplePicker>{
     ])),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Fechar'))]));
 }
 class CampaignForm extends StatefulWidget{
-  const CampaignForm({super.key,required this.request,required this.profile,required this.initial});
+  const CampaignForm({super.key,required this.request,required this.profile,required this.initial,this.read});
   final UserRequest request;
   final Map<String,dynamic> profile,initial;
+  final UserList? read;
   @override
   State<CampaignForm> createState()=>_CampaignFormState();
 }
@@ -282,6 +285,31 @@ class _CampaignFormState extends State<CampaignForm>{
     padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:rows.any((x)=>userId(x['id'])==value)?value:null,isExpanded:true,decoration:InputDecoration(labelText:label),
       items:[if(optional)const DropdownMenuItem(value:'',child:Text('Sem seleção')),...rows.map((x)=>DropdownMenuItem(value:userId(x['id']),child:Text(x['nome']?.toString()??'',overflow:TextOverflow.ellipsis)))],
       onChanged:loading||saving||change==null?null:(v)=>change(userId(v))));
+  Future<void> addLinked(String kind)async{
+    final read=widget.read;
+    if(read==null||saving||loading)return;
+    final current=city;
+    setState(()=>loading=true);
+    try{
+      final id=kind=='cidade'?await quickStructure(context,read,widget.request,widget.profile,'cidade'):
+        kind=='congregacao'?await quickStructure(context,read,widget.request,widget.profile,'congregacao',city:current):
+        kind=='tipo'?await quickConfig(context,widget.request,'TIPO_TRABALHO','Cadastrar tipo de trabalho'):
+        await quickUser(context,read,widget.request,widget.profile,city:current,preferredLevel:4);
+      if(!mounted||id==null)return;
+      if(kind=='cidade'){await load(id);return;}
+      final q=Uri(queryParameters:{'cidade_id':current!}).query;
+      final r=await widget.request('/campanhas/opcoes?$q','GET',null);
+      if(!mounted)return;
+      setState((){
+        cities=studyRows(r['cidades']);people=studyRows(r['equipe']);congs=studyRows(r['congregacoes']);types=studyRows(r['tipos']);
+        if(kind=='congregacao'&&congs.any((x)=>userId(x['id'])==id)){selectedCongs.add(id);}
+        if(kind=='tipo'&&types.any((x)=>userId(x['id'])==id)){type=id;}
+        if(kind=='responsavel'&&people.any((x)=>userId(x['id'])==id)){owner=id;}
+        if(kind=='equipe'&&people.any((x)=>userId(x['id'])==id)){team.add(id);}
+      });
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
   Future<void> pick(bool isEnd)async{
     final d=await showDatePicker(context:context,initialDate:isEnd?end??start:start,firstDate:DateTime(2000),lastDate:DateTime(2100));
     if(mounted&&d!=null){setState((){if(isEnd){end=d;}else{start=d;}});}
@@ -311,8 +339,11 @@ class _CampaignFormState extends State<CampaignForm>{
       if(loading||saving)const LinearProgressIndicator(),
       field(name,'Nome da campanha *',required:true),field(place,'Local *',required:true),field(description,'Descrição',lines:3),
       CityFields(cities:cities,value:city,onChanged:existing||level!=1||loading||saving?null:(v){if(v==null){seq++;setState((){city=null;owner=null;type=null;team={};selectedCongs={};people=[];congs=[];types=[];optionsReady=false;});}else{load(v);}}),
+      if(!existing&&level==1&&widget.read!=null)quickButton('Cadastrar cidade',loading||saving?null:()=>addLinked('cidade')),
       select('Responsável',owner,people,level==4?null:(v)=>setState(()=>owner=v)),
+      if(widget.read!=null&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar responsável',loading||saving||city==null?null:()=>addLinked('responsavel')),
       select('Tipo de trabalho',type,types,(v)=>setState(()=>type=v),optional:true),
+      if(widget.read!=null&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar tipo de trabalho',loading||saving||city==null?null:()=>addLinked('tipo')),
       DropdownButtonFormField<String>(initialValue:status,decoration:const InputDecoration(labelText:'Situação'),items:campaignStatuses.entries.where((e)=>e.key.isNotEmpty).map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:saving?null:(v){if(v!=null)setState(()=>status=v);}),
       const SizedBox(height:12),
       DropdownButtonFormField<String>(initialValue:period,decoration:const InputDecoration(labelText:'Recorrência'),items:campaignPeriods.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:saving?null:(v){if(v!=null)setState(()=>period=v);}),
@@ -329,6 +360,7 @@ class _CampaignFormState extends State<CampaignForm>{
       for(final id in team.where((id)=>!people.any((p)=>userId(p['id'])==id)).toList())CheckboxListTile(title:Text('Vínculo indisponível (ID $id)'),value:true,onChanged:saving?null:(_)=>setState(()=>team.remove(id))),
       const Divider(),
       Text('Congregações participantes',style:Theme.of(context).textTheme.titleMedium),
+      if(level==1&&widget.read!=null)quickButton('Cadastrar congregação',loading||saving||city==null?null:()=>addLinked('congregacao')),
       for(final g in congs)CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(g['nome']?.toString()??''),value:selectedCongs.contains(g['id'].toString()),
         onChanged:saving||loading?null:(v)=>setState((){if(v==true){selectedCongs.add(g['id'].toString());}else{selectedCongs.remove(g['id'].toString());}})),
       for(final id in selectedCongs.where((id)=>!congs.any((g)=>userId(g['id'])==id)).toList())CheckboxListTile(title:Text('Vínculo indisponível (ID $id)'),value:true,onChanged:saving?null:(_)=>setState(()=>selectedCongs.remove(id))),
