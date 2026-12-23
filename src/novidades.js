@@ -3,7 +3,7 @@ const manifesto=require('./novidades.json');
 
 function disponiveis(nivel, permissoes){
   return manifesto.filter(n=>n.niveis.includes(Number(nivel)) &&
-    (!n.permissao || Number(nivel)===1 || !Array.isArray(permissoes) || permissoes.includes(n.permissao)));
+    (!n.permissao || Number(nivel)===1 || (Array.isArray(permissoes) && permissoes.includes(n.permissao))));
 }
 async function listarNovidades(u){
   if(u.delegacao||u.trocar_senha)return [];

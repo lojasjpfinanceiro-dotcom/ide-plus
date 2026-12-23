@@ -35,6 +35,10 @@ before(async()=>{
   const pastor=await user(2,city,'pastor@fixture.invalid');
   const coordinator=await user(3,city,'coordenador@fixture.invalid');
   const leader=await user(4,city,'lider@fixture.invalid');
+  await db.query('UPDATE usuarios SET criado_por=$1 WHERE id=$2',[president,pastor]);
+  await db.query('UPDATE usuarios SET criado_por=$1 WHERE id=$2',[pastor,coordinator]);
+  await db.query('UPDATE usuarios SET criado_por=$1 WHERE id=$2',[coordinator,leader]);
+  await db.query('UPDATE cidades SET responsavel_id=$1 WHERE id=$2',[pastor,city]);
   const missing=await user(2,null,'semcidade@fixture.invalid');
   const external=await user(1,foreign,'externo@fixture.invalid',d2);
   const origin=await insert("INSERT INTO config_itens(denominacao_id,tipo,nome) VALUES($1,'COMO_CHEGOU','Convite')",[d]);
@@ -327,7 +331,8 @@ test('Protege estrutura, formação e cargos de outra cidade',async()=>{
   const cargo=await insert("INSERT INTO cargos(denominacao_id,cidade_id,nivel,nome) VALUES($1,$2,4,'Cargo da outra cidade')",[fixture.d,fixture.other]);
   const user=await api('/usuarios',fixture.pastor,'POST',{nome:'Cargo incompatível',nivel:4,fora_do_brasil:true,email:'cargo-teste@fixture.invalid',senha:'senha-fixture',cargo_id:cargo});
   assert.equal(user.status,400,JSON.stringify(user.data));
-  const malformed=await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'PUT',{permissoes:[{codigo:'inexistente',individual:true}]});
+  assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'PUT',{permissoes:[]})).status,404);
+  const malformed=await api('/usuarios/'+fixture.coordinator+'/permissoes',fixture.pastor,'PUT',{permissoes:[{codigo:'inexistente',individual:true}]});
   assert.equal(malformed.status,400,JSON.stringify(malformed.data));
 });
 
@@ -581,4 +586,31 @@ test('Recuperação do fornecedor: código único, tentativas e revogação de s
  assert.equal((await fetch(base+'/api/fornecedor/resumo',{headers:{Authorization:'Bearer '+old.data.token}})).status,401);
  assert.equal((await api('/auth/login',null,'POST',{login:email,senha:body.senha})).status,200);
  }finally{delete process.env.RESEND_API_KEY;delete process.env.RECUPERACAO_EMAIL_DE;}
+});
+
+test('Novidades: destinatários por nível e ciência persistente apenas para o usuário autenticado',async()=>{
+ const id='central-novidades-20261223';
+ const a=await api('/auth/novidades',fixture.president);
+ const b=await api('/auth/novidades',fixture.pastor);
+ assert.equal(a.status,200);assert.equal(b.status,200);
+ assert.ok(a.data.some(n=>n.id==='gestor-local-20261223'));
+ assert.ok(!b.data.some(n=>n.id==='gestor-local-20261223'));
+ assert.equal((await api('/auth/novidades/'+id+'/ciencia',null,'PUT')).status,401);
+ assert.equal((await api('/auth/novidades/gestor-local-20261223/ciencia',fixture.pastor,'PUT')).status,404);
+ assert.equal((await api('/auth/novidades/'+id+'/ciencia',fixture.president,'PUT',{usuario_id:fixture.pastor})).status,200);
+ assert.equal((await api('/auth/novidades/'+id+'/ciencia',fixture.president,'PUT')).status,200);
+ assert.ok((await api('/auth/me',fixture.president)).data.novidades.find(n=>n.id===id).ciente_em);
+ assert.equal((await api('/auth/novidades',fixture.pastor)).data.find(n=>n.id===id).ciente_em,null);
+});
+test('Gestão de usuários: não expõe níveis indiretos nem permite alterar permissões fora da equipe',async()=>{
+ const p=await api('/usuarios',fixture.president);
+ const g=await api('/usuarios',fixture.pastor);
+ const c=await api('/usuarios',fixture.coordinator);
+ assert.equal(p.status,200);assert.equal(g.status,200);assert.equal(c.status,200);
+ assert.ok(p.data.some(n=>n.id===fixture.pastor));
+ assert.ok(!p.data.some(n=>n.id===fixture.coordinator||n.id===fixture.leader));
+ assert.ok(g.data.some(n=>n.id===fixture.coordinator));
+ assert.ok(!g.data.some(n=>n.id===fixture.leader));
+ assert.ok(c.data.some(n=>n.id===fixture.leader));
+ assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor)).status,404);
 });
