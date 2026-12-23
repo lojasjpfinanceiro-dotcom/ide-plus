@@ -364,7 +364,7 @@
   function menuDoNivel(n) {
     if (n === 0) return [['inicio', 'Início', 'inicio'], ['clientes', 'Clientes', 'clientes'], ['planos', 'Planos', 'planos'], ['recebiveis', 'Recebíveis', 'receber']];
     const m = [['inicio', 'Início', 'inicio']];
-    if (n === 1) m.push(['estrutura', 'Estrutura', 'estrutura']);
+    if (n === 1) { m.push(['estrutura', 'Estrutura', 'estrutura']); m.push(['cadastro-geral', 'Cadastro Geral da Denominação', 'usuarios']); }
     if (n === 2) m.push(['estrutura', 'Congregações', 'estrutura']);
     if (n <= 3) m.push(['usuarios', n === 3 ? 'Minha equipe' : 'Usuários', 'usuarios']);
     if (n <= 2) m.push(['cargos', 'Cargos e permissões', 'cargos']);
@@ -646,6 +646,49 @@
     };
   };
 
+  VISTAS['cadastro-geral'] = async (c) => {
+    const lista = await api('/usuarios/cadastro-geral');
+    const campos = [['nome','Nome'],['cargo','Cargo'],['nivel','Nível'],['nascimento','Nascimento'],['idade','Idade'],['telefone','Telefone'],['email','E-mail'],['pais','País'],['estado','Estado'],['cidade','Cidade'],['congregacoes','Congregações vinculadas'],['denominacao','Denominação'],['cadastrado_por','Cadastrado por'],['criado_em','Cadastro'],['ativo','Situação'],['id','Código'],['fora_do_brasil','Mora fora do Brasil']];
+    const valor = (u,k) => k === 'nivel' ? (NIVEIS[u.nivel] || ('Nível '+u.nivel)) : k === 'ativo' ? (u.ativo?'Ativo':'Inativo') : k === 'fora_do_brasil' ? (u[k]?'Sim':'Não') : ['nascimento','criado_em'].includes(k) ? dataBR(u[k]) : (u[k] ?? '');
+    const op = (k) => [...new Set(lista.map(u => String(u[k] ?? '')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v => '<option value="'+h(v)+'">'+h(k==='nivel'?(NIVEIS[v]||v):v)+'</option>').join('');
+    c.innerHTML = '<div class="cabecalho"><div><h1>Cadastro Geral da Denominação</h1><p>Todos os usuários vinculados à sua denominação.</p></div><button class="botao sec" id="cg-gerenciar">Gerenciar usuários</button></div>'
+      + '<section class="painel"><div class="form"><label class="campo inteira"><span>Pesquisar</span><input id="cg-busca" placeholder="Nome, telefone, e-mail, cidade…"></label>'
+      + [['nivel','Nível'],['cargo','Cargo'],['pais','País'],['estado','Estado'],['cidade','Cidade']].map(([k,l])=>'<label class="campo"><span>'+l+'</span><select id="cg-'+k+'"><option value="">Todos</option>'+op(k)+'</select></label>').join('')
+      + '<label class="campo"><span>Situação</span><select id="cg-ativo"><option value="">Todos</option><option value="true">Ativos</option><option value="false">Inativos</option></select></label><label class="campo"><span>Aniversariantes</span><select id="cg-aniv"><option value="">Todos</option><option value="dia">Hoje</option><option value="semana">Próximos 7 dias</option><option value="mes">Neste mês</option></select></label></div>'
+      + '<p id="cg-total" aria-live="polite"></p><button class="botao sec p" id="cg-csv">Exportar CSV (Excel)</button> <button class="botao sec p" id="cg-print">Imprimir / PDF</button><div id="cg-lista"></div></section>';
+    const norm = s => String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    function aniversario(u,tipo) {
+      if (!tipo) return true;
+      if (!u.nascimento) return false;
+      const hoje = new Date(), partes = u.nascimento.split('-'), mes=Number(partes[1])-1,dia=Number(partes[2]);
+      if(tipo==='mes') return hoje.getMonth()===mes;
+      if(tipo==='dia') return hoje.getMonth()===mes && hoje.getDate()===dia;
+      for(let i=0;i<7;i++){const d=new Date(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()+i);if(d.getMonth()===mes&&d.getDate()===dia)return true;}return false;
+    }
+    let filtrados=[];
+    const colunas = campos.slice(0,11).concat([['ativo','Situação']]);
+    const compacto = () => window.matchMedia('(max-width: 700px)').matches;
+    function tabela(rows, cols, botoes) {
+      return '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead style="position:sticky;top:0;background:var(--painel,#fff)"><tr>'+cols.map(([k,l])=>'<th style="padding:8px;text-align:left">'+h(l)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(u=>'<tr style="border-bottom:1px solid #ddd">'+cols.map(([k])=>'<td style="padding:8px">'+(k==='nome'&&botoes?'<button class="botao sec p" data-ficha="'+h(u.id)+'">'+h(u.nome)+'</button>':h(valor(u,k)||'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+    }
+    function render() {
+      const busca=norm($('#cg-busca',c).value);
+      filtrados=lista.filter(u=>campos.some(([k])=>norm(valor(u,k)).includes(busca)) && ['nivel','cargo','pais','estado','cidade','ativo'].every(k=>!$('#cg-'+k,c).value||String(u[k])===$('#cg-'+k,c).value)&&aniversario(u,$('#cg-aniv',c).value));
+      $('#cg-total',c).textContent=filtrados.length+' de '+lista.length+' usuários · '+filtrados.filter(u=>u.ativo).length+' ativos · '+new Set(filtrados.map(u=>u.cidade_id).filter(Boolean)).size+' cidades';
+      $('#cg-lista',c).innerHTML=filtrados.length?(compacto()?'<ul class="lista">'+filtrados.map(u=>'<li><div class="info"><strong>'+h(u.nome)+'</strong><small>'+h([u.cargo,NIVEIS[u.nivel],u.cidade,valor(u,'ativo')].filter(Boolean).join(' · '))+'</small><small>'+h([dataBR(u.nascimento),u.telefone].filter(Boolean).join(' · '))+'</small></div><button class="botao sec p" data-ficha="'+h(u.id)+'">Ficha</button></li>').join('')+'</ul>':'<div style="overflow:auto;max-height:65vh;margin-top:12px">'+tabela(filtrados,colunas,true)+'</div>')+'<p class="ajuda">Abra a ficha para ver todos os dados.</p>':'<p class="vazio">Nenhum usuário encontrado.</p>';
+    }
+    c.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',render));
+    $('#cg-gerenciar',c).onclick=()=>{location.hash='usuarios';};
+    $('#cg-lista',c).onclick=ev=>{const b=ev.target.closest('[data-ficha]');if(!b)return;const u=lista.find(x=>String(x.id)===b.dataset.ficha);if(!u)return;abrirModal(u.nome,(u.foto?'<img class="avatar" src="'+h(u.foto)+'" alt="">':'')+'<dl>'+campos.map(([k,l])=>'<dt><strong>'+h(l)+'</strong></dt><dd>'+h(valor(u,k)||'Não informado')+'</dd>').join('')+'</dl>','<button class="botao sec" data-fechar>Fechar</button>');};
+    $('#cg-csv',c).onclick=()=>{
+      const csv=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+      const conteudo='\uFEFF'+[campos.map(x=>csv(x[1])).join(';'),...filtrados.map(u=>campos.map(([k])=>csv(valor(u,k))).join(';'))].join('\r\n');
+      const url=URL.createObjectURL(new Blob([conteudo],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='usuarios-denominacao.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+    $('#cg-print',c).onclick=()=>{const w=window.open('','_blank');if(!w){aviso('Permita abrir a janela de impressão.',true);return;}w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Cadastro Geral</title><h1>Cadastro Geral da Denominação</h1><p>'+filtrados.length+' usuários</p>'+tabela(filtrados,colunas,false)+'</html>');w.document.close();w.focus();w.print();};
+    render();
+  };
+
   // ================= Usuários (cadastro único com login e senha) =================
   VISTAS.usuarios = async (c) => {
     const [lista, cargos, cidades] = await Promise.all([
@@ -677,6 +720,7 @@
         { nome: 'senha', rotulo: u.id ? 'Nova senha provisória (deixe em branco para manter)' : 'Senha provisória', tipo: 'text', obrigatorio: !u.id, auto: 'off',
           ajuda: 'Passe esta senha para a pessoa. No primeiro acesso ela cria a própria senha.' },
         { nome: 'telefone', rotulo: 'Telefone', tipo: 'tel' },
+        { nome: 'nascimento', rotulo: 'Data de nascimento', tipo: 'date' },
         { nome: 'nivel', rotulo: 'Nível de acesso', tipo: 'select', opcoes: niveisPermitidos.map((n) => [n, `${n} — ${NIVEIS[n]}`]), obrigatorio: true },
         { nome: 'cargo_id', rotulo: 'Cargo', tipo: 'select', opcoes: cargos.filter((k) => k.ativo).map((k) => [k.id, `${k.nome} (nível ${k.nivel})`]), vazio: 'Sem cargo' }
       ];
@@ -776,7 +820,7 @@
             if (!existente) { aviso('Esta pessoa já possui usuário fora da sua área de alteração.', true); return; }
             editar(existente);
           } else {
-            editar({ nome: p.nome, cpf: p.cpf, telefone: p.telefone, foto: p.foto, cidade_id: p.cidade_id });
+            editar({ nome: p.nome, cpf: p.cpf, telefone: p.telefone, foto: p.foto, cidade_id: p.cidade_id, nascimento: p.nascimento });
           }
         } catch (e) { aviso(e.message, true); }
         finally { b.disabled = false; }
