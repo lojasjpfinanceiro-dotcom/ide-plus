@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'photos.dart';
 
 typedef UserList = Future<List<Map<String,dynamic>>> Function(String path);
@@ -285,7 +286,7 @@ class _UserFormState extends State<UserForm> {
         items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
         onChanged:saving || checking || own ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
       const SizedBox(height:12),
-      if(manager == 1) select('Cidade de atuação',city,widget.cities,(v) => setState(() { city=v; cargo=null; })),
+      CityFields(cities:widget.cities,value:city,cityLabel:'Cidade de atuação',requiredValue:selectedLevel>=2,clearable:selectedLevel==1,onChanged:manager==1&&!saving&&!checking?(v)=>setState((){city=v;cargo=null;}):null),
       select('Cargo / função',cargo,availableCargos,(v) => setState(() { cargo=v; })),
       TextFormField(controller:fields['senha'],enabled:!saving && !checking,obscureText:obscure,decoration:InputDecoration(
         labelText:editing ? 'Nova senha (opcional)' : 'Senha provisória *',
