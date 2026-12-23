@@ -24,6 +24,7 @@ import 'system_overview.dart';
 import 'care.dart';
 import 'avisos.dart';
 import 'device_push.dart';
+import 'novidades.dart';
 
 const navy = Color(0xFF13294B);
 const gold = Color(0xFFD9A441);
@@ -170,6 +171,27 @@ class _SessionPageState extends State<SessionPage> {
   String? presidentToken;
   bool get delegated => profile?['delegacao'] != null;
   bool switchingContext = false;
+  bool openingNews = false;
+  List<Map<String,dynamic>> get news => delegated ? [] : parseNews(profile?['novidades']);
+  int get unreadNews => news.where((n)=>n['ciente_em']==null).length;
+  bool newsFor(String route)=>news.any((n)=>n['rota']==route&&n['ciente_em']==null);
+  Widget newsTitle(String title,String route)=>Row(children:[Expanded(child:Text(title)),if(newsFor(route))const Padding(padding:EdgeInsets.only(left:4),child:Icon(Icons.fiber_new,color:Color(0xFF8A5700),size:24))]);
+  Color? newsTile(String route)=>newsFor(route)?const Color(0xFFFFF1C2):null;
+  Future<void> openNews() async {
+    if(delegated||openingNews||profile==null)return;
+    final session=api.token;
+    setState(()=>openingNews=true);
+    try{
+      final route=await showDialog<String>(context:context,builder:(_)=>NewsCenter(initial:news,
+        read:() async {if(api.token!=session)throw const ApiFailure('Sessão alterada.');return api.readList('/auth/novidades');},
+        acknowledge:(id) async {if(api.token!=session)throw const ApiFailure('Sessão alterada.');await api.request('/auth/novidades/$id/ciencia',method:'PUT');},
+        onChanged:(items){if(mounted&&api.token==session&&profile!=null)setState(()=>profile={...profile!,'novidades':items});}));
+      if(!mounted||api.token!=session||route==null)return;
+      if(route=='gestor-local'&&level==1){await chooseLocalManager();return;}
+      if(route=='usuarios'&&level>=1&&level<=3){setState((){resetContextViews();usersMode=true;});return;}
+    }finally{if(mounted)setState(()=>openingNews=false);}
+  }
+  PreferredSizeWidget? newsBanner()=>unreadNews==0?null:PreferredSize(preferredSize:const Size.fromHeight(40),child:Material(color:const Color(0xFFFFE7A3),child:SizedBox(height:40,width:double.infinity,child:TextButton.icon(onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome,size:19),label:Text('$unreadNews novidade(s) para conhecer',overflow:TextOverflow.ellipsis),style:TextButton.styleFrom(foregroundColor:const Color(0xFF604000))))));
   Map<String, dynamic>? summary;
   int sessionGeneration = 0;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
@@ -286,7 +308,7 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   Future<void> togglePush()async{
-    if(pushBusy||api.token==null)return;
+    if(pushBusy||api.token==null||delegated)return;
     setState(()=>pushBusy=true);
     final session=api.token;
     Future<Map<String,dynamic>> request(String path,String method,Map<String,dynamic>? body){
@@ -294,13 +316,13 @@ class _SessionPageState extends State<SessionPage> {
       return api.request(path,method:method,body:body);
     }
     try{
-      if(delegated){await returnToPresident();return;}
-    if(devicePush.enabled){await devicePush.disable(request);}else{await devicePush.enable(request);}
+      if(devicePush.enabled){await devicePush.disable(request);}else{await devicePush.enable(request);}
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(devicePush.enabled?'Notificações ativadas neste dispositivo.':'Notificações desativadas.')));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>pushBusy=false);}
   }
   Future<void> signOut() async {
+    if(delegated){await returnToPresident();return;}
     if(pushBusy)return;
     if(devicePush.enabled){
       setState(()=>pushBusy=true);
@@ -492,7 +514,8 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
-    if(level==1) ListTile(leading:const Icon(Icons.switch_account_outlined),title:const Text('Atuar como gestor local'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);chooseLocalManager();}),
+    if(!delegated)ListTile(tileColor:unreadNews>0?const Color(0xFFFFF1C2):null,leading:const Icon(Icons.auto_awesome_outlined),title:Text(unreadNews>0?'Novidades ($unreadNews)':'Novidades do sistema'),onTap:openingNews?null:(){if(!desktop)Navigator.pop(context);openNews();}),
+    if(level==1) ListTile(tileColor:newsTile('gestor-local'),leading:const Icon(Icons.switch_account_outlined),title:newsTitle('Atuar como gestor local','gestor-local'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);chooseLocalManager();}),
     if(delegated) ListTile(leading:const Icon(Icons.arrow_back),title:const Text('Voltar à presidência'),onTap:switchingContext?null:(){if(!desktop)Navigator.pop(context);returnToPresident();}),
     if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);openSystemOverview();}),
     if(!delegated&&level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
@@ -511,7 +534,7 @@ class _SessionPageState extends State<SessionPage> {
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.task_alt),title:const Text('Tarefas e responsabilidades'),onTap:()async{if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; }); }),
-    if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.groups_outlined), title: Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes'), selected: usersMode,
+    if (level >= 1 && level <= 3) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 3 ? 'Minha equipe' : 'Usuários e equipes','usuarios'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { rolesMode = true; peopleMode = false; usersMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
@@ -544,7 +567,7 @@ class _SessionPageState extends State<SessionPage> {
          ('Batizados', f?['batizados'], Icons.water_drop_outlined), ('Afastados', f?['afastados'], Icons.person_off_outlined),
          ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
     return Scaffold(
-      appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? 'IDE+ · Configurações' : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, actions: [
+      appBar: AppBar(title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? 'IDE+ · Configurações' : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início'), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:const Icon(Icons.notifications_none)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
@@ -603,7 +626,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget build(BuildContext context) {
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
-    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),actions:[if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
+    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     return dashboard();
   }
 }

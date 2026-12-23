@@ -1,0 +1,45 @@
+[
+  {
+    "id": "central-novidades-20261223",
+    "data": "2026-12-23",
+    "titulo": "Central de novidades",
+    "modulo": "Sistema",
+    "rota": "",
+    "niveis": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "descricao": "Veja o que mudou no IDE+. Os avisos amarelos permanecem até você confirmar que conheceu cada novidade.",
+    "como_usar": "Abra Novidades do sistema, leia a explicação e toque em Entendi. Você pode consultar o histórico quando quiser."
+  },
+  {
+    "id": "gestor-local-20261223",
+    "data": "2026-12-23",
+    "titulo": "Atuar como gestor local",
+    "modulo": "Presidência",
+    "rota": "gestor-local",
+    "niveis": [
+      1
+    ],
+    "descricao": "O pastor presidente pode atuar com o perfil de um gestor local autorizado, sem usar a senha dele.",
+    "como_usar": "No menu, escolha Atuar como gestor local. Pesquise pela cidade ou pelo nome do gestor. Use Voltar à presidência para encerrar."
+  },
+  {
+    "id": "usuarios-escopo-20261223",
+    "data": "2026-12-23",
+    "titulo": "Usuários por responsabilidade",
+    "modulo": "Usuários e equipes",
+    "rota": "usuarios",
+    "niveis": [
+      1,
+      2,
+      3
+    ],
+    "descricao": "A administração de contas respeita o nível de acesso, a responsabilidade e a cidade quando aplicável.",
+    "como_usar": "Abra Usuários e equipes para consultar e administrar somente as contas disponíveis no seu perfil."
+  }
+]

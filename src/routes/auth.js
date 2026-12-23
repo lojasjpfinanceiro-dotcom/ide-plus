@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { gerarToken, autenticar } = require('../auth');
 const { limparCpf, mascararCpf } = require('../cpf');
+const { listarNovidades, confirmarNovidade } = require('../novidades');
 
 // Limites específicos da autenticação, sem afetar relatórios ou migrações.
 async function consultaLogin(sql, params) {
@@ -110,6 +111,16 @@ router.post('/encerrar-delegacao',autenticar,async(req,res)=>{
   await consultaLogin('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE id=$1 AND presidente_id=$2',[req.usuario.delegacao.id,req.usuario.delegacao.presidente_id]);
   res.json({ok:true});
 });
+router.get('/novidades', autenticar, async (req,res)=>{
+  if(req.usuario.delegacao)return res.status(403).json({erro:'Confirme novidades somente em seu próprio perfil.'});
+  res.json(await listarNovidades(req.usuario));
+});
+router.put('/novidades/:id/ciencia', autenticar, async (req,res)=>{
+  if(req.usuario.delegacao)return res.status(403).json({erro:'Confirme novidades somente em seu próprio perfil.'});
+  const ok=await confirmarNovidade(req.usuario,req.params.id);
+  if(!ok)return res.status(404).json({erro:'Novidade não encontrada para seu perfil.'});
+  res.json({ok:true});
+});
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
   const extra=(await consultaLogin(
@@ -118,7 +129,9 @@ router.get('/me', autenticar, async (req, res) => {
        LEFT JOIN cidades c ON c.id=u.cidade_id
        LEFT JOIN cargos cg ON cg.id=u.cargo_id WHERE u.id=$1`,[u.id])).rows[0];
   if(!extra)return res.status(401).json({erro:'Usuário não encontrado.'});
-  res.json({...u,...extra,cpf:mascararCpf(extra.cpf)});
+  // Uma falha na central de novidades não deve impedir o acesso ao sistema.
+  const novidades=u.delegacao||u.trocar_senha?[]:await listarNovidades(u).catch(()=>[]);
+  res.json({...u,...extra,cpf:mascararCpf(extra.cpf),novidades});
 });
 
 router.put('/me', autenticar, async (req, res) => {

@@ -709,3 +709,11 @@ CREATE TABLE IF NOT EXISTS ide_delegacao_auditoria (
  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ide_delegacao_auditoria_sessao_idx ON ide_delegacao_auditoria(delegacao_id,id);
+
+-- A confirmação de conhecimento é individual, inclusive em outros dispositivos.
+CREATE TABLE IF NOT EXISTS ide_novidades_ciencia (
+ usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ novidade_id VARCHAR(80) NOT NULL,
+ ciente_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(usuario_id, novidade_id)
+);

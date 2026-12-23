@@ -79,6 +79,12 @@ async function autenticar(req, res, next) {
     return res.status(403).json({ erro: 'Crie a sua senha para continuar.', trocar_senha: true });
   }
 
+  // Novidades são pessoais, não concedem acesso a nenhum módulo pastoral.
+  const caminhoNovidades=req.originalUrl.split('?')[0].replace(/\/+$/,'');
+  const novidadesPessoais=(caminhoNovidades==='/api/auth/novidades' && req.method==='GET') ||
+    (/^\/api\/auth\/novidades\/[a-z0-9-]{1,80}\/ciencia$/.test(caminhoNovidades) && req.method==='PUT');
+  if(novidadesPessoais && !u.delegacao){req.usuario=u;return next();}
+
   // Um usuário local sem cidade jamais deve cair no escopo geral por cidade NULL.
   if (u.nivel >= 2 && !u.cidade_id && !/^\/api\/auth\/me\/?$/.test(req.originalUrl.split('?')[0])) {
     return res.status(409).json({ erro: 'Sua cidade de atuação ainda não está definida. Fale com o administrador.' });
