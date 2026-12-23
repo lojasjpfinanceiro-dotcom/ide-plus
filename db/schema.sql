@@ -516,3 +516,7 @@ CREATE TABLE IF NOT EXISTS resumos_turma (
   media_nota_prova NUMERIC(5,2),
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Cadastro geral: nascimento opcional, sem alterar dados existentes.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nascimento DATE;
+CREATE INDEX IF NOT EXISTS usuarios_denominacao_idx ON usuarios (denominacao_id);
