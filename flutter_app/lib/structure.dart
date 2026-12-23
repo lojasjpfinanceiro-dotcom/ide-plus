@@ -102,7 +102,7 @@ class _StructureFormState extends State<StructureForm>{
   List<Map<String,dynamic>> countries=[],states=[],geoCities=[];
   String? country,state,geoCity,city,owner,leader,error;
   late List<Map<String,dynamic>> cityRows,userRows;
-  bool seat=false,all=false,loading=false,saving=false,logoBusy=false;
+  bool seat=false,all=false,loading=false,saving=false,logoBusy=false,linking=false;
   String? logo;
   bool get existing=>widget.initial['id']!=null;
   bool get isCity=>widget.kind=='cidade';
@@ -167,19 +167,19 @@ class _StructureFormState extends State<StructureForm>{
     if(current!=null&&!userRows.any((u)=>userId(u['id'])==current)){'id':current,'nome':'Vínculo atual (preservar)'},
   ];
   Future<void> addLinked(String kind)async{
-    if(saving||loading)return;
-    setState(()=>loading=true);
+    if(saving||loading||linking)return;
+    setState(()=>linking=true);
     try{
       final id=await (kind=='cidade'?quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):
-        quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4));
+        quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4,manualLabel:kind=='responsavel'?'Cadastrar novo responsável':'Cadastrar novo usuário'));
       if(!mounted||id==null)return;
       final rows=await widget.read(kind=='cidade'?'/estrutura/cidades':'/usuarios');
       if(mounted){setState((){if(kind=='cidade'){cityRows=rows;city=id;owner=null;leader=null;}else{userRows=rows;if(kind=='dirigente'){leader=id;}else{owner=id;}}});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
-    finally{if(mounted){setState(()=>loading=false);}}
+    finally{if(mounted){setState(()=>linking=false);}}
   }
   Future<void> save()async{
-    if(loading||saving||logoBusy||!(form.currentState?.validate()??false))return;
+    if(loading||saving||linking||logoBusy||!(form.currentState?.validate()??false))return;
     setState((){saving=true;error=null;});
     try{
       final id=widget.initial['id'];
@@ -212,24 +212,24 @@ class _StructureFormState extends State<StructureForm>{
         SearchChoice(label:'Cidade',value:geoCity,rows:geoCities,requiredValue:true,onChanged:loading||saving?null:(v)=>setState(()=>geoCity=v)),
         if(existing&&widget.initial['geo_cidade_id']==null)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Selecione a localização na base geográfica para atualizar este cadastro.')),
         SearchChoice(label:'Pastor local',value:owner,rows:people(owner),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>owner=v)),
-        if(existing&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar pastor local',loading||saving?null:()=>addLinked('pastor')),
+        if(existing&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar pastor local',loading||saving||linking?null:()=>addLinked('pastor')),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:all,onChanged:saving?null:(v)=>setState(()=>all=v??false),title:const Text('Responsável por todas as congregações')),
       ],
       if(!isCity&&!isDen&&!leaderOnly)...[
         CityFields(cities:cityRows,value:city,onChanged:loading||saving||widget.fixedCity!=null?null:(v)=>setState((){city=v;owner=null;leader=null;})),
-        if(widget.level==1&&widget.fixedCity==null)quickButton('Cadastrar cidade',loading||saving?null:()=>addLinked('cidade')),
+        if(widget.level==1&&widget.fixedCity==null)quickButton('Cadastrar cidade',loading||saving||linking?null:()=>addLinked('cidade')),
         TextFormField(controller:district,enabled:!saving,decoration:const InputDecoration(labelText:'Bairro')),
         const SizedBox(height:12),
         TextFormField(controller:address,enabled:!saving,decoration:const InputDecoration(labelText:'Endereço')),
         const SizedBox(height:12),
         SearchChoice(label:'Responsável',value:owner,rows:people(owner),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>owner=v)),
-        if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar responsável',loading||saving||city==null?null:()=>addLinked('responsavel')),
+        if(widget.level==1||canQuick(widget.profile,'usuarios.gerenciar'))Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:loading||saving||linking||city==null?null:()=>addLinked('responsavel'),icon:const Icon(Icons.person_add_alt_1),label:const Text('Cadastrar responsável'))),
       ],
-      if(!isCity&&!isDen&&existing)...[SearchChoice(label:'Dirigente',value:leader,rows:people(leader),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>leader=v)),if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar dirigente',loading||saving?null:()=>addLinked('dirigente'))],
+      if(!isCity&&!isDen&&existing)...[SearchChoice(label:'Dirigente',value:leader,rows:people(leader),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>leader=v)),if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar dirigente',loading||saving||linking?null:()=>addLinked('dirigente'))],
       if(!isCity&&!isDen&&!existing)const Text('O dirigente poderá ser definido após criar a congregação.'),
       if(!isDen&&!leaderOnly)CheckboxListTile(contentPadding:EdgeInsets.zero,value:seat,onChanged:saving?null:(v)=>setState(()=>seat=v??false),title:Text(isCity?'Cidade da igreja sede':'Congregação sede')),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     ])))),
-    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||logoBusy?null:save,child:const Text('Salvar'))],
+    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||linking||logoBusy?null:save,child:const Text('Salvar'))],
   ));
 }
