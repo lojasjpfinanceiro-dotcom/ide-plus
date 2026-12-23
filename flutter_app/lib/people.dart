@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'photos.dart';
 
 typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
@@ -233,7 +234,7 @@ class _PersonFormState extends State<PersonForm> {
     title: Text(widget.initial == null ? 'Cadastrar convertido' : 'Alterar cadastro'),
     content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (loading) const LinearProgressIndicator(),
-      if (president) choice('Cidade', city, cities, widget.initial == null ? selectCity : null),
+      CityFields(cities:cities,value:city,onChanged:president&&widget.initial==null&&!saving&&!loading?selectCity:null),
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('cpf','CPF'),
