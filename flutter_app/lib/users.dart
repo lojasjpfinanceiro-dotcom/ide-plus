@@ -74,7 +74,7 @@ class _UsersPageState extends State<UsersPage> {
           ChoiceChip(label:const Text('Cadastro geral da denominação'),selected:geral,onSelected:(_)=>setState(()=>geral=true)),
         ]),
       ],
-      if(level==1 && geral) DenominationDirectory(read:widget.read) else ...[
+      if(level==1 && geral) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
       const SizedBox(height:12),
       const Text('Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
@@ -415,8 +415,13 @@ class _IndividualPermissionsState extends State<IndividualPermissions>{
 }
 
 class DenominationDirectory extends StatefulWidget {
-  const DenominationDirectory({super.key,required this.read});
+  const DenominationDirectory({super.key,required this.read,this.request,this.profile=const {},this.managed=const [],this.onEdit,this.onPermissions,this.onChanged});
   final UserList read;
+  final UserRequest? request;
+  final Map<String,dynamic> profile;
+  final List<Map<String,dynamic>> managed;
+  final Future<void> Function(Map<String,dynamic>)? onEdit,onPermissions;
+  final Future<void> Function()? onChanged;
   @override
   State<DenominationDirectory> createState()=>_DenominationDirectoryState();
 }
@@ -478,11 +483,50 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     final selected=filters[k]??'';
     return SizedBox(width:180,child:DropdownButtonFormField<String>(key:ValueKey('$k-$selected'),initialValue:options.contains(selected)?selected:'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Todos')),for(final s in options)DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))],onChanged:(v)=>setState(()=>filters[k]=v??'')));
   }
+  Map<String,dynamic>? managedUser(Map<String,dynamic> u){
+    for(final m in widget.managed){if(userId(m['id'])==userId(u['id']))return m;}
+    return null;
+  }
+  bool ownAccount(Map<String,dynamic> u)=>userId(u['id'])==userId(widget.profile['id']);
+  bool changing=false;
+  Future<void> runAction(String action,Map<String,dynamic> u) async {
+    if(action=='view'){ficha(u);return;}
+    final m=managedUser(u);
+    if(m==null||changing)return;
+    if(action=='edit'&&widget.onEdit!=null){await widget.onEdit!(m);if(mounted)await load();return;}
+    if(action=='permissions'&&widget.onPermissions!=null&&!ownAccount(u)&&userLevel(u['nivel'])>1){await widget.onPermissions!(m);return;}
+    if((action!='deactivate'&&action!='remove')||ownAccount(u)||widget.request==null||u['ativo']!=true)return;
+    setState(()=>changing=true);
+    try{
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(action=='remove'?'Excluir acesso':'Desativar usuário'),
+        content:Text('Confirma desativar o acesso de '+value(u,'nome')+'? O histórico será preservado. Esta operação não apaga o cadastro do banco.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+      if(confirmed!=true||!mounted)return;
+      await widget.request!('/usuarios/'+u['id'].toString(),'DELETE',null);
+      if(!mounted)return;
+      await widget.onChanged?.call();
+      if(mounted){await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso desativado. Histórico preservado.')));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>changing=false);}
+  }
+  List<PopupMenuEntry<String>> actionItems(Map<String,dynamic> u,{bool includeView=true}){
+    final allowed=managedUser(u)!=null;
+    return [
+      if(includeView)const PopupMenuItem(value:'view',child:Text('Visualizar')),
+      if(allowed&&widget.onEdit!=null)const PopupMenuItem(value:'edit',child:Text('Alterar')),
+      if(allowed&&!ownAccount(u)&&userLevel(u['nivel'])>1&&widget.onPermissions!=null)const PopupMenuItem(value:'permissions',child:Text('Permissões')),
+      if(allowed&&!ownAccount(u)&&u['ativo']==true&&widget.request!=null)...[
+        const PopupMenuItem(value:'deactivate',child:Text('Desativar')),
+        const PopupMenuItem(value:'remove',child:Text('Excluir acesso (preserva histórico)')),
+      ],
+    ];
+  }
   void ficha(Map<String,dynamic> u){
     showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(value(u,'nome')),content:SizedBox(width:480,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline),
       for(final e in labels.entries) Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Text('${e.value}: ${value(u,e.key).isEmpty?'Não informado':value(u,e.key)}')),
-    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+    ]))),actions:[if(actionItems(u,includeView:false).isNotEmpty) PopupMenuButton<String>(tooltip:'Ações do usuário',enabled:!changing,itemBuilder:(_)=>actionItems(u,includeView:false),onSelected:(action){Navigator.pop(ctx);runAction(action,u);},child:const Padding(padding:EdgeInsets.all(12),child:Text('Ações'))),TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
   }
   @override
   Widget build(BuildContext context){
@@ -517,12 +561,12 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
               sortColumnIndex:cols.indexOf(sortKey),sortAscending:ascending,columnSpacing:16,horizontalMargin:10,
               headingRowHeight:42,dataRowMinHeight:38,dataRowMaxHeight:54,
               headingRowColor:WidgetStatePropertyAll(Theme.of(context).colorScheme.surfaceContainerHighest),
-              columns:[for(final k in cols)DataColumn(label:Text(k=='foto'?'Foto':labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:k=='foto'?null:(_,__)=>sortBy(k))],
+              columns:[for(final k in cols)DataColumn(label:Text(k=='foto'?'Foto':labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:k=='foto'?null:(_,__)=>sortBy(k)),const DataColumn(label:Text('Ações',style:TextStyle(fontWeight:FontWeight.bold)))],
               rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(
                 k=='foto'?PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline):
                 k=='cpf'&&!hasCpf(u)?const Text('Não informado',style:TextStyle(color:Colors.red,fontWeight:FontWeight.w600)):
                 ConstrainedBox(constraints:BoxConstraints(maxWidth:k=='nome'?170:k=='cargo'?220:240),child:Text(value(u,k),maxLines:2,overflow:TextOverflow.ellipsis)),
-                onTap:()=>ficha(u))])],
+                onTap:()=>ficha(u)),DataCell(PopupMenuButton<String>(tooltip:'Ações do usuário',enabled:!changing,itemBuilder:(_)=>actionItems(u),onSelected:(action)=>runAction(action,u)))])],
             ),
           ),
         ),
