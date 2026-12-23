@@ -59,11 +59,21 @@ const enviarInicial = (req, res) => {
   res.set('Cache-Control', 'no-store, must-revalidate');
   res.type('html').send(paginaInicial());
 };
-app.get(['/', '/index.html'], enviarInicial);
+// Flutter é a entrada padrão. A interface clássica continua disponível em /antigo.
+const flutterIndex = path.join(__dirname,'public','flutter','index.html');
+const abrirFlutter = (req,res) => {
+  res.set('Cache-Control','no-store, must-revalidate');
+  if (!fs.existsSync(flutterIndex)) return res.status(503).type('text/plain').send('A versão nova do IDE+ ainda não foi compilada. Utilize /antigo temporariamente.');
+  return res.redirect(302,'/flutter/index.html');
+};
+app.get(['/', '/index.html', '/flutter', '/flutter/'], abrirFlutter);
+app.get(['/antigo','/antigo/','/antigo/index.html'], enviarInicial);
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
   setHeaders: (res, f) => { if (/\.(html|js|css)$/.test(f)) res.set('Cache-Control', 'no-cache'); }
 }));
+// Um arquivo Flutter ausente não deve receber HTML da versão clássica.
+app.use('/flutter',(req,res)=>res.status(404).type('text/plain').send('Arquivo da versão nova não encontrado.'));
 app.use(enviarInicial);
 
 // Erros (Express 5 repassa erros de funções async)
