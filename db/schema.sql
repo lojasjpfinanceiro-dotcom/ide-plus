@@ -520,3 +520,9 @@ CREATE TABLE IF NOT EXISTS resumos_turma (
 -- Cadastro geral: nascimento opcional, sem alterar dados existentes.
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nascimento DATE;
 CREATE INDEX IF NOT EXISTS usuarios_denominacao_idx ON usuarios (denominacao_id);
+
+-- Acompanhamento da tarefa por aluno e encaminhamento pastoral.
+ALTER TABLE presenca_aulas ADD COLUMN IF NOT EXISTS tarefa_concluida BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE licoes ADD COLUMN IF NOT EXISTS tarefa TEXT;
+ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS encaminhado_batismo_em TIMESTAMPTZ;
+ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS encaminhado_batismo_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL;
