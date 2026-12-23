@@ -152,7 +152,7 @@ class _CampaignDetailState extends State<CampaignDetail>{
         ResultMetrics(data:data['resultados'] is Map?data['resultados'] as Map:const {}),
         const Divider(),
         Text('Equipe',style:Theme.of(context).textTheme.titleMedium),
-      if(widget.read!=null&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar integrante',loading||saving||city==null?null:()=>addLinked('equipe')),
+
         for(final u in studyRows(data['equipe']))ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(u['nome']?.toString()??''),subtitle:userId(u['id'])==userId(data['responsavel_id'])?const Text('Responsável'):null),
         const Divider(),
         Text('Congregações',style:Theme.of(context).textTheme.titleMedium),
@@ -291,10 +291,10 @@ class _CampaignFormState extends State<CampaignForm>{
     final current=city;
     setState(()=>loading=true);
     try{
-      final id=kind=='cidade'?await quickStructure(context,read,widget.request,widget.profile,'cidade'):
-        kind=='congregacao'?await quickStructure(context,read,widget.request,widget.profile,'congregacao',city:current):
-        kind=='tipo'?await quickConfig(context,widget.request,'TIPO_TRABALHO','Cadastrar tipo de trabalho'):
-        await quickUser(context,read,widget.request,widget.profile,city:current,preferredLevel:4);
+      final id=await (kind=='cidade'?quickStructure(context,read,widget.request,widget.profile,'cidade'):
+        kind=='congregacao'?quickStructure(context,read,widget.request,widget.profile,'congregacao',city:current):
+        kind=='tipo'?quickConfig(context,widget.request,'TIPO_TRABALHO','Cadastrar tipo de trabalho'):
+        quickUser(context,read,widget.request,widget.profile,city:current,preferredLevel:4));
       if(!mounted||id==null)return;
       if(kind=='cidade'){await load(id);return;}
       final q=Uri(queryParameters:{'cidade_id':current!}).query;
@@ -354,6 +354,7 @@ class _CampaignFormState extends State<CampaignForm>{
       ]),
       const Divider(),
       Text('Equipe',style:Theme.of(context).textTheme.titleMedium),
+      if(widget.read!=null&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar integrante',loading||saving||city==null?null:()=>addLinked('equipe')),
       const Text('O responsável também será incluído automaticamente.'),
       for(final u in people)CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(u['nome']?.toString()??''),value:team.contains(u['id'].toString())||userId(u['id'])==owner,
         onChanged:saving||loading||userId(u['id'])==owner?null:(v)=>setState((){if(v==true){team.add(u['id'].toString());}else{team.remove(u['id'].toString());}})),
