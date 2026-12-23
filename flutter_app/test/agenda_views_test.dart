@@ -22,4 +22,25 @@ void main(){
   await tester.tap(find.text('Mês'));await tester.pumpAndSettle();
   expect(tester.takeException(),isNull);
  });
+
+ for(final width in [320.0,390.0,900.0]){
+  testWidgets('Novo evento mantém títulos externos e campos separados em $width',(tester)async{
+   await tester.binding.setSurfaceSize(Size(width,844));
+   addTearDown(()=>tester.binding.setSurfaceSize(null));
+   await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>TextButton(onPressed:()=>showDialog<void>(context:context,builder:(_)=>AgendaEventForm(
+    request:(path,method,body)async=>{'congregacoes':[{'id':'1','nome':'Congregação teste'}],'responsaveis':[]},
+    cities:const [],city:'10',date:DateTime(2026,12,23),
+   )),child:const Text('Abrir'))))));
+   await tester.tap(find.text('Abrir'));await tester.pumpAndSettle();
+   final congregation=find.text('Congregação');
+   final responsible=find.text('Responsável');
+   expect(congregation,findsOneWidget);
+   expect(responsible,findsOneWidget);
+   final dropdowns=find.byType(DropdownButtonFormField<String>);
+   expect(tester.getRect(congregation).bottom,lessThan(tester.getRect(dropdowns.at(0)).top));
+   expect(tester.getRect(dropdowns.at(0)).bottom,lessThan(tester.getRect(responsible).top));
+   expect(find.text('Salvar'),findsOneWidget);
+   expect(tester.takeException(),isNull);
+  });
+ }
 }

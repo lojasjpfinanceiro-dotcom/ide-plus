@@ -227,20 +227,40 @@ class _AgendaEventFormState extends State<AgendaEventForm>{
    if(mounted)Navigator.pop(context,true);
   }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
  }
- Widget dropdown(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> onChange)=>DropdownButtonFormField<String>(key:ValueKey('$label-$value-${rows.length}'),initialValue:value??'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Não definido')),for(final r in rows)DropdownMenuItem(value:userId(r['id']),child:Text(r['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:busy||loading?null:(v)=>onChange(userId(v)));
+ Widget field(String label,Widget child)=>Padding(
+  padding:const EdgeInsets.only(bottom:12),
+  child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text(label,style:TextStyle(fontSize:13,fontWeight:FontWeight.w600,color:Theme.of(context).colorScheme.onSurface)),
+   const SizedBox(height:6),
+   child,
+  ]));
+ InputDecoration decoration({String? hint,Widget? suffix})=>InputDecoration(
+  hintText:hint,suffixIcon:suffix,isDense:true,filled:true,fillColor:Theme.of(context).colorScheme.surface,
+  contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:12),
+  border:OutlineInputBorder(borderRadius:BorderRadius.circular(9)));
+ Widget dropdown(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> onChange)=>field(label,DropdownButtonFormField<String>(key:ValueKey('$label-$value-${rows.length}'),initialValue:value??'',isExpanded:true,decoration:decoration(),items:[const DropdownMenuItem(value:'',child:Text('Não definido')),for(final r in rows)DropdownMenuItem(value:userId(r['id']),child:Text(r['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:busy||loading?null:(v)=>onChange(userId(v))));
+ Widget pair(Widget first,Widget second)=>LayoutBuilder(builder:(context,box)=>box.maxWidth>=300?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:first),const SizedBox(width:10),Expanded(child:second)]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[first,second]));
+ Widget dateField(String k)=>field(k=='inicio'?'Data inicial':'Data final',TextFormField(controller:fields[k],readOnly:true,onTap:busy?null:()=>pick(k),decoration:decoration(suffix:const Icon(Icons.calendar_today,size:19))));
+ Widget timeField(String k)=>field(k=='hora_inicio'?'Hora inicial':'Hora final',TextFormField(controller:fields[k],enabled:!busy,keyboardType:TextInputType.datetime,decoration:decoration(hint:'HH:MM')));
  @override
- Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(title:Text(widget.initial==null?'Novo evento':'Editar evento'),content:SizedBox(width:520,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
+  insetPadding:const EdgeInsets.symmetric(horizontal:16,vertical:20),
+  titlePadding:const EdgeInsets.fromLTRB(20,18,20,8),
+  contentPadding:const EdgeInsets.fromLTRB(20,8,20,4),
+  actionsPadding:const EdgeInsets.fromLTRB(20,8,20,16),
+  title:Text(widget.initial==null?'Novo evento':'Editar evento'),
+  content:SizedBox(width:520,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
   if(widget.cities.isNotEmpty)dropdown('Cidade',city,widget.cities,(v){setState((){city=v;congregation=null;responsible=null;congregations=[];responsibles=[];});if(v!=null)options();}),
-  if(city==null)const Text('Selecione uma cidade para continuar.'),
+  if(city==null)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Selecione uma cidade para continuar.')),
   if(city!=null&&loading)const LinearProgressIndicator(),
   if(city!=null&&!loading)...[dropdown('Congregação',congregation,congregations,(v)=>setState(()=>congregation=v)),dropdown('Responsável',responsible,responsibles,(v)=>setState(()=>responsible=v))],
-  DropdownButtonFormField<String>(initialValue:category,isExpanded:true,decoration:const InputDecoration(labelText:'Tipo de evento'),items:[for(final e in eventCategories.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>setState(()=>category=v!)),
-  TextFormField(controller:fields['titulo'],enabled:!busy,maxLength:160,decoration:const InputDecoration(labelText:'Título *'),validator:(v)=>(v??'').trim().isEmpty?'Informe o título.':null),
-  TextFormField(controller:fields['descricao'],enabled:!busy,maxLines:3,maxLength:4000,decoration:const InputDecoration(labelText:'Descrição')),
-  for(final k in ['inicio','fim'])TextFormField(controller:fields[k],readOnly:true,onTap:busy?null:()=>pick(k),decoration:InputDecoration(labelText:k=='inicio'?'Data inicial':'Data final',suffixIcon:const Icon(Icons.calendar_today))),
-  for(final k in ['hora_inicio','hora_fim'])TextFormField(controller:fields[k],enabled:!busy,decoration:InputDecoration(labelText:k=='hora_inicio'?'Hora inicial (HH:MM)':'Hora final (HH:MM)')),
-  TextFormField(controller:fields['local'],enabled:!busy,maxLength:200,decoration:const InputDecoration(labelText:'Local')),
-  DropdownButtonFormField<String>(initialValue:status,isExpanded:true,decoration:const InputDecoration(labelText:'Situação'),items:[for(final k in ['PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO'])DropdownMenuItem(value:k,child:Text(k))],onChanged:busy?null:(v)=>setState(()=>status=v!)),
-  if(error!=null)Text(error!),
+  field('Tipo de evento',DropdownButtonFormField<String>(initialValue:category,isExpanded:true,decoration:decoration(),items:[for(final e in eventCategories.entries)DropdownMenuItem(value:e.key,child:Text(e.value,overflow:TextOverflow.ellipsis))],onChanged:busy?null:(v)=>setState(()=>category=v!))),
+  field('Título *',TextFormField(controller:fields['titulo'],enabled:!busy,maxLength:160,decoration:decoration(hint:'Informe o título').copyWith(counterText:''),validator:(v)=>(v??'').trim().isEmpty?'Informe o título.':null)),
+  field('Descrição',TextFormField(controller:fields['descricao'],enabled:!busy,minLines:2,maxLines:3,maxLength:4000,decoration:decoration(hint:'Detalhes do evento').copyWith(counterText:''))),
+  pair(dateField('inicio'),dateField('fim')),
+  pair(timeField('hora_inicio'),timeField('hora_fim')),
+  field('Local',TextFormField(controller:fields['local'],enabled:!busy,maxLength:200,decoration:decoration(hint:'Local do evento').copyWith(counterText:''))),
+  field('Situação',DropdownButtonFormField<String>(initialValue:status,isExpanded:true,decoration:decoration(),items:[for(final k in ['PLANEJADO','CONFIRMADO','REALIZADO','CANCELADO'])DropdownMenuItem(value:k,child:Text(k))],onChanged:busy?null:(v)=>setState(()=>status=v!))),
+  if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
  ])))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Fechar')),FilledButton(onPressed:busy||loading||city==null?null:save,child:Text(busy?'Salvando…':'Salvar'))]));
 }

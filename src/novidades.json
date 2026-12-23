@@ -114,5 +114,20 @@
     ],
     "descricao": "Indicadores em duas colunas no celular, identificação compacta, acesso Início no topo do menu e atalhos agrupados por finalidade.",
     "como_usar": "Abra Início para visualizar os indicadores. Utilize a casinha nas demais telas para voltar rapidamente."
+  },
+  {
+    "id": "agenda-formulario-20261223",
+    "data": "2026-12-23",
+    "titulo": "Formulário da agenda mais organizado",
+    "modulo": "Agenda",
+    "rota": "",
+    "niveis": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "Campos separados por espaço, títulos externos às bordas e datas e horários lado a lado quando há espaço.",
+    "como_usar": "Abra Agenda e selecione Novo evento. Os títulos ficam visíveis acima de cada campo."
   }
 ]
