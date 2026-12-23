@@ -3,7 +3,8 @@ import 'users.dart';
 import 'photos.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key,required this.read,required this.request,required this.profile});
+  const SettingsPage({super.key,required this.read,required this.request,required this.profile,this.onReset});
+  final Future<void> Function()? onReset;
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
@@ -42,6 +43,13 @@ class _SettingsPageState extends State<SettingsPage>{
     if(!mounted||value==null)return;
     await change(item==null?'/config':'/config/${item['id']}',item==null?'POST':'PUT',{'tipo':type,'nome':value});
   }
+  Future<void> openReset(String mode)async{
+    final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PresidentialReset(mode:mode,request:widget.request));
+    if(!mounted||ok!=true)return;
+    await load();
+    if(widget.onReset!=null)await widget.onReset!();
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Limpeza concluída.')));
+  }
   Future<void> toggle(Map<String,dynamic> i)async{
     if(!canManage)return;
     if(level==2&&i['padrao']==true){
@@ -55,6 +63,13 @@ class _SettingsPageState extends State<SettingsPage>{
     Text('Configurações',style:Theme.of(context).textTheme.headlineSmall),
     Text(level==1?'Defina as opções padrão da denominação.':'Opções da denominação e da sua cidade.'),
     const SizedBox(height:12),
+    if(level==1&&widget.profile['delegacao']==null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Limpeza de dados',style:Theme.of(context).textTheme.titleLarge),
+      const Text('Área exclusiva da presidência. Exclusões definitivas.'),
+      const SizedBox(height:12),
+      OutlinedButton.icon(onPressed:busy?null:()=>openReset('GERAL'),icon:const Icon(Icons.delete_forever),label:const Text('Limpeza geral')),
+      OutlinedButton.icon(onPressed:busy?null:()=>openReset('PARCIAL'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Limpeza parcial')),
+    ]))),
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:busy||loading?null:load,child:const Text('Tentar novamente'))],
     if(!loading)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -149,4 +164,59 @@ class _ProfilePageState extends State<ProfilePage>{
       FilledButton(onPressed:busy||photoBusy?null:save,child:Text(busy?'Salvando…':'Salvar perfil')),
     ])))),
   ]);
+}
+
+class PresidentialReset extends StatefulWidget{
+ const PresidentialReset({super.key,required this.mode,required this.request});
+ final String mode;
+ final UserRequest request;
+ @override
+ State<PresidentialReset> createState()=>_PresidentialResetState();
+}
+class _PresidentialResetState extends State<PresidentialReset>{
+ final senha=TextEditingController(),confirmacao=TextEditingController();
+ Map<String,dynamic>? preview;
+ bool busy=false;
+ String? error;
+ bool get geral=>widget.mode=='GERAL';
+ @override
+ void dispose(){senha.dispose();confirmacao.dispose();super.dispose();}
+ Future<void> loadPreview()async{
+  setState((){busy=true;error=null;});
+  try{final r=await widget.request('/config/limpeza/previa','POST',{'modalidade':widget.mode});if(mounted)setState(()=>preview=r);}
+  catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> execute()async{
+  if(busy||preview==null||confirmacao.text!=preview!['frase']||senha.text.isEmpty)return;
+  setState((){busy=true;error=null;});
+  try{await widget.request('/config/limpeza/executar','POST',{'modalidade':widget.mode,'chave':preview!['chave'],'confirmacao':confirmacao.text,'senha':senha.text});if(mounted)Navigator.pop(context,true);}
+  catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ @override
+ Widget build(BuildContext context){
+ final counts=preview?['contagem'];
+ return PopScope(canPop:!busy,child:AlertDialog(title:Text(geral?'Limpeza geral':'Limpeza parcial'),
+ content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ Text(geral?'Apaga usuários, cidades, congregações e registros. Mantém somente seu acesso e a denominação.':'Apaga trabalhos e alunos. Mantém usuários administrativos, cidades, congregações e cargos.'),
+ const Text('A operação é definitiva. Verifique se possui uma cópia de segurança.'),
+ if(counts is Map)...[
+ const Divider(),
+ for(final e in counts.entries)Text('${e.key}: ${e.value}'),
+ const SizedBox(height:12),
+ Text('Digite exatamente: ${preview!['frase']}'),
+ TextField(controller:confirmacao,enabled:!busy,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Confirmação escrita')),
+ TextField(controller:senha,enabled:!busy,obscureText:true,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Sua senha atual')),
+ ],
+ if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+ if(busy)const LinearProgressIndicator(),
+ ]))),
+ actions:[
+ TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
+ if(preview==null)FilledButton(onPressed:busy?null:loadPreview,child:const Text('Revisar registros')),
+ if(preview!=null)TextButton(onPressed:busy?null:loadPreview,child:const Text('Atualizar prévia')),
+ if(preview!=null)FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:busy||confirmacao.text!=preview!['frase']||senha.text.isEmpty?null:execute,child:const Text('Excluir definitivamente'))
+ ]));
+ }
 }

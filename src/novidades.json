@@ -41,5 +41,17 @@
     ],
     "descricao": "A administração de contas respeita o nível de acesso, a responsabilidade e a cidade quando aplicável.",
     "como_usar": "Abra Usuários e equipes para consultar e administrar somente as contas disponíveis no seu perfil."
+  },
+  {
+    "id": "limpeza-presidencial-20261223",
+    "data": "2026-12-23",
+    "titulo": "Limpeza geral e parcial",
+    "modulo": "Configurações",
+    "rota": "configuracoes",
+    "niveis": [
+      1
+    ],
+    "descricao": "A presidência pode reiniciar os registros operacionais ou toda a estrutura da denominação.",
+    "como_usar": "Em Configurações, abra Limpeza de dados. Revise os registros e confirme com a senha. A exclusão é definitiva."
   }
 ]

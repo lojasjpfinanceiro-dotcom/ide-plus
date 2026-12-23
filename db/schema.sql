@@ -717,3 +717,14 @@ CREATE TABLE IF NOT EXISTS ide_novidades_ciencia (
  ciente_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  PRIMARY KEY(usuario_id, novidade_id)
 );
+
+-- Limpeza presidencial: prévia de uso único e trilha de auditoria permanente.
+CREATE TABLE IF NOT EXISTS ide_limpeza_previa (
+ id UUID PRIMARY KEY, denominacao_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL,
+ modalidade TEXT NOT NULL CHECK(modalidade IN ('GERAL','PARCIAL')),
+ contagem JSONB NOT NULL, expira_em TIMESTAMPTZ NOT NULL, usado_em TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS ide_limpeza_auditoria (
+ id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL,
+ modalidade TEXT NOT NULL, contagem JSONB NOT NULL, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

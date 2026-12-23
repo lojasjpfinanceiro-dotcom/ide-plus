@@ -73,7 +73,7 @@ class _NewsCenterState extends State<NewsCenter>{
               Text('Como usar: ${n['como_usar']}'),
               const SizedBox(height:8),
               Wrap(spacing:8,runSpacing:4,children:[
-                if(n['rota']=='usuarios'||n['rota']=='gestor-local')OutlinedButton(onPressed:loading||saving!=null?null:()=>Navigator.pop(context,n['rota'].toString()),child:const Text('Conhecer agora')),
+                if(n['rota']=='usuarios'||n['rota']=='gestor-local'||n['rota']=='configuracoes')OutlinedButton(onPressed:loading||saving!=null?null:()=>Navigator.pop(context,n['rota'].toString()),child:const Text('Conhecer agora')),
                 if(n['ciente_em']==null)FilledButton(onPressed:loading||saving!=null?null:()=>confirm(n),child:Text(saving==n['id']?'Confirmando…':'Entendi'))
               ])
             ]))
