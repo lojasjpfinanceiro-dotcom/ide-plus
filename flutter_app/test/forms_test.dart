@@ -104,7 +104,7 @@ void main(){
   testWidgets('CPF de conta existente abre edição sem criar novo login',(tester)async{
     final calls=<String>[];
     Map<String,dynamic>? sent;
-    await openForm(tester,UserForm(initial:{'nome':'Pessoa teste','cpf':'52998224725','cidade_id':'20'},profile:{'id':'2','nivel':2,'cidade_id':'20'},
+    await openForm(tester,UserForm(initial:{'nome':'Pessoa teste','cpf':'52998224725','cidade_id':'20'},profile:{'id':'2','nivel':3,'cidade_id':'20'},
       cities:const [{'id':'20','nome':'Cidade teste'}],cargos:const [{'id':'40','nome':'Professor','nivel':4,'ativo':true}],
       request:(path,method,body)async{
         calls.add('$method $path');
@@ -147,7 +147,7 @@ void main(){
     Map<String,dynamic>? sent;
     await openForm(tester,StructureForm(kind:'congregacao',initial:{'cidade_id':'20'},level:1,cities:cities,users:const [],profile:const {'nivel':1},read:(path)async{
       if(path=='/estrutura/cidades'){return cities;}
-      if(path=='/usuarios'){return [account];}
+      if(path=='/estrutura/responsaveis'){return [account];}
       if(path=='/cargos'||path.startsWith('/usuarios/pessoas-existentes?')){return [];}
       fail('Consulta inesperada: $path');
     },request:(path,method,body)async{

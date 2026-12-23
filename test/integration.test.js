@@ -614,3 +614,12 @@ test('Gestão de usuários: não expõe níveis indiretos nem permite alterar pe
  assert.ok(c.data.some(n=>n.id===fixture.leader));
  assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor)).status,404);
 });
+
+test('Diretório estrutural retorna somente nomes e vínculos, sem dados de login',async()=>{
+ const r=await api('/estrutura/responsaveis',fixture.president);
+ assert.equal(r.status,200);
+ assert.ok(r.data.some(x=>x.id===fixture.leader));
+ assert.ok(r.data.every(x=>Object.keys(x).every(k=>['id','nome','nivel','cidade_id','ativo'].includes(k))));
+ assert.ok(!r.data.some(x=>x.id===fixture.external));
+ assert.equal((await api('/estrutura/responsaveis',fixture.leader)).status,403);
+});

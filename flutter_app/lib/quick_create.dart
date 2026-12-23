@@ -20,13 +20,13 @@ Future<String?> quickCapture(BuildContext context,UserRequest request,String end
   return ok==true?savedId:null;
 }
 Future<String?> quickStructure(BuildContext context,UserList read,UserRequest request,Map<String,dynamic> profile,String kind,{String? city})async{
-  final rows=await Future.wait([read('/estrutura/cidades'),read('/usuarios')]);
+  final rows=await Future.wait([read('/estrutura/cidades'),read('/estrutura/responsaveis')]);
   if(!context.mounted)return null;
   return quickCapture(context,request,kind=='cidade'?'/estrutura/cidades':'/estrutura/congregacoes',(send)=>StructureForm(
     kind:kind,initial:{if(city!=null)'cidade_id':city},level:userLevel(profile['nivel']),cities:rows[0],users:rows[1],read:read,request:send,profile:profile,fixedCity:kind=='congregacao'?city:null));
 }
-Future<String?> quickUser(BuildContext context,UserList read,UserRequest request,Map<String,dynamic> profile,{String? city,int? preferredLevel,String manualLabel='Cadastro manual'})async{
-  final rows=await Future.wait([read('/estrutura/cidades'),read('/cargos'),read('/usuarios')]);
+Future<String?> quickUser(BuildContext context,UserList read,UserRequest request,Map<String,dynamic> profile,{String? city,int? preferredLevel,String manualLabel='Cadastro manual',bool forStructure=false})async{
+  final rows=await Future.wait([read('/estrutura/cidades'),read('/cargos'),read(forStructure?'/estrutura/responsaveis':'/usuarios')]);
   if(!context.mounted)return null;
   final picked=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,builder:(_)=>ExistingPersonPicker(read:read,request:request,manualLabel:manualLabel,users:rows[2].where((u)=>userLevel(u['nivel'])>=1&&userLevel(u['nivel'])<=4&&(city==null||userId(u['cidade_id'])==city)).toList()));
   if(!context.mounted||picked==null)return null;

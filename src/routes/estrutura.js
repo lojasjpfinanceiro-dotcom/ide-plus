@@ -78,9 +78,19 @@ async function responsavelDaCidade(req, responsavelId, isSede) {
   return (await db.query('SELECT id FROM usuarios WHERE denominacao_id = $1 AND nivel = 1 ORDER BY id LIMIT 1', [d(req)])).rows[0]?.id || null;
 }
 
+// Diretório mínimo de nomes para vincular responsáveis, separado da gestão de contas.
+// Não retorna CPF, e-mail, telefone, senha ou permissões.
+router.get('/responsaveis',exigirNivel(1,2),async(req,res)=>{
+  const u=req.usuario;
+  const {rows}=await db.query(
+    'SELECT id,nome,nivel,cidade_id,ativo FROM usuarios WHERE denominacao_id=$1 AND ativo AND nivel BETWEEN 1 AND 4 AND ($2::bigint IS NULL OR cidade_id=$2) ORDER BY nome',
+    [u.denominacao_id,u.nivel===1?null:u.cidade_id]);
+  res.json(rows);
+});
+
 async function validarResponsavel(req, usuarioId) {
   if (!usuarioId) return null;
-  const { rowCount } = await db.query('SELECT 1 FROM usuarios WHERE id = $1 AND denominacao_id = $2', [usuarioId, d(req)]);
+  const { rowCount } = await db.query('SELECT 1 FROM usuarios WHERE id = $1 AND denominacao_id = $2 AND ativo AND nivel BETWEEN 1 AND 4 AND ($3::bigint IS NULL OR cidade_id=$3)', [usuarioId, d(req), req.usuario.nivel===1?null:req.usuario.cidade_id]);
   if (!rowCount) throw Object.assign(new Error('Responsável inválido.'), { status: 400 });
   return usuarioId;
 }

@@ -228,7 +228,9 @@ class _UserFormState extends State<UserForm> {
     if(!mounted) return false;
     if(r['indisponivel'] == true) throw Exception('Este CPF pertence a uma conta fora da sua área de gestão.');
     if(r['encontrado'] == true && r['usuario'] is Map) {
-      setState(() { fill(Map<String,dynamic>.from(r['usuario'] as Map)); notice = 'Conta existente localizada. Confira os dados e o cargo antes de salvar a alteração.'; });
+      final existing=Map<String,dynamic>.from(r['usuario'] as Map);
+      if(!levels.contains(userLevel(existing['nivel'])))throw Exception('Esta conta pertence a outro nível de responsabilidade.');
+      setState(() { fill(existing); notice = 'Conta existente localizada. Confira os dados e o cargo antes de salvar a alteração.'; });
       return false;
     }
     setState(() { notice = 'Não foi encontrada uma conta com este CPF.'; });
@@ -245,6 +247,7 @@ class _UserFormState extends State<UserForm> {
     setState(() { saving = true; error = null; });
     try {
       if(!await checkCpf() || !mounted) return;
+      if(editing&&!levels.contains(userLevel(account['nivel'])))throw Exception('Esta conta pertence a outro nível de responsabilidade.');
       if(!(form.currentState?.validate() ?? false)) return;
       if(widget.fixedCity!=null&&city!=widget.fixedCity)throw Exception('A conta deve pertencer à cidade selecionada no cadastro anterior.');
       if(selectedLevel >= 2 && city == null) throw Exception('Selecione a cidade de atuação.');

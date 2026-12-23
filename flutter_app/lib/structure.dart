@@ -30,7 +30,7 @@ class _StructurePageState extends State<StructurePage>{
     try{
       final den=await widget.request('/estrutura/denominacao','GET',null);
       final cs=await widget.read('/estrutura/cidades');
-      final us=level<=2?await widget.read('/usuarios'):<Map<String,dynamic>>[];
+      final us=level<=2?await widget.read('/estrutura/responsaveis'):<Map<String,dynamic>>[];
       if(mounted){setState((){denomination=den;cities=cs;users=us;});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
@@ -171,9 +171,9 @@ class _StructureFormState extends State<StructureForm>{
     setState(()=>linking=true);
     try{
       final id=await (kind=='cidade'?quickStructure(context,widget.read,widget.request,widget.profile,'cidade'):
-        quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:kind=='pastor'?2:4,manualLabel:kind=='responsavel'?'Cadastrar novo responsável':'Cadastrar novo usuário'));
+        quickUser(context,widget.read,widget.request,widget.profile,city:isCity?userId(widget.initial['id']):city,preferredLevel:widget.level==1?2:widget.level+1,forStructure:true,manualLabel:kind=='responsavel'?'Cadastrar novo responsável':'Cadastrar novo usuário'));
       if(!mounted||id==null)return;
-      final rows=await widget.read(kind=='cidade'?'/estrutura/cidades':'/usuarios');
+      final rows=await widget.read(kind=='cidade'?'/estrutura/cidades':'/estrutura/responsaveis');
       if(mounted){setState((){if(kind=='cidade'){cityRows=rows;city=id;owner=null;leader=null;}else{userRows=rows;if(kind=='dirigente'){leader=id;}else{owner=id;}}});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>linking=false);}}
