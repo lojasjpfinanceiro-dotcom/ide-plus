@@ -39,7 +39,8 @@ router.get('/', async (req, res) => {
     [u.denominacao_id, cidadeId, tipo, u.nivel === 1 && req.query.cidade_id ? 2 : u.nivel]);
   // Para os níveis 3 e 4 (e para uso em formulários) só vale o que está ativo
   const soAtivos = req.query.ativos === '1' || u.nivel >= 3;
-  res.json(soAtivos ? rows.filter(r => r.ativo && !r.desativado_na_cidade) : rows);
+  const itens=soAtivos ? rows.filter(r => r.ativo && !r.desativado_na_cidade) : rows;
+  res.json(req.query.completo==='1'?{tipos:TIPOS,itens}:itens);
 });
 
 function podeMexer(u, item) {

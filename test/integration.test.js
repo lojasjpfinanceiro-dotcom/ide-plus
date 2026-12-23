@@ -696,3 +696,12 @@ test('Limpeza parcial presidencial não exclui tarefas de subordinados ou tarefa
  assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[own])).rowCount,0);
  assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=ANY($1::bigint[])',[[shared,other]])).rowCount,2);
 });
+
+test('Cadastros auxiliares: consulta única preserva escopo e formato legado',async()=>{
+ const lista=await api('/config',fixture.pastor);
+ const completo=await api('/config?completo=1',fixture.pastor);
+ assert.equal(lista.status,200);
+ assert.equal(completo.status,200);
+ assert.deepEqual(completo.data.itens,lista.data);
+ assert.equal(completo.data.tipos.COMO_CHEGOU,'Como chegou');
+});

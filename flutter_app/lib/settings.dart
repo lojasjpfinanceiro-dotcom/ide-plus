@@ -15,7 +15,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage>{
   Map<String,dynamic> types={};
   List<Map<String,dynamic>> items=[];
-  bool loading=true,busy=false;
+  bool loading=true,busy=false,loaded=false;
+  int loadVersion=0;
   String? error;
   int get level=>userLevel(widget.profile['nivel']);
   bool get canManage=>level==1||level==2&&(widget.profile['permissoes'] is List&&(widget.profile['permissoes'] as List).contains('config.gerenciar'));
@@ -24,20 +25,28 @@ class _SettingsPageState extends State<SettingsPage>{
   @override
   void initState(){super.initState();if(widget.auxiliary){load();}else{loading=false;}}
   Future<void> load()async{
+    final version=++loadVersion;
     setState((){loading=true;error=null;});
     try{
-      final t=await widget.request('/config/tipos','GET',null);
-      final r=await widget.read('/config');
-      if(mounted){setState((){types=t;items=r;});}
-    }catch(e){if(mounted){setState(()=>error=e.toString());}}
-    finally{if(mounted){setState(()=>loading=false);}}
+      final result=await widget.request('/config?completo=1','GET',null);
+      final rawTypes=result['tipos'],rawItems=result['itens'];
+      if(rawTypes is! Map||rawItems is! List)throw Exception('Resposta incompleta dos cadastros.');
+      if(mounted&&version==loadVersion)setState((){types=Map<String,dynamic>.from(rawTypes);items=rawItems.map((x)=>Map<String,dynamic>.from(x as Map)).toList();loaded=true;});
+    }catch(e){if(mounted&&version==loadVersion)setState(()=>error=loaded?'Não foi possível atualizar a lista. Os dados anteriores foram mantidos.':'Não foi possível carregar os cadastros. Tente novamente.');}
+    finally{if(mounted&&version==loadVersion)setState(()=>loading=false);}
   }
   Future<void> change(String path,String method,Map<String,dynamic>? body)async{
-    if(busy)return;
+    if(busy||loading)return;
     setState((){busy=true;error=null;});
-    try{await widget.request(path,method,body);if(mounted)await load();}
-    catch(e){if(mounted){setState(()=>error=e.toString());}}
-    finally{if(mounted){setState(()=>busy=false);}}
+    try{
+      await widget.request(path,method,body);
+      if(!mounted)return;
+      // A gravação já foi confirmada: não confundir falha da consulta com falha da gravação.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Alteração salva.')));
+      await load();
+    }catch(e){
+      if(mounted)setState(()=>error='Não foi possível confirmar a alteração. Atualize a lista antes de repetir. $e');
+    }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> edit(String type,[Map<String,dynamic>? item])async{
     final value=await showDialog<String>(context:context,builder:(_)=>SettingNameForm(initial:item?['nome']?.toString()??'',title:item==null?'Adicionar opção':'Alterar opção'));
@@ -87,20 +96,22 @@ class _SettingsPageState extends State<SettingsPage>{
       OutlinedButton.icon(onPressed:busy?null:()=>openReset('PARCIAL'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Limpeza parcial — somente meus registros')),
       if(level==1)OutlinedButton.icon(onPressed:busy?null:authorizeCity,icon:const Icon(Icons.verified_user_outlined),label:const Text('Autorizar limpeza geral de uma cidade')),
     ]))),
-    if(loading||busy)const LinearProgressIndicator(),
+    if(loading||busy)const Padding(padding:EdgeInsets.symmetric(vertical:6),child:LinearProgressIndicator()),
+    if(loading&&!loaded&&widget.auxiliary)const Padding(padding:EdgeInsets.all(12),child:Text('Carregando cadastros…')),
+    if(loading&&loaded)const Text('Atualizando a lista…'),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),OutlinedButton(onPressed:busy||loading?null:load,child:const Text('Tentar novamente'))],
-    if(widget.auxiliary&&!loading)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(widget.auxiliary&&loaded)for(final t in types.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(spacing:8,runSpacing:8,alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
         Text(t.value.toString(),style:Theme.of(context).textTheme.titleMedium),
-        if(canManage)OutlinedButton.icon(onPressed:busy?null:()=>edit(t.key),icon:const Icon(Icons.add),label:const Text('Adicionar')),
+        if(canManage)OutlinedButton.icon(onPressed:busy||loading?null:()=>edit(t.key),icon:const Icon(Icons.add),label:const Text('Adicionar')),
       ]),
       if(!items.any((i)=>i['tipo']==t.key))const Text('Nenhuma opção cadastrada.'),
       for(final i in items.where((i)=>i['tipo']==t.key))Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         const Divider(),
         ListTile(contentPadding:EdgeInsets.zero,title:Text(i['nome']?.toString()??'',style:TextStyle(decoration:active(i)?null:TextDecoration.lineThrough)),
           subtitle:Text('${i['padrao']==true?'Padrão da denominação':'Da cidade'} · ${active(i)?'Ativo':'Inativo'}'),
-          trailing:canManage&&own(i)?IconButton(tooltip:'Alterar nome',onPressed:busy?null:()=>edit(t.key,i),icon:const Icon(Icons.edit_outlined)):null),
-        if(canManage&&(own(i)||i['ativo']==true))Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy?null:()=>toggle(i),child:Text(active(i)?'Desativar':'Ativar'))),
+          trailing:canManage&&own(i)?IconButton(tooltip:'Alterar nome',onPressed:busy||loading?null:()=>edit(t.key,i),icon:const Icon(Icons.edit_outlined)):null),
+        if(canManage&&(own(i)||i['ativo']==true))Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy||loading?null:()=>toggle(i),child:Text(active(i)?'Desativar':'Ativar'))),
       ]),
     ])))),
     if(widget.auxiliary)const Text('Para preservar os cadastros vinculados, opções que não são mais utilizadas podem ser desativadas.'),
