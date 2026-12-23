@@ -105,13 +105,13 @@ router.post('/clientes', async (req, res) => {
 
 router.put('/clientes/:id', async (req, res) => {
   const { nome, plano_id, status, contato_nome, contato_telefone } = req.body;
-  const atual=(await db.query('SELECT plano_id FROM denominacoes WHERE id=$1',[id(req.params.id)])).rows[0];
+  const atual=(await db.query('SELECT plano_id, contato_nome, contato_telefone FROM denominacoes WHERE id=$1',[id(req.params.id)])).rows[0];
   if(!atual)throw erro(404,'Cliente não encontrado.');
-  const plano=await planoValido(plano_id,atual.plano_id);
+  const plano=plano_id===undefined?atual.plano_id:await planoValido(plano_id,atual.plano_id);
   const { rows } = await db.query(
     `UPDATE denominacoes SET nome = COALESCE($1, nome), plano_id = $2, status = COALESCE($3, status),
             contato_nome = $4, contato_telefone = $5 WHERE id = $6 RETURNING *`,
-    [texto(nome,160,'Denominação'), plano, situacao(status,['ATIVO','SUSPENSO','CANCELADO']), texto(contato_nome,160,'Contato'), texto(contato_telefone,30,'Telefone'), req.params.id]);
+    [texto(nome,160,'Denominação'), plano, situacao(status,['ATIVO','SUSPENSO','CANCELADO']), contato_nome===undefined?atual.contato_nome:texto(contato_nome,160,'Contato'), contato_telefone===undefined?atual.contato_telefone:texto(contato_telefone,30,'Telefone'), req.params.id]);
   if (!rows[0]) return res.status(404).json({ erro: 'Cliente não encontrado.' });
   res.json(rows[0]);
 });
