@@ -201,8 +201,8 @@ class _PersonFormState extends State<PersonForm> {
     final current=city;
     setState(()=>loading=true);
     try{
-      final id=kind=='origem'?await quickConfig(context,request,'COMO_CHEGOU','Cadastrar forma de chegada'):
-        await quickStructure(context,widget.read,request,widget.profile,kind,city:kind=='congregacao'?current:null);
+      final id=await (kind=='origem'?quickConfig(context,request,'COMO_CHEGOU','Cadastrar forma de chegada'):
+        quickStructure(context,widget.read,request,widget.profile,kind,city:kind=='congregacao'?current:null));
       if(!mounted||id==null)return;
       if(kind=='origem'){
         final q=Uri(queryParameters:{'tipo':'COMO_CHEGOU','ativos':'1','cidade_id':current!}).query;
