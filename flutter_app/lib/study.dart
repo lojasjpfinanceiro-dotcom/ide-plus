@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'quick_create.dart';
+import 'people.dart';
 import 'users.dart';
 import 'communication.dart';
 import 'materials.dart';
@@ -64,7 +66,7 @@ class _StudyPageState extends State<StudyPage>{
   }
   Future<void> newClass()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>NewClassForm(
-      curricula:curricula,request:widget.request,read:widget.read,profile:widget.profile));
+      curricula:curricula,request:widget.request,read:widget.read,profile:widget.profile,canCreateCurriculum:canCreate));
     if(mounted&&saved==true)await reload();
   }
   @override
@@ -227,8 +229,9 @@ class _CurriculumDetailState extends State<CurriculumDetail>{
   );
 }
 class NewClassForm extends StatefulWidget{
-  const NewClassForm({super.key,required this.curricula,required this.request,required this.read,required this.profile});
+  const NewClassForm({super.key,required this.curricula,required this.request,required this.read,required this.profile,this.canCreateCurriculum=false});
   final List<Map<String,dynamic>> curricula;
+  final bool canCreateCurriculum;
   final UserRequest request;
   final UserList read;
   final Map<String,dynamic> profile;
@@ -238,12 +241,13 @@ class NewClassForm extends StatefulWidget{
 class _NewClassFormState extends State<NewClassForm>{
   final name=TextEditingController(), minimum=TextEditingController(text:'2');
   List<Map<String,dynamic>> teachers=[],congs=[],cityRows=[];
+  late List<Map<String,dynamic>> curriculumRows;
   String? curriculum,teacher,assistant,cong,error;
   DateTime start=DateTime.now();
   DateTime? end;
   bool loading=true,saving=false;
   @override
-  void initState(){super.initState();load();}
+  void initState(){super.initState();curriculumRows=widget.curricula;load();}
   @override
   void dispose(){name.dispose();minimum.dispose();super.dispose();}
   Future<void> load()async{
@@ -266,6 +270,39 @@ class _NewClassFormState extends State<NewClassForm>{
     padding:const EdgeInsets.only(bottom:12),child:DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,decoration:InputDecoration(labelText:label),
       items:[if(optional)const DropdownMenuItem(value:'',child:Text('Sem seleção')),...rows.map((x)=>DropdownMenuItem(value:userId(x['id']),child:Text(x['nome']?.toString()??'',overflow:TextOverflow.ellipsis)))],
       onChanged:saving||loading?null:(v)=>change(userId(v))));
+  Future<void> addLinked(String kind)async{
+    if(saving||loading)return;
+    final city=userId(widget.profile['cidade_id']);
+    setState(()=>loading=true);
+    try{
+      if(kind=='curriculo'){
+        String? created;
+        final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(
+          title:'Novo currículo',initial:const {'frequencia_minima':75,'nota_minima':70,'tentativas_prova':2},
+          labels:const {'nome':'Nome *','descricao':'Descrição','frequencia_minima':'Frequência mínima (%)','nota_minima':'Nota mínima (%)','tentativas_prova':'Tentativas de prova'},
+          requiredKeys:const {'nome'},numbers:const {'frequencia_minima','nota_minima','tentativas_prova'},
+          save:(b)async{final r=await widget.request('/discipulado/curriculos','POST',b);created=userId(r['id']);}));
+        if(!mounted||saved!=true||created==null)return;
+        final r=await widget.request('/discipulado/curriculos','GET',null);
+        if(mounted){setState((){curriculumRows=studyRows(r['curriculos']);curriculum=curriculumRows.any((x)=>userId(x['id'])==created)?created:null;});}
+      }else{
+        final id=kind=='congregacao'?await quickStructure(context,widget.read,widget.request,widget.profile,'congregacao',city:city):
+          await quickUser(context,widget.read,widget.request,widget.profile,city:city,preferredLevel:4);
+        if(!mounted||id==null)return;
+        if(kind=='congregacao'){
+          final rows=await widget.read('/estrutura/cidades');
+          if(mounted){setState((){cityRows=rows;congs=studyRows(rows.where((x)=>userId(x['id'])==city).firstOrNull?['congregacoes']);cong=congs.any((x)=>userId(x['id'])==id)?id:null;});}
+        }else{
+          final rows=await widget.read('/usuarios');
+          if(mounted){setState((){
+            teachers=[widget.profile,...rows.where((x)=>userId(x['cidade_id'])==city&&x['ativo']!=false&&userLevel(x['nivel'])>=1&&userLevel(x['nivel'])<=4&&userId(x['id'])!=userId(widget.profile['id']))];
+            if(teachers.any((x)=>userId(x['id'])==id)){if(kind=='auxiliar'){if(teacher!=id){assistant=id;}}else{teacher=id;if(assistant==id){assistant=null;}}}
+          });}
+        }
+      }
+    }catch(e){if(mounted){setState(()=>error=e.toString());}}
+    finally{if(mounted){setState(()=>loading=false);}}
+  }
   Future<void> save()async{
     if(saving||loading)return;
     final count=int.tryParse(minimum.text.trim());
@@ -283,13 +320,17 @@ class _NewClassFormState extends State<NewClassForm>{
       if(loading)const LinearProgressIndicator(),
       TextField(controller:name,enabled:!saving,decoration:const InputDecoration(labelText:'Nome da turma *')),
       const SizedBox(height:12),
-      select('Currículo *',curriculum,widget.curricula.where((c)=>c['ativo']!=false&&c['desativado_na_cidade']!=true).toList(),(v)=>setState(()=>curriculum=v)),
+      select('Currículo *',curriculum,curriculumRows.where((c)=>c['ativo']!=false&&c['desativado_na_cidade']!=true).toList(),(v)=>setState(()=>curriculum=v)),
+      if(widget.canCreateCurriculum)quickButton('Cadastrar currículo',loading||saving?null:()=>addLinked('curriculo')),
       select('Professor *',teacher,teachers,(v)=>setState((){teacher=v;if(assistant==v){assistant=null;}})),
+      if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar professor',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('professor')),
       select('Professor auxiliar',assistant,teachers.where((u)=>userId(u['id'])!=teacher).toList(),(v)=>setState(()=>assistant=v),optional:true),
+      if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar auxiliar',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('auxiliar')),
       TextField(controller:minimum,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Mínimo de alunos')),
       const SizedBox(height:12),
       CityFields(cities:cityRows,value:userId(widget.profile['cidade_id']),onChanged:null),
       select('Congregação',cong,congs,(v)=>setState(()=>cong=v),optional:true),
+      if(userLevel(widget.profile['nivel'])==1)quickButton('Cadastrar congregação',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('congregacao')),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>start=d);},child:Text('Início: ${isoDate(start)}')),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:end??start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null){setState(()=>end=d);}},child:Text('Término: ${end==null?'Não definido':isoDate(end!)}')),
       if(error!=null)Text(error!),
@@ -324,7 +365,7 @@ class _ClassDetailState extends State<ClassDetail>{
   }
   Future<void> enroll()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>EnrollmentForm(
-      read:widget.read,city:userId(widget.row['cidade_id']),save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
+      read:widget.read,city:userId(widget.row['cidade_id']),request:widget.request,profile:widget.profile,save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
     if(mounted&&saved==true)await load();
   }
   Future<void> schedule()async{
@@ -384,10 +425,12 @@ class _ClassDetailState extends State<ClassDetail>{
   );
 }
 class EnrollmentForm extends StatefulWidget{
-  const EnrollmentForm({super.key,required this.read,required this.city,required this.save});
+  const EnrollmentForm({super.key,required this.read,required this.city,required this.save,this.request,this.profile=const {}});
   final UserList read;
   final String? city;
   final Future<void> Function(String) save;
+  final UserRequest? request;
+  final Map<String,dynamic> profile;
   @override
   State<EnrollmentForm> createState()=>_EnrollmentFormState();
 }
@@ -411,6 +454,22 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
     }catch(e){if(mounted&&sequence==current){setState(()=>error=e.toString());}}
     finally{if(mounted&&sequence==current){setState(()=>loading=false);}}
   }
+  Future<void> createPerson()async{
+    final send=widget.request;
+    if(send==null||widget.city==null||saving)return;
+    String? id;
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonForm(
+      read:widget.read,request:send,profile:{...widget.profile,'cidade_id':widget.city},
+      save:(body)async{
+        if(userId(body['cidade_id'])!=widget.city)throw Exception('O aluno deve pertencer à cidade da turma.');
+        final r=await send('/pessoas','POST',body);id=userId(r['id']);
+      }));
+    if(!mounted||saved!=true||id==null)return;
+    search.clear();await load();
+    if(!mounted)return;
+    final person=rows.where((p)=>userId(p['id'])==id).firstOrNull;
+    if(person!=null){await enroll(person);}
+  }
   Future<void> enroll(Map<String,dynamic> p)async{
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar matrícula'),content:Text('Matricular ${p['nome']} nesta turma?'),actions:[
       TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Matricular'))]));
@@ -424,6 +483,7 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
     title:const Text('Matricular pessoa existente'),
     content:SizedBox(width:500,child:Column(mainAxisSize:MainAxisSize.min,children:[
       TextField(controller:search,enabled:!saving,onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'Nome, CPF ou telefone',suffixIcon:IconButton(onPressed:saving?null:load,icon:const Icon(Icons.search)))),
+      if(widget.request!=null&&canQuick(widget.profile,'pessoas.cadastrar',maxLevel:4))quickButton('Cadastrar novo aluno / convertido',saving||loading?null:createPerson),
       if(loading||saving)const LinearProgressIndicator(),
       if(error!=null)Text(error!),
       Flexible(child:SizedBox(height:300,child:ListView(children:[
