@@ -26,7 +26,7 @@ router.get('/', async (req, res) => {
   const e = escopo(req.usuario);
   const { rows } = await db.query(
     `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
-            u.cpf, u.fora_do_brasil, u.trocar_senha, u.criado_por,
+            u.cpf, u.fora_do_brasil, u.trocar_senha, u.criado_por, u.nascimento::text AS nascimento,
             c.nome AS cidade, cg.nome AS cargo
        FROM usuarios u
        LEFT JOIN cidades c ON c.id = u.cidade_id
@@ -41,7 +41,35 @@ router.get('/', async (req, res) => {
   })));
 });
 
+// Consulta administrativa somente leitura; não amplia o escopo de edição.
+router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const {rows}=await db.query(`
+    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,
+      u.fora_do_brasil,u.trocar_senha,
+      COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
+      EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
+      c.nome AS cidade,c.estado,c.pais,cg.nome AS cargo,d.nome AS denominacao,
+      autor.nome AS cadastrado_por,
+      (SELECT string_agg(DISTINCT co.nome, ', ' ORDER BY co.nome) FROM congregacoes co
+       WHERE co.denominacao_id=u.denominacao_id AND (co.responsavel_id=u.id OR co.dirigente_id=u.id OR co.id=p.congregacao_id)) AS congregacoes
+    FROM usuarios u JOIN denominacoes d ON d.id=u.denominacao_id
+    LEFT JOIN cidades c ON c.id=u.cidade_id AND c.denominacao_id=u.denominacao_id
+    LEFT JOIN cargos cg ON cg.id=u.cargo_id AND cg.denominacao_id=u.denominacao_id
+    LEFT JOIN usuarios autor ON autor.id=u.criado_por AND autor.denominacao_id=u.denominacao_id
+    LEFT JOIN LATERAL (SELECT pe.nascimento,pe.congregacao_id FROM pessoas pe
+      WHERE pe.denominacao_id=u.denominacao_id AND u.cpf IS NOT NULL
+        AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf
+      ORDER BY pe.id LIMIT 1) p ON TRUE
+    WHERE u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5 ORDER BY u.nome,u.id`,[req.usuario.denominacao_id]);
+  res.json(rows);
+});
+
 async function validar(req, dados, atual) {
+  if(dados.nascimento != null && dados.nascimento !== ''){
+    const s=String(dados.nascimento), d=new Date(s+'T00:00:00Z');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==s||s<'1900-01-01'||s>new Date().toISOString().slice(0,10))return 'Data de nascimento inválida.';
+  }
   const u = req.usuario;
   const nivel = Number(dados.nivel);
   if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= 4)) return 'Escolha o nível do usuário.';
@@ -102,7 +130,7 @@ router.get('/pessoas-existentes/:id', async (req, res) => {
   const u = req.usuario;
   if (!podeGerenciar(u) || (u.nivel !== 1 && !u.cidade_id)) return res.status(403).json({ erro: 'Sem permissão.' });
   if (!/^[1-9]\d*$/.test(req.params.id)) return res.status(400).json({ erro: 'Pessoa inválida.' });
-  const p = (await db.query(`SELECT id, nome, cpf, telefone, foto, cidade_id FROM pessoas
+  const p = (await db.query(`SELECT id, nome, cpf, telefone, foto, cidade_id, nascimento::text AS nascimento FROM pessoas
      WHERE id = $1 AND denominacao_id = $2 AND ($3::bigint IS NULL OR cidade_id = $3)`,
     [req.params.id, u.denominacao_id, u.nivel === 1 ? null : u.cidade_id])).rows[0];
   if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
@@ -125,7 +153,7 @@ router.post('/localizar-cpf', async (req, res) => {
   const e = escopo(req.usuario);
   const { rows } = await db.query(
     `SELECT u.id, u.nome, u.email, u.telefone, u.foto, u.nivel, u.cargo_id, u.cidade_id,
-            u.ativo, u.fora_do_brasil, u.cpf, u.criado_por
+            u.ativo, u.fora_do_brasil, u.cpf, u.criado_por, u.nascimento::text AS nascimento
        FROM usuarios u WHERE ${e.sql} AND u.cpf = $${e.params.length + 1}`, [...e.params, cpf]);
   const alvo = rows[0];
   if (!alvo) {
@@ -145,11 +173,11 @@ router.post('/', async (req, res) => {
   try {
     const { rows } = await db.query(
       `INSERT INTO usuarios (denominacao_id, nivel, nome, email, cpf, fora_do_brasil, senha_hash, trocar_senha,
-                             telefone, foto, cidade_id, cargo_id, criado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+                             telefone, foto, cidade_id, cargo_id, criado_por, nascimento)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [req.usuario.denominacao_id, Number(b.nivel), b.nome, b.email, b.cpf, b.fora_do_brasil,
        await bcrypt.hash(String(b.senha), 10), Number(b.nivel) >= 2,
-       b.telefone || null, b.foto || null, b.cidade_id || null, b.cargo_id || null, req.usuario.id]);
+       b.telefone || null, b.foto || null, b.cidade_id || null, b.cargo_id || null, req.usuario.id, b.nascimento || null]);
     res.status(201).json(rows[0]);
   } catch (e) { return duplicado(e, res); }
 });
@@ -174,9 +202,9 @@ router.put('/:id', async (req, res) => {
   try {
     await db.query(
       `UPDATE usuarios SET nivel = $1, nome = $2, email = $3, cpf = $4, fora_do_brasil = $5, telefone = $6, foto = $7,
-              cidade_id = $8, cargo_id = $9, ativo = $10 WHERE id = $11`,
+              cidade_id = $8, cargo_id = $9, ativo = $10, nascimento = CASE WHEN $12::boolean THEN $13::date ELSE nascimento END WHERE id = $11`,
       [Number(b.nivel), b.nome, b.email, b.cpf, b.fora_do_brasil, b.telefone || null, b.foto || null,
-       b.cidade_id || null, b.cargo_id || null, b.ativo !== false, alvo.id]);
+       b.cidade_id || null, b.cargo_id || null, b.ativo !== false, alvo.id, b.nascimento !== undefined, b.nascimento || null]);
     if (b.senha) {
       // Nova senha dada por outra pessoa é provisória: no próximo acesso, troca obrigatória (níveis 2 a 4)
       const provisoria = String(alvo.id) !== String(req.usuario.id) && Number(b.nivel) >= 2;
