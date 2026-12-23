@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ide_plus_flutter/people.dart';
 import 'package:ide_plus_flutter/vendor.dart';
 import 'package:ide_plus_flutter/users.dart';
+import 'package:ide_plus_flutter/structure.dart';
 
 Future<void> openForm(WidgetTester tester, Widget child, {double width=320})async{
   tester.view.devicePixelRatio=1;
@@ -137,6 +138,34 @@ void main(){
       {'codigo':'pessoas.editar','individual':true},
       {'codigo':'pessoas.excluir','individual':false}
     ]);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Congregação seleciona responsável por atalho e preserva dados preenchidos',(tester)async{
+    const cities=<Map<String,dynamic>>[{'id':'20','nome':'Cidade teste','pais':'Brasil','estado':'PE'}];
+    const account={'id':'99','nome':'Responsável teste','nivel':4,'cidade_id':'20','ativo':true};
+    Map<String,dynamic>? sent;
+    await openForm(tester,StructureForm(kind:'congregacao',initial:{'cidade_id':'20'},level:1,cities:cities,users:const [],profile:const {'nivel':1},read:(path)async{
+      if(path=='/estrutura/cidades'){return cities;}
+      if(path=='/usuarios'){return [account];}
+      if(path=='/cargos'||path.startsWith('/usuarios/pessoas-existentes?')){return [];}
+      fail('Consulta inesperada: $path');
+    },request:(path,method,body)async{
+      expect(path,'/estrutura/congregacoes');expect(method,'POST');sent=body;return {'id':'101'};
+    }));
+    await typeField(tester,'Nome *','Congregação teste');
+    await typeField(tester,'Bairro','Bairro teste');
+    final shortcut=find.text('Cadastrar / localizar responsável');
+    await tester.ensureVisible(shortcut);await tester.tap(shortcut);await tester.pumpAndSettle();
+    await tester.tap(find.text('Usuários existentes'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Responsável teste').last);await tester.pumpAndSettle();
+    expect(find.text('Responsável teste'),findsOneWidget);
+    expect(find.text('Congregação teste'),findsOneWidget);
+    await saveForm(tester,'Salvar');
+    expect(sent!['nome'],'Congregação teste');
+    expect(sent!['bairro'],'Bairro teste');
+    expect(sent!['responsavel_id'],'99');
+    expect(sent!['cidade_id'],'20');
     expect(tester.takeException(),isNull);
   });
 
