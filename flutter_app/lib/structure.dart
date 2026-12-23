@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'users.dart';
 import 'photos.dart';
 
@@ -199,15 +200,15 @@ class _StructureFormState extends State<StructureForm>{
       ],
       if(isDen)...[const Text('Logotipo da denominação'),PhotoEditor(photo:logo,enabled:!saving,onChanged:(v)=>setState(()=>logo=v),onBusy:(v)=>setState(()=>logoBusy=v)),const SizedBox(height:12)],
       if(isCity)...[
-        select('País',country,countries,selectCountry,keyName:'codigo',required:true),
-        select('Estado',state,states,selectState,required:true),
-        select('Cidade',geoCity,geoCities,(v)=>setState(()=>geoCity=v),required:true),
+        SearchChoice(label:'País',value:country,rows:countries,idKey:'codigo',requiredValue:true,onChanged:loading||saving?null:selectCountry),
+        SearchChoice(label:'Estado',value:state,rows:states,requiredValue:true,onChanged:loading||saving?null:selectState),
+        SearchChoice(label:'Cidade',value:geoCity,rows:geoCities,requiredValue:true,onChanged:loading||saving?null:(v)=>setState(()=>geoCity=v)),
         if(existing&&widget.initial['geo_cidade_id']==null)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Selecione a localização na base geográfica para atualizar este cadastro.')),
         select('Pastor local',owner,people(owner),(v)=>setState(()=>owner=v)),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:all,onChanged:saving?null:(v)=>setState(()=>all=v??false),title:const Text('Responsável por todas as congregações')),
       ],
       if(!isCity&&!isDen&&!leaderOnly)...[
-        select('Cidade',city,widget.cities,(v)=>setState(()=>city=v),required:true),
+        CityFields(cities:widget.cities,value:city,onChanged:loading||saving?null:(v)=>setState(()=>city=v)),
         TextFormField(controller:district,enabled:!saving,decoration:const InputDecoration(labelText:'Bairro')),
         const SizedBox(height:12),
         TextFormField(controller:address,enabled:!saving,decoration:const InputDecoration(labelText:'Endereço')),
