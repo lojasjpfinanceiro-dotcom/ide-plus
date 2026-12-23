@@ -27,6 +27,8 @@ function auditar(handler){
 router.get('/auditoria',async(req,res)=>{
  const entidade=req.query.entidade||null;
  if(entidade&&!['denominacoes','planos','cobrancas'].includes(entidade))throw erro(400,'Entidade inválida.');
+ const acao=req.query.acao||null;
+ if(acao&&!['INSERT','UPDATE','DELETE','REDEFINIR_SENHA','ALTERAR_CONTATO','ALTERAR_OBSERVACAO'].includes(acao))throw erro(400,'Operação inválida.');
  const anterior=id(req.query.antes_id,'Cursor',true);
  const inicio=data(req.query.inicio,'Início'),fim=data(req.query.fim,'Fim');
  if(inicio&&fim&&inicio>fim)throw erro(400,'Período inválido.');
@@ -34,7 +36,8 @@ router.get('/auditoria',async(req,res)=>{
  FROM fornecedor_auditoria WHERE ($1::text IS NULL OR entidade=$1) AND ($2::bigint IS NULL OR id<$2)
  AND ($3::date IS NULL OR criado_em>=($3::date::timestamp AT TIME ZONE 'America/Recife'))
  AND ($4::date IS NULL OR criado_em<(($4::date+1)::timestamp AT TIME ZONE 'America/Recife'))
- ORDER BY id DESC LIMIT 101`,[entidade,anterior,inicio,fim]);
+ AND ($5::text IS NULL OR acao=$5)
+ ORDER BY id DESC LIMIT 101`,[entidade,anterior,inicio,fim,acao]);
  const itens=rows.slice(0,100);
  res.json({itens,proximo:rows.length>100?itens[itens.length-1].id:null});
 });
