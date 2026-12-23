@@ -79,6 +79,16 @@ void main(){
           await tester.tap(find.byType(DrawerButton));
           await tester.pumpAndSettle();
         }
+        expect(find.widgetWithText(ListTile,'Meu perfil'),findsNothing);
+        expect(find.widgetWithText(ListTile,'Central de avisos'),findsNothing);
+        final avatar=find.byKey(ValueKey(width<900?'profile-drawer':'profile-home'));
+        if(width<900){
+          expect(avatar,findsOneWidget);
+          await tester.tap(avatar);await tester.pumpAndSettle();
+          expect(find.text('Salvar perfil'),findsOneWidget);
+          await tester.tap(find.byTooltip('Início'));await tester.pumpAndSettle();
+          await tester.tap(find.byType(DrawerButton));await tester.pumpAndSettle();
+        }
         final title=role==0?'Clientes, planos e recebíveis':'Pessoas';
         final tile=find.widgetWithText(ListTile,title);
         expect(tile,findsOneWidget);

@@ -129,5 +129,21 @@
     ],
     "descricao": "Campos separados por espaço, títulos externos às bordas e datas e horários lado a lado quando há espaço.",
     "como_usar": "Abra Agenda e selecione Novo evento. Os títulos ficam visíveis acima de cada campo."
+  },
+  {
+    "id": "atalho-perfil-20261223",
+    "data": "2026-12-23",
+    "titulo": "Perfil e avisos com acesso direto",
+    "modulo": "Interface",
+    "rota": "",
+    "niveis": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "descricao": "O perfil abre pelo avatar do menu ou da tela inicial. A central de avisos continua no sino da barra superior, sem duplicidade no menu.",
+    "como_usar": "Toque na sua foto ou no bonequinho para editar o perfil. Para avisos, toque no sino quando disponível."
   }
 ]

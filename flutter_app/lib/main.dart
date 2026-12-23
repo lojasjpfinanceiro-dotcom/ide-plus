@@ -423,6 +423,12 @@ class _SessionPageState extends State<SessionPage> {
     ])));
   Widget menuSection(String label)=>Padding(padding:const EdgeInsets.fromLTRB(16,12,12,4),child:Text(label.toUpperCase(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1,color:Color(0xFF64748B))));
   void openHome(){setState(resetContextViews);loadSummary();}
+  void openMyProfile({bool closeDrawer=false}){if(delegated)return;if(closeDrawer)Navigator.pop(context);setState((){resetContextViews();profileMode=true;});}
+  Widget profileShortcut({required double size,bool closeDrawer=false}){
+    final avatar=PhotoAvatar(photo:profile?['foto'],size:size);
+    if(delegated)return avatar;
+    return Tooltip(message:'Meu perfil',child:Semantics(button:true,label:'Abrir meu perfil',child:InkWell(key:ValueKey(closeDrawer?'profile-drawer':'profile-home'),borderRadius:BorderRadius.circular(size),onTap:()=>openMyProfile(closeDrawer:closeDrawer),child:Padding(padding:const EdgeInsets.all(3),child:avatar))));
+  }
   Future<void> openGuide()async{
     final route=await showDialog<String>(context:context,builder:(_)=>SetupGuide(request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||route==null||profile==null||level<1||level>3)return;
@@ -513,7 +519,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget navigation({required bool desktop}) => SafeArea(child: ListTileTheme(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:16),child:ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 25))), PhotoAvatar(photo: profile?['foto'], size: 38)]),
+      Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 25))), profileShortcut(size:38,closeDrawer:!desktop)]),
       const SizedBox(height: 6),
       Text(profile?['nome']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
       const SizedBox(height: 4),
@@ -535,7 +541,6 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { peopleMode = true; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.assignment_outlined), title: const Text('Acompanhamento'), selected: followMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialFollowFilter='PENDENTES'; avisosNavigation++; followMode = true; profileMode = false; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; vendorMode = false; agendaMode = false; }); }),
-    if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.notifications_none), title: const Text('Central de avisos'), onTap: () { if (!desktop) Navigator.pop(context); openAvisos(); }),
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.favorite_border),title:const Text('Central de cuidado pastoral'),onTap:(){if(!desktop)Navigator.pop(context);showDialog<void>(context:context,builder:(_)=>CareDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.task_alt),title:const Text('Tarefas e responsabilidades'),onTap:()async{if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));}),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
@@ -559,8 +564,6 @@ class _SessionPageState extends State<SessionPage> {
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
     if (level >= 1 && level <= 4 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=false; }); }),
-    if(!delegated) ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; auxiliaryMode=false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     const Divider(),
     ListTile(leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () { if (!desktop) Navigator.pop(context); signOut(); }),
   ])));
@@ -600,7 +603,7 @@ class _SessionPageState extends State<SessionPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Card(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:Color(0xFFE1E7EF))),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                PhotoAvatar(photo:profile?['foto'],size:44),const SizedBox(width:10),
+                profileShortcut(size:44),const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text('Olá, ${profile?['nome'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy),maxLines:2,overflow:TextOverflow.ellipsis),
                   Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
