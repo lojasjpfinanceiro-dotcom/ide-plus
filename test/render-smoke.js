@@ -18,26 +18,27 @@ async function main(){
   assert.ok(typeof version==='string'&&version.length>0,'Versão ausente');
   console.log('Versão publicada: '+version.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80));
   const entrada=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(45000),headers:{'Cache-Control':'no-cache'}});
-  assert.equal(entrada.status,302,'O endereço principal ainda não redireciona ao Flutter.');
-  const destino=entrada.headers.get('location');
-  assert.ok(/^\/ide-app\/[a-f0-9]{40}\/index\.html$/.test(destino),'Destino inesperado');
-  const prefix=destino.replace(/index\.html$/,'');
+  assert.equal(entrada.status,200,'O endereço principal deve permanecer fixo.');
   assert.ok((entrada.headers.get('cache-control')||'').includes('no-store'));
-  console.log('Endereço principal: redirecionamento correto para o IDE+ Flutter.');
-  for(const antiga of ['/antigo','/flutter/index.html','/index-old.html','/nivel4.html','/proto-completo.html']){
+  const page=await entrada.text();
+  const match=page.match(/<base\s+href=["'](\/ide-app\/[a-f0-9]{40}\/)["']/);
+  assert.ok(match,'Base Flutter versionada ausente');
+  const prefix=match[1];
+  for(const antiga of ['/antigo','/flutter/index.html','/index-old.html','/nivel4.html','/proto-completo.html',prefix+'index.html']){
     const old=await fetch(base+antiga,{redirect:'manual',signal:AbortSignal.timeout(45000)});
     assert.equal(old.status,302,antiga+' deve redirecionar');
-    assert.equal(old.headers.get('location'),destino);
+    assert.equal(old.headers.get('location'),'/');
   }
   const oldJs=await fetch(base+'/js/app.js',{redirect:'manual',signal:AbortSignal.timeout(45000)});
   assert.equal(oldJs.status,404,'JavaScript legado não pode ser servido');
-  const page=await read(destino,'text/html');
-  assert.ok(page.includes('href="'+prefix+'"')||page.includes("href='"+prefix+"'"),'Base Flutter incorreta');
   assert.ok(page.includes('flutter_bootstrap.js'),'Bootstrap ausente');
   const boot=await read(prefix+'flutter_bootstrap.js','javascript');
   assert.ok(boot.length>100,'Bootstrap vazio');
   const manifest=JSON.parse(await read(prefix+'manifest.json','application/json'));
   assert.equal(manifest.short_name,'IDE+');
+  assert.equal(manifest.start_url,'/');
+  assert.equal(manifest.scope,'/');
+  assert.equal(manifest.id,'/');
   await read(prefix+'main.dart.js','javascript');
   const expected=process.env.EXPECTED_COMMIT;
   if(expected&&expected!==version){

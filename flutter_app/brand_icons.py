@@ -72,7 +72,7 @@ def web():
     data=json.loads(manifest.read_text())
     data.update(name='IDE+ - Fazendo discípulos em todo lugar',short_name='IDE+',
                 description='Evangelismo, discipulado e acompanhamento de pessoas.',
-                theme_color='#13294B',background_color='#F4F6FA')
+                theme_color='#13294B',background_color='#F4F6FA',start_url='/',scope='/',id='/')
     manifest.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
     index=folder/'index.html'
     html=index.read_text().replace('<title>ide_plus_flutter</title>','<title>IDE+ · Fazendo discípulos em todo lugar</title>').replace('content="ide_plus_flutter"','content="IDE+"').replace('A new Flutter project.','Evangelismo, discipulado e acompanhamento de pessoas.')

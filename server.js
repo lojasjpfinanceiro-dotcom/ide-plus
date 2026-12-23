@@ -60,21 +60,27 @@ const versionedPath = buildId && /^[a-f0-9]{40}$/.test(buildId) ? '/ide-app/'+bu
 const abrirFlutter = (req,res) => {
   res.set('Cache-Control','no-store, must-revalidate');
   if (!versionedPath || !fs.existsSync(flutterIndex)) return res.status(503).type('text/plain').send('IDE+ ainda não compilado. Abra novamente após a publicação.');
-  return res.redirect(302,versionedPath+'index.html');
+  return res.redirect(302,'/');
 };
-app.get(['/','/index.html','/flutter','/flutter/','/flutter/index.html','/antigo','/antigo/','/antigo/index.html','/index-old.html','/nivel4.html','/proto-completo.html','/ide-app'],abrirFlutter);
+app.get('/',(req,res)=>{
+  res.set('Cache-Control','no-store, must-revalidate');
+  if(!versionedPath||!fs.existsSync(flutterIndex))return res.status(503).type('text/plain').send('IDE+ ainda não compilado.');
+  res.sendFile(flutterIndex,{cacheControl:false,lastModified:false});
+});
+app.get(['/index.html','/flutter','/flutter/','/flutter/index.html','/antigo','/antigo/','/antigo/index.html','/index-old.html','/nivel4.html','/proto-completo.html','/ide-app'],abrirFlutter);
 // Um service worker legado já instalado deve abandonar seu cache e seu registro.
 app.get(['/flutter_service_worker.js','/flutter/flutter_service_worker.js'],(req,res)=>{
   res.set('Cache-Control','no-store, must-revalidate');
   res.type('application/javascript').send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys()){if(['flutter-app-cache','flutter-temp-cache','flutter-app-manifest'].includes(key))await caches.delete(key);}await self.registration.unregister();await self.clients.claim();for(const client of await self.clients.matchAll({type:'window'})){const url=new URL(client.url);if(url.pathname.startsWith('/flutter/')||url.pathname==='/')await client.navigate('/');}})()));");
 });
+app.get(/^\/ide-app\/[a-f0-9]{40}\/(?:index\.html)?$/,abrirFlutter);
 if(versionedPath){
   app.use(versionedPath,express.static(flutterDir,{
     index:'index.html',
     setHeaders:res=>res.set('Cache-Control','no-store, must-revalidate')
   }));
 }
-app.get(/^\/ide-app\/[a-f0-9]{40}\/(?:index\.html)?$/,abrirFlutter);
+
 app.use((req,res)=>{res.set('Cache-Control','no-store');res.status(404).type('text/plain').send('Arquivo indisponível. Abra o endereço principal do IDE+.');});
 
 // Erros (Express 5 repassa erros de funções async)
