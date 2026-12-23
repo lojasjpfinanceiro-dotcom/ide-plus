@@ -12,7 +12,7 @@ const locations=<Map<String,dynamic>>[
 Future<void> choose(WidgetTester tester,String label,String query,String result)async{
   await tester.tap(find.text(label).first);
   await tester.pumpAndSettle();
-  await tester.enterText(find.byType(TextField),'$query');
+  await tester.enterText(find.byType(TextField),query);
   await tester.pumpAndSettle();
   await tester.tap(find.descendant(of:find.byType(AlertDialog),matching:find.text(result)).last);
   await tester.pumpAndSettle();
