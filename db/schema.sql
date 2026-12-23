@@ -788,3 +788,6 @@ DROP INDEX IF EXISTS ide_limpeza_solicitacao_pendente;
 CREATE UNIQUE INDEX ide_limpeza_solicitacao_pendente ON ide_limpeza_solicitacoes(denominacao_id,cidade_id,pastor_id) WHERE estado='PENDENTE' AND desistido_em IS NULL;
 
 ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS local_conversao VARCHAR(200);
+
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nascimento DATE;
+CREATE INDEX IF NOT EXISTS usuarios_denominacao_idx ON usuarios (denominacao_id);
