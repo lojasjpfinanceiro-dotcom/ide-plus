@@ -1301,7 +1301,7 @@
   async function verTurmaProfessor(c,turmaId) {
     const [r,a] = await Promise.all([api('/nivel4/turmas/'+turmaId+'/alunos'),api('/nivel4/turmas/'+turmaId+'/aulas')]);
     c.innerHTML = `<div class="cabecalho"><div><button class="botao sec p" id="voltar-turmas">← Minhas Aulas</button><h1>${h(r.turma.nome)}</h1><p>Aulas e presenças registradas pela equipe.</p></div></div>
-      <section class="painel"><h2>Alunos</h2><button class="botao p" id="inscrever-aluno">Inscrever aluno</button>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div><button class="botao sec p" data-progresso="${p.id}">Progresso</button>${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
+      <section class="painel"><h2>Alunos</h2><button class="botao p" id="inscrever-aluno">Inscrever aluno</button>${r.alunos.length ? `<ul class="lista">${r.alunos.map(p=>`<li><div class="info"><strong>${h(p.nome)}</strong><small>${p.presencas_confirmadas} presenças em ${p.total_aulas_ministradas} aulas · ${h(p.status)}</small></div><button class="botao sec p" data-progresso="${p.id}">Progresso</button>${['ATIVO','INSCRITO'].includes(p.status)&&!p.prova_concluida?`<button class="botao sec p" data-avaliar="${p.id}">Avaliação</button>`:''}${p.status==='CONCLUIDO'&&eu.nivel<=3&&pode('discipulado.turmas')?`<button class="botao sec p" data-diploma="${p.id}">Diploma</button>`:''}${p.encaminhado_batismo_em ? '<span class="etiqueta">Encaminhado</span>' : p.etapa_pessoa==='DISCIPULADO' && ['ATIVO','INSCRITO','CONCLUIDO'].includes(p.status) ? `<button class="botao sec p" data-encaminhar="${p.id}">Concluir e encaminhar</button>` : ''}</li>`).join('')}</ul>`:'<p class="vazio">Nenhum aluno inscrito ainda.</p>'}</section>
       <section class="painel" style="margin-top:16px"><h2>Aulas</h2><button class="botao p" id="programar-aula">Programar aula</button>${a.aulas.length ? `<ul class="lista">${a.aulas.map(x=>`<li><div class="info"><strong>${h(x.licao_titulo)}</strong><small>${dataBR(x.data_aula)} · ${h(x.local || x.tipo_aula)} · ${x.presentes} presentes</small></div><button class="botao sec p" data-chamada="${x.id}">Fazer chamada</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma aula programada ainda.</p>'}</section>`;
     $('#voltar-turmas',c).onclick=()=>VISTAS['minhas-aulas'](c);
     $('#inscrever-aluno',c).onclick=async()=>{
@@ -1322,6 +1322,24 @@
         if(await formulario('Programar aula',[{nome:'licao_id',rotulo:'Aula',tipo:'select',opcoes:aulas,obrigatorio:true},{nome:'data_aula',rotulo:'Data',tipo:'date',obrigatorio:true},{nome:'hora_inicio',rotulo:'Hora',tipo:'time'},{nome:'local',rotulo:'Local'}],{}, {aoSalvar:d=>api('/nivel4/turmas/'+turmaId+'/aulas',{metodo:'POST',corpo:d})})){aviso('Aula programada.');await verTurmaProfessor(c,turmaId);}
       }catch(e){aviso(e.message,true);}
     };
+    c.querySelectorAll('[data-avaliar]').forEach(b=>b.onclick=async()=>{
+      try{
+        const base='/nivel4/alunos/'+b.dataset.avaliar+'/avaliacao';
+        const prova=await api(base+'/iniciar',{metodo:'POST'});
+        const campos=prova.perguntas.map((p,i)=>({nome:'q'+i,rotulo:(i+1)+'. '+p.pergunta,tipo:'select',obrigatorio:true,opcoes:p.opcoes.map((o,j)=>[String(j),o])}));
+        if(await formulario('Avaliação de discipulado',campos,{}, {salvar:'Corrigir avaliação',aoSalvar:async d=>{
+          const respostas=prova.perguntas.map((p,i)=>{if(d['q'+i]===null||d['q'+i]===undefined||d['q'+i]==='')throw new Error('Responda todas as perguntas.');return Number(d['q'+i]);});
+          const r=await api(base+'/responder',{metodo:'POST',corpo:{prova_id:prova.prova_id,respostas}});
+          aviso(r.acertos+'/'+r.total+' acertos — '+r.percentual+'% — '+(r.aprovado?'Aprovado':'Abaixo da nota mínima'));
+        }})){await verTurmaProfessor(c,turmaId);}
+      }catch(e){aviso(e.message,true);}
+    });
+    c.querySelectorAll('[data-diploma]').forEach(b=>b.onclick=async()=>{
+      try{
+        const d=await api('/nivel4/alunos/'+b.dataset.diploma+'/diploma',{metodo:'POST'});
+        abrirModal('Diploma de conclusão',`<section class="painel" style="text-align:center;padding:24px"><h2>IDE+</h2><h2>Diploma de conclusão do discipulado</h2><p>Certificamos que</p><h2>${h(d.nome)}</h2><p>concluiu o discipulado na turma ${h(d.turma)} em ${dataBR(d.data_conclusao)}.</p><p>Frequência: ${h(d.presenca??'—')}% · Nota: ${h(d.nota??'Não registrada')}</p><p>Código: ${h(d.numero)}</p></section>`,'<button class="botao sec" data-fechar>Fechar</button>');
+      }catch(e){aviso(e.message,true);}
+    });
     c.querySelectorAll('[data-progresso]').forEach(b=>b.onclick=async()=>{
       try{
         const p=await api('/nivel4/turmas/'+turmaId+'/alunos/'+b.dataset.progresso+'/progresso'), r=p.resumo;
