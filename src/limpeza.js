@@ -50,25 +50,18 @@ async function plano(c,u,m){
  return p;
 }
 async function contar(c,p){const out={};for(const {t,w,v} of p)out[t]=Number((await c.query('SELECT count(*)::int AS n FROM '+t+' WHERE '+w,v)).rows[0].n);return out;}
-async function autorizarCidade(u,cidade){
- if(u.nivel!==1||u.delegacao||u.trocar_senha)throw erro(403,'Somente a presidência pode autorizar.');
- if(!/^[1-9][0-9]*$/.test(String(cidade)))throw erro(400,'Cidade inválida.');
- const alvo=(await db.query('SELECT c.responsavel_id FROM cidades c JOIN usuarios g ON g.id=c.responsavel_id AND g.denominacao_id=c.denominacao_id AND g.cidade_id=c.id AND g.nivel=2 AND g.ativo WHERE c.id=$1 AND c.denominacao_id=$2',[cidade,u.denominacao_id])).rows[0];
- if(!alvo)throw erro(409,'Cidade sem pastor local responsável ativo.');
- await db.query("INSERT INTO ide_limpeza_autorizacao(denominacao_id,cidade_id,pastor_id,presidente_id,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '24 hours') ON CONFLICT(denominacao_id,cidade_id) DO UPDATE SET pastor_id=EXCLUDED.pastor_id,presidente_id=EXCLUDED.presidente_id,expira_em=EXCLUDED.expira_em,solicitacao_id=NULL,usado_em=NULL",[u.denominacao_id,cidade,alvo.responsavel_id,u.id]);
- return {ok:true};
-}
 async function verificarAutorizacao(c,u,m,lock=false){
  if(u.nivel!==2||m!=='GERAL')return;
- const q=await c.query('SELECT 1 FROM ide_limpeza_autorizacao WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND usado_em IS NULL AND expira_em>NOW()'+(lock?' FOR UPDATE':''),[u.denominacao_id,u.cidade_id,u.id]);
- if(!q.rowCount)throw erro(403,'A limpeza geral da cidade precisa de autorização da presidência.');
+ const q=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em"+(lock?' FOR UPDATE OF a,s':''),[u.denominacao_id,u.cidade_id,u.id]);
+ if(!q.rowCount)throw erro(403,'Solicite uma nova autorização ao pastor presidente pelo sininho.');
+ return q.rows[0].solicitacao_id;
 }
 async function previa(u,m){
  modalidade(m);autorizado(u,m);
- await verificarAutorizacao(db,u,m);
+ const solicitacaoId=await verificarAutorizacao(db,u,m)||null;
  const contagem=await contar(db,await plano(db,u,m));
  const chave=randomUUID();
- await db.query("INSERT INTO ide_limpeza_previa(id,denominacao_id,usuario_id,modalidade,contagem,expira_em) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes')",[chave,u.denominacao_id,u.id,m,JSON.stringify(contagem)]);
+ await db.query("INSERT INTO ide_limpeza_previa(id,denominacao_id,usuario_id,modalidade,contagem,expira_em,solicitacao_id) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes',$6)",[chave,u.denominacao_id,u.id,m,JSON.stringify(contagem),solicitacaoId]);
  return {chave,modalidade:m,contagem,frase:frase(m),escopo:m==='PARCIAL'?'Registros próprios':u.nivel===1?'Denominação':'Cidade'};
 }
 async function executar(u,b){
@@ -89,7 +82,8 @@ async function executar(u,b){
  }
  const chave=(await c.query('SELECT * FROM ide_limpeza_previa WHERE id=$1 AND denominacao_id=$2 AND usuario_id=$3 AND modalidade=$4 AND usado_em IS NULL AND expira_em>NOW() FOR UPDATE',[b.chave,u.denominacao_id,u.id,m])).rows[0];
  if(!chave)throw erro(409,'Prévia expirada ou já utilizada. Gere uma nova.');
- await verificarAutorizacao(c,u,m,true);
+ const solicitacaoId=await verificarAutorizacao(c,u,m,true)||null;
+ if(m==='GERAL'&&u.nivel===2&&(!chave.solicitacao_id||chave.solicitacao_id!==solicitacaoId))throw erro(409,'Prévia de outra autorização. Revise novamente.');
  const p=await plano(c,u,m);
  const atual=await contar(c,p);
  if(m==='GERAL'&&u.nivel===2){const approved=(await c.query('SELECT s.contagem FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3',[u.denominacao_id,u.cidade_id,u.id])).rows[0];if(approved&&(Object.keys(atual).length!==Object.keys(approved.contagem).length||Object.keys(atual).some(k=>atual[k]!==Number(approved.contagem[k]))))throw erro(409,'Os registros mudaram após a autorização. Solicite nova autorização após o vencimento.');}
@@ -120,7 +114,7 @@ async function solicitarCidade(u,motivo){
   const contagem=await contar(c,await plano(c,u,'GERAL'));
   const existing=await c.query("SELECT id FROM ide_limpeza_solicitacoes WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND estado='PENDENTE'",[u.denominacao_id,u.cidade_id,u.id]);
   if(existing.rowCount){await c.query('COMMIT');return {ok:true,id:existing.rows[0].id,estado:'PENDENTE'};}
-  const valid=await c.query('SELECT 1 FROM ide_limpeza_autorizacao WHERE denominacao_id=$1 AND cidade_id=$2 AND pastor_id=$3 AND usado_em IS NULL AND expira_em>NOW()',[u.denominacao_id,u.cidade_id,u.id]);
+  const valid=await c.query("SELECT a.solicitacao_id FROM ide_limpeza_autorizacao a JOIN ide_limpeza_solicitacoes s ON s.id=a.solicitacao_id AND s.denominacao_id=a.denominacao_id AND s.cidade_id=a.cidade_id AND s.pastor_id=a.pastor_id AND s.presidente_id=a.presidente_id JOIN usuarios p ON p.id=a.presidente_id AND p.denominacao_id=a.denominacao_id AND p.nivel=1 AND p.ativo WHERE a.denominacao_id=$1 AND a.cidade_id=$2 AND a.pastor_id=$3 AND a.usado_em IS NULL AND a.expira_em>NOW() AND s.estado='AUTORIZADA' AND s.decidido_em IS NOT NULL AND s.decidido_em>=s.criado_em",[u.denominacao_id,u.cidade_id,u.id]);
   if(valid.rowCount)throw erro(409,'Você já possui autorização válida.');
   const id=randomUUID();
   await c.query("INSERT INTO ide_limpeza_solicitacoes(id,denominacao_id,cidade_id,pastor_id,motivo,contagem) VALUES($1,$2,$3,$4,$5,$6)",[id,u.denominacao_id,u.cidade_id,u.id,motivo.trim(),JSON.stringify(contagem)]);
@@ -160,4 +154,4 @@ async function decidirSolicitacao(u,id,decisao){
   await c.query('COMMIT');return {ok:true};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
-module.exports={previa,executar,autorizarCidade,solicitarCidade,listarSolicitacoes,decidirSolicitacao};
+module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao};

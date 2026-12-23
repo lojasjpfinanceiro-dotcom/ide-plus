@@ -189,5 +189,18 @@
     ],
     "descricao": "O pastor local solicita a limpeza geral com motivo. A presidência aprova ou recusa na Central de avisos. A aprovação não exclui dados.",
     "como_usar": "O pastor local solicita em Configurações. O presidente abre o sino e decide. Após aprovação, o pastor local revisa os registros e confirma com sua senha."
+  },
+  {
+    "id": "limpeza-sem-autorizacao-antecipada-20261223",
+    "data": "2026-12-23",
+    "titulo": "Autorização exclusiva por solicitação",
+    "modulo": "Configurações",
+    "rota": "configuracoes",
+    "niveis": [
+      1,
+      2
+    ],
+    "descricao": "A limpeza geral local exige solicitação própria e aprovação no sininho. Autorizações antecipadas antigas não são aceitas e cada aprovação só permite uma execução.",
+    "como_usar": "O pastor local solicita a limpeza. O presidente responde no sino. Após executar, uma nova limpeza exige outra solicitação."
   }
 ]

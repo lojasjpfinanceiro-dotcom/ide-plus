@@ -774,3 +774,7 @@ CREATE TABLE IF NOT EXISTS ide_limpeza_solicitacoes (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ide_limpeza_solicitacao_pendente ON ide_limpeza_solicitacoes(denominacao_id,cidade_id,pastor_id) WHERE estado='PENDENTE';
 ALTER TABLE ide_limpeza_autorizacao ADD COLUMN IF NOT EXISTS solicitacao_id UUID;
+
+-- Autorizações antecipadas não são válidas no fluxo por solicitação.
+ALTER TABLE ide_limpeza_previa ADD COLUMN IF NOT EXISTS solicitacao_id UUID;
+UPDATE ide_limpeza_autorizacao SET expira_em=NOW() WHERE solicitacao_id IS NULL AND usado_em IS NULL AND expira_em>NOW();

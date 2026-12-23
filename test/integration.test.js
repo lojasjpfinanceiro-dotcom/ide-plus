@@ -677,6 +677,9 @@ test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e l
  assert.equal((await db.query('SELECT id FROM tarefas_equipes WHERE id=$1',[t2])).rowCount,1);
  const pres=await user(1,c1,'pres-local@fixture.invalid');
  assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
+ assert.equal((await api('/config/limpeza/autorizar-cidade',pres,'POST',{cidade_id:c1})).status,410);
+ await db.query("INSERT INTO ide_limpeza_autorizacao(denominacao_id,cidade_id,pastor_id,presidente_id,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '24 hours')",[d,c1,pastor,pres]);
+ assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
  const req=await api('/config/limpeza/solicitacoes',pastor,'POST',{motivo:'Reiniciar os testes da cidade'});
  assert.equal(req.status,200,JSON.stringify(req.data));
  const list=await api('/config/limpeza/solicitacoes',pres);
@@ -687,6 +690,8 @@ test('Limpeza local respeita cidade e mantém conta do pastor; coordenadores e l
  const q=await api(preview,pastor,'POST',{modalidade:'GERAL'});assert.equal(q.status,200,JSON.stringify(q.data));
  const done=await api(execute,pastor,'POST',{modalidade:'GERAL',chave:q.data.chave,confirmacao:q.data.frase,senha:'senha-fixture'});assert.equal(done.status,200,JSON.stringify(done.data));
  assert.equal((await db.query('SELECT id FROM congregacoes WHERE id=$1',[g])).rowCount,0);
+ assert.equal((await api(preview,pastor,'POST',{modalidade:'GERAL'})).status,403);
+ const nova=await api('/config/limpeza/solicitacoes',pastor,'POST',{motivo:'Nova limpeza independente'});assert.equal(nova.status,200);assert.notEqual(nova.data.id,req.data.id);
  assert.equal((await db.query('SELECT id FROM usuarios WHERE id=$1',[pastor])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM cidades WHERE id=$1',[c1])).rowCount,1);
  assert.equal((await db.query('SELECT id FROM pessoas WHERE id=$1',[p2])).rowCount,1);

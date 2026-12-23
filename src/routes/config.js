@@ -19,7 +19,7 @@ const limpeza=require('../limpeza');
 router.get('/limpeza/solicitacoes',exigirNivel(1,2),async(req,res)=>res.json(await limpeza.listarSolicitacoes(req.usuario)));
 router.post('/limpeza/solicitacoes',exigirNivel(2),async(req,res)=>res.json(await limpeza.solicitarCidade(req.usuario,req.body.motivo)));
 router.put('/limpeza/solicitacoes/:id',exigirNivel(1),async(req,res)=>res.json(await limpeza.decidirSolicitacao(req.usuario,req.params.id,req.body.decisao)));
-router.post('/limpeza/autorizar-cidade',exigirNivel(1),async(req,res)=>res.json(await limpeza.autorizarCidade(req.usuario,req.body.cidade_id)));
+router.post('/limpeza/autorizar-cidade',exigirNivel(1),(req,res)=>res.status(410).json({erro:'Autorização antecipada desativada. Responda à solicitação do pastor local na Central de avisos.'}));
 router.post('/limpeza/previa',exigirNivel(1,2,3,4),async(req,res)=>res.json(await limpeza.previa(req.usuario,req.body.modalidade)));
 router.post('/limpeza/executar',exigirNivel(1,2,3,4),async(req,res)=>res.json(await limpeza.executar(req.usuario,req.body)));
 
