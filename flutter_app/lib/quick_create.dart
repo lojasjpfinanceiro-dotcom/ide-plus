@@ -23,7 +23,7 @@ Future<String?> quickStructure(BuildContext context,UserList read,UserRequest re
   final rows=await Future.wait([read('/estrutura/cidades'),read('/usuarios')]);
   if(!context.mounted)return null;
   return quickCapture(context,request,kind=='cidade'?'/estrutura/cidades':'/estrutura/congregacoes',(send)=>StructureForm(
-    kind:kind,initial:{if(city!=null)'cidade_id':city},level:userLevel(profile['nivel']),cities:rows[0],users:rows[1],read:read,request:send,profile:profile));
+    kind:kind,initial:{if(city!=null)'cidade_id':city},level:userLevel(profile['nivel']),cities:rows[0],users:rows[1],read:read,request:send,profile:profile,fixedCity:kind=='congregacao'?city:null));
 }
 Future<String?> quickUser(BuildContext context,UserList read,UserRequest request,Map<String,dynamic> profile,{String? city,int? preferredLevel})async{
   final rows=await Future.wait([read('/estrutura/cidades'),read('/cargos'),read('/usuarios')]);
