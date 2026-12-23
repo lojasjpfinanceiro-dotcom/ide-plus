@@ -42,6 +42,27 @@ router.get('/auditoria',async(req,res)=>{
  res.json({itens,proximo:rows.length>100?itens[itens.length-1].id:null});
 });
 
+
+ // Diagnóstico somente para nível 0; não retorna segredos nem dados de clientes.
+ router.get('/diagnostico',async(req,res)=>{
+   const inicio=process.hrtime.bigint();
+   let banco={ok:false,tempo_ms:null,auditoria:false};
+   try{
+     const r=await db.query({text:"SELECT 1 AS ok, to_regclass('public.fornecedor_auditoria') IS NOT NULL AS auditoria",query_timeout:5000});
+     banco={ok:r.rows[0]?.ok===1,tempo_ms:Math.round(Number(process.hrtime.bigint()-inicio)/1e6),auditoria:r.rows[0]?.auditoria===true};
+   }catch(_){banco.tempo_ms=Math.round(Number(process.hrtime.bigint()-inicio)/1e6);}
+   const emailConfigurado=Boolean(process.env.RESEND_API_KEY&&process.env.RECUPERACAO_EMAIL_DE&&process.env.JWT_SECRET);
+   const mem=process.memoryUsage();
+   res.json({
+     verificado_em:new Date().toISOString(),
+     servidor:{ok:true,versao:process.env.RENDER_GIT_COMMIT||'local',uptime_seg:Math.floor(process.uptime()),memoria_rss_mb:Math.round(mem.rss/1048576)},
+     banco,
+     conexoes:{total:db.totalCount,ociosas:db.idleCount,aguardando:db.waitingCount},
+     recuperacao:{configurada:emailConfigurado,envio_testado:false},
+     tempo_ms:Math.round(Number(process.hrtime.bigint()-inicio)/1e6)
+   });
+ });
+ 
 function dinheiro(v,gratuito=false){
   if(!/^\d{1,8}(\.\d{1,2})?$/.test(String(v??''))||(!gratuito&&Number(v)<=0))throw erro(400,'Informe um valor válido.');
   return Number(v);
