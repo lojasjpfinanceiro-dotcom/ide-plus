@@ -22,8 +22,9 @@ BUILD_ID="${RENDER_GIT_COMMIT:-$(git rev-parse HEAD)}"
 flutter build web --release --base-href "/ide-app/$BUILD_ID/" --pwa-strategy=none
 cd "$ROOT"
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
+rm -rf -- public/flutter
 mkdir -p public/flutter
 cp -a flutter_app/build/web/. public/flutter/
 printf '%s' "$BUILD_ID" > public/flutter/build-id.txt
 test -s public/flutter/index.html
-echo "Flutter pilot build ready at /flutter/index.html"
+echo "IDE+ Flutter ready at /ide-app/$BUILD_ID/index.html"

@@ -26,7 +26,7 @@ npm install
 npm start
 ```
 O banco é criado/atualizado sozinho a cada inicialização (`db/schema.sql`).
-A versão anterior do código está na branch `legado-v1`.
+A versão anterior do código está na branch `legado-v1`, apenas para histórico. A publicação serve exclusivamente o Flutter, em URL por commit. Endereços antigos redirecionam para a versão atual. Para compilar para publicação, execute `bash flutter_app/build-render.sh`.
 
 ## Recuperação de acesso do fornecedor (operador autorizado)
 A rotina manual `node scripts/recuperar-fornecedor.js` exige as variáveis privadas FORNECEDOR_EMAIL (e-mail já cadastrado), FORNECEDOR_NOVA_SENHA (senha provisória forte) e CONFIRMAR_RECUPERACAO_FORNECEDOR=SIM. Execute somente no ambiente administrativo, verificando antes o banco de destino. Não inclua valores em commits, logs ou mensagens. Remova a senha provisória e a confirmação do ambiente após executar. O próximo login exige troca de senha. A rotina não cria contas nem altera usuários de outros níveis. JWTs já emitidos não são automaticamente invalidados; durante a troca obrigatória as rotas comerciais ficam bloqueadas.

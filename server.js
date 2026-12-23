@@ -50,45 +50,32 @@ app.get('/api/versao', (req, res) => { res.set('Cache-Control', 'no-store'); res
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'IDE+', versao: 2 }));
 app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada.' }));
 
-// Página principal sem cache e com ?v=versão nos arquivos: o celular sempre pega a versão nova
+// Somente a interface Flutter publicada. A interface antiga não é servida.
 const fs = require('fs');
-const paginaInicial = () => fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8')
-  .replace('/css/app.css', `/css/app.css?v=${VERSAO}`)
-  .replace('/js/app.js', `/js/app.js?v=${VERSAO}`);
-const enviarInicial = (req, res) => {
-  res.set('Cache-Control', 'no-store, must-revalidate');
-  res.type('html').send(paginaInicial());
-};
-// Flutter é a entrada padrão. A interface clássica continua disponível em /antigo.
-const flutterIndex = path.join(__dirname,'public','flutter','index.html');
-const buildIdFile = path.join(__dirname,'public','flutter','build-id.txt');
+const flutterDir = path.join(__dirname,'public','flutter');
+const flutterIndex = path.join(flutterDir,'index.html');
+const buildIdFile = path.join(flutterDir,'build-id.txt');
 const buildId = fs.existsSync(buildIdFile) ? fs.readFileSync(buildIdFile,'utf8').trim() : null;
-const versionedPath = buildId && /^[a-f0-9]{40}$/.test(buildId) ? `/ide-app/${buildId}/` : null;
+const versionedPath = buildId && /^[a-f0-9]{40}$/.test(buildId) ? '/ide-app/'+buildId+'/' : null;
 const abrirFlutter = (req,res) => {
   res.set('Cache-Control','no-store, must-revalidate');
-  if (!fs.existsSync(flutterIndex)) return res.status(503).type('text/plain').send('A versão nova do IDE+ ainda não foi compilada. Utilize /antigo temporariamente.');
-  return res.redirect(302,versionedPath ? versionedPath+'index.html' : '/flutter/index.html');
+  if (!versionedPath || !fs.existsSync(flutterIndex)) return res.status(503).type('text/plain').send('IDE+ ainda não compilado. Abra novamente após a publicação.');
+  return res.redirect(302,versionedPath+'index.html');
 };
-app.get(['/', '/index.html', '/flutter', '/flutter/'], abrirFlutter);
-app.get(['/antigo','/antigo/','/antigo/index.html'], enviarInicial);
+app.get(['/','/index.html','/flutter','/flutter/','/flutter/index.html','/antigo','/antigo/','/antigo/index.html','/index-old.html','/nivel4.html','/proto-completo.html','/ide-app'],abrirFlutter);
+// Um service worker legado já instalado deve abandonar seu cache e seu registro.
+app.get(['/flutter_service_worker.js','/flutter/flutter_service_worker.js'],(req,res)=>{
+  res.set('Cache-Control','no-store, must-revalidate');
+  res.type('application/javascript').send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys()){if(['flutter-app-cache','flutter-temp-cache','flutter-app-manifest'].includes(key))await caches.delete(key);}await self.registration.unregister();await self.clients.claim();for(const client of await self.clients.matchAll({type:'window'})){const url=new URL(client.url);if(url.pathname.startsWith('/flutter/')||url.pathname==='/')await client.navigate('/');}})()));");
+});
 if(versionedPath){
-  // A nova URL fica fora do escopo do service worker antigo /flutter/.
-  app.get('/flutter/index.html',abrirFlutter);
-  app.get('/ide-app',abrirFlutter);
-  app.use(versionedPath,express.static(path.join(__dirname,'public','flutter'),{
+  app.use(versionedPath,express.static(flutterDir,{
     index:'index.html',
-    setHeaders:(res)=>res.set('Cache-Control','no-store, must-revalidate')
+    setHeaders:res=>res.set('Cache-Control','no-store, must-revalidate')
   }));
-  app.get(/^\/ide-app\/[a-f0-9]{40}\/(?:index\.html)?$/,abrirFlutter);
-  app.use('/ide-app',(req,res)=>res.status(404).type('text/plain').send('Versão antiga. Abra o endereço principal do IDE+.'));
 }
-app.use(express.static(path.join(__dirname, 'public'), {
-  index: false,
-  setHeaders: (res, f) => { if (/\.(html|js|css)$/.test(f)) res.set('Cache-Control', 'no-cache'); }
-}));
-// Um arquivo Flutter ausente não deve receber HTML da versão clássica.
-app.use('/flutter',(req,res)=>res.status(404).type('text/plain').send('Arquivo da versão nova não encontrado.'));
-app.use(enviarInicial);
+app.get(/^\/ide-app\/[a-f0-9]{40}\/(?:index\.html)?$/,abrirFlutter);
+app.use((req,res)=>{res.set('Cache-Control','no-store');res.status(404).type('text/plain').send('Arquivo indisponível. Abra o endereço principal do IDE+.');});
 
 // Erros (Express 5 repassa erros de funções async)
 app.use((err, req, res, next) => {

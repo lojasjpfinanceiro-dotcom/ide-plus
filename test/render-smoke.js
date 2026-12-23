@@ -20,11 +20,17 @@ async function main(){
   const entrada=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(45000),headers:{'Cache-Control':'no-cache'}});
   assert.equal(entrada.status,302,'O endereço principal ainda não redireciona ao Flutter.');
   const destino=entrada.headers.get('location');
-  assert.ok(destino==='/flutter/index.html'||/^\/ide-app\/[a-f0-9]{40}\/index\.html$/.test(destino),'Destino inesperado');
+  assert.ok(/^\/ide-app\/[a-f0-9]{40}\/index\.html$/.test(destino),'Destino inesperado');
   const prefix=destino.replace(/index\.html$/,'');
   assert.ok((entrada.headers.get('cache-control')||'').includes('no-store'));
   console.log('Endereço principal: redirecionamento correto para o IDE+ Flutter.');
-  await read('/antigo','text/html');
+  for(const antiga of ['/antigo','/flutter/index.html','/index-old.html','/nivel4.html','/proto-completo.html']){
+    const old=await fetch(base+antiga,{redirect:'manual',signal:AbortSignal.timeout(45000)});
+    assert.equal(old.status,302,antiga+' deve redirecionar');
+    assert.equal(old.headers.get('location'),destino);
+  }
+  const oldJs=await fetch(base+'/js/app.js',{redirect:'manual',signal:AbortSignal.timeout(45000)});
+  assert.equal(oldJs.status,404,'JavaScript legado não pode ser servido');
   const page=await read(destino,'text/html');
   assert.ok(page.includes('href="'+prefix+'"')||page.includes("href='"+prefix+"'"),'Base Flutter incorreta');
   assert.ok(page.includes('flutter_bootstrap.js'),'Bootstrap ausente');
