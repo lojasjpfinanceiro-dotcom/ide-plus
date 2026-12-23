@@ -500,10 +500,10 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     try{
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:Text(action=='remove'?'Excluir acesso':'Desativar usuário'),
-        content:Text('Confirma desativar o acesso de '+value(u,'nome')+'? O histórico será preservado. Esta operação não apaga o cadastro do banco.'),
+        content:Text('Confirma desativar o acesso de ${value(u,'nome')}? O histórico será preservado. Esta operação não apaga o cadastro do banco.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
       if(confirmed!=true||!mounted)return;
-      await widget.request!('/usuarios/'+u['id'].toString(),'DELETE',null);
+      await widget.request!('/usuarios/${u['id']}','DELETE',null);
       if(!mounted)return;
       await widget.onChanged?.call();
       if(mounted){await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso desativado. Histórico preservado.')));}
