@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'users.dart';
 import 'communication.dart';
 import 'materials.dart';
@@ -236,7 +237,7 @@ class NewClassForm extends StatefulWidget{
 }
 class _NewClassFormState extends State<NewClassForm>{
   final name=TextEditingController(), minimum=TextEditingController(text:'2');
-  List<Map<String,dynamic>> teachers=[],congs=[];
+  List<Map<String,dynamic>> teachers=[],congs=[],cityRows=[];
   String? curriculum,teacher,assistant,cong,error;
   DateTime start=DateTime.now();
   DateTime? end;
@@ -253,6 +254,7 @@ class _NewClassFormState extends State<NewClassForm>{
       final us=userLevel(widget.profile['nivel'])<=3?await widget.read('/usuarios'):<Map<String,dynamic>>[];
       final own=widget.profile;
       if(mounted){setState((){
+        cityRows=cities;
         congs=studyRows(cities.where((c)=>userId(c['id'])==city).firstOrNull?['congregacoes']);
         teachers=us.where((u)=>userId(u['cidade_id'])==city&&u['ativo']!=false&&userId(u['id'])!=userId(own['id'])).toList();
         teachers.insert(0,own);teacher=userId(own['id']);
@@ -286,6 +288,7 @@ class _NewClassFormState extends State<NewClassForm>{
       select('Professor auxiliar',assistant,teachers.where((u)=>userId(u['id'])!=teacher).toList(),(v)=>setState(()=>assistant=v),optional:true),
       TextField(controller:minimum,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Mínimo de alunos')),
       const SizedBox(height:12),
+      CityFields(cities:cityRows,value:userId(widget.profile['cidade_id']),onChanged:null),
       select('Congregação',cong,congs,(v)=>setState(()=>cong=v),optional:true),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>start=d);},child:Text('Início: ${isoDate(start)}')),
       OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:end??start,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null){setState(()=>end=d);}},child:Text('Término: ${end==null?'Não definido':isoDate(end!)}')),
