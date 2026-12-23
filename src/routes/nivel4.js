@@ -155,29 +155,33 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   res.json({ alunos: rows, turma: { id: turma.id, nome: turma.nome, status: turma.status } });
 });
 
-// Inscrever aluno na turma
-router.post('/turmas/:id/alunos', async (req, res) => {
-  const u = req.usuario;
-  const turma = await carregarTurma(u, req.params.id);
-  if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
-  
-  const { pessoa_id } = req.body;
-  if (!pessoa_id) return res.status(400).json({ erro: 'Informe a pessoa.' });
-  if (!(await db.query(`SELECT 1 FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3
-    AND ($4::bigint IS NULL OR criado_por=$4 OR responsavel_id=$4)`,
-    [pessoa_id,u.denominacao_id,u.cidade_id,u.nivel===4?u.id:null])).rowCount) throw erro(400,'Pessoa indisponível para esta turma.');
-  
-  try {
-    const { rows } = await db.query(
-      `INSERT INTO inscricoes_turma (turma_id, pessoa_id, data_inscricao, status)
-       VALUES ($1, $2, CURRENT_DATE, 'INSCRITO') RETURNING id`,
-      [turma.id, pessoa_id]
-    );
-    res.status(201).json({ id: rows[0].id, status: 'INSCRITO' });
-  } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ erro: 'Aluno já inscrito nesta turma.' });
-    throw e;
-  }
+// Pessoas elegíveis para matrícula, sem duplicar o cadastro original.
+router.get('/turmas/:id/candidatos',async(req,res)=>{
+  const u=req.usuario,turma=await carregarTurma(u,req.params.id);
+  if(!turma) throw erro(404,'Turma não encontrada.');
+  if(u.nivel===4&&!pode(u,'acompanhamento.registrar')) throw erro(403,'Sem permissão.');
+  const busca=String(req.query.busca||'').trim().slice(0,100);
+  const {rows}=await db.query(`SELECT p.id,p.nome,p.status FROM pessoas p WHERE p.denominacao_id=$1 AND p.cidade_id=$2 AND p.status IN ('CONVERTIDO','DISCIPULADO') AND ($3::bigint IS NULL OR p.criado_por=$3 OR p.responsavel_id=$3) AND p.nome ILIKE $4 AND NOT EXISTS(SELECT 1 FROM inscricoes_turma it WHERE it.pessoa_id=p.id AND (it.turma_id=$5 OR it.status IN ('INSCRITO','ATIVO'))) ORDER BY p.nome LIMIT 200`,[u.denominacao_id,turma.cidade_id,u.nivel===4?u.id:null,'%'+busca+'%',turma.id]);
+  res.json({pessoas:rows});
+});
+router.post('/turmas/:id/alunos',async(req,res)=>{
+  const u=req.usuario,turma=await carregarTurma(u,req.params.id);
+  if(!turma) throw erro(404,'Turma não encontrada.');
+  if(u.nivel===4&&!pode(u,'acompanhamento.registrar')) throw erro(403,'Sem permissão.');
+  if(!['ATIVA','PLANEJAMENTO'].includes(turma.status)) throw erro(400,'Turma fechada para inscrições.');
+  const pessoaId=id(req.body.pessoa_id,'Pessoa');
+  const resultado=await transacao(async client=>{
+    const p=(await client.query(`SELECT id,status FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ($4::bigint IS NULL OR criado_por=$4 OR responsavel_id=$4) FOR UPDATE`,[pessoaId,u.denominacao_id,turma.cidade_id,u.nivel===4?u.id:null])).rows[0];
+    if(!p||!['CONVERTIDO','DISCIPULADO'].includes(p.status)) throw erro(400,'Pessoa indisponível para inscrição.');
+    if((await client.query("SELECT 1 FROM inscricoes_turma WHERE pessoa_id=$1 AND (turma_id=$2 OR status IN ('INSCRITO','ATIVO'))",[p.id,turma.id])).rowCount) throw erro(409,'Pessoa já inscrita em uma turma.');
+    const nova=(await client.query("INSERT INTO inscricoes_turma(turma_id,pessoa_id,status) VALUES($1,$2,'INSCRITO') RETURNING id,status",[turma.id,p.id])).rows[0];
+    if(p.status==='CONVERTIDO'){
+      await client.query("UPDATE pessoas SET status='DISCIPULADO' WHERE id=$1",[p.id]);
+      await client.query("INSERT INTO pessoa_acompanhamentos(pessoa_id,usuario_id,tipo,observacao) VALUES($1,$2,'ETAPA',$3)",[p.id,u.id,'Inscrição em turma: '+turma.nome+'; convertido → discipulado.']);
+    }
+    return nova;
+  });
+  res.status(201).json(resultado);
 });
 
 // Atualizar status do aluno
