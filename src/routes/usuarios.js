@@ -50,6 +50,7 @@ router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
       COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
       EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
       c.nome AS cidade,c.estado,c.pais,cg.nome AS cargo,d.nome AS denominacao,
+      p.bairro,p.endereco,p.numero,
       autor.nome AS cadastrado_por,
       (SELECT string_agg(DISTINCT co.nome, ', ' ORDER BY co.nome) FROM congregacoes co
        WHERE co.denominacao_id=u.denominacao_id AND (co.responsavel_id=u.id OR co.dirigente_id=u.id OR co.id=p.congregacao_id)) AS congregacoes
@@ -57,7 +58,7 @@ router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
     LEFT JOIN cidades c ON c.id=u.cidade_id AND c.denominacao_id=u.denominacao_id
     LEFT JOIN cargos cg ON cg.id=u.cargo_id AND cg.denominacao_id=u.denominacao_id
     LEFT JOIN usuarios autor ON autor.id=u.criado_por AND autor.denominacao_id=u.denominacao_id
-    LEFT JOIN LATERAL (SELECT pe.nascimento,pe.congregacao_id FROM pessoas pe
+    LEFT JOIN LATERAL (SELECT pe.nascimento,pe.congregacao_id,pe.bairro,pe.endereco,pe.numero FROM pessoas pe
       WHERE pe.denominacao_id=u.denominacao_id AND u.cpf IS NOT NULL
         AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf
       ORDER BY pe.id LIMIT 1) p ON TRUE
