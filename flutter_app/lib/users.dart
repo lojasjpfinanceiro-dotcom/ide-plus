@@ -428,9 +428,9 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   String sortKey='nome';
   bool ascending=true;
   final horizontal=ScrollController();
-  static const cols=['nome','cpf','nivel','cargo','cidade','nascimento','idade','telefone','email','pais','estado','congregacoes','ativo','denominacao','cadastrado_por','criado_em','id','fora_do_brasil','trocar_senha'];
+  static const cols=['foto','nome','cpf','nivel','cargo','cidade','nascimento','idade','telefone','email','pais','estado','bairro','endereco','numero','congregacoes','ativo','denominacao','cadastrado_por','criado_em','id','fora_do_brasil','trocar_senha'];
   String? error;
-  static const labels={'nome':'Nome','cpf':'CPF','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
+  static const labels={'nome':'Nome do usuário','cpf':'CPF','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','bairro':'Bairro','endereco':'Endereço','numero':'Número','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
   @override
   void initState(){super.initState();load();}
   @override
@@ -456,7 +456,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     final now=DateTime.now();if(f=='Mês')return d.month==now.month;
     for(var i=0;i<(f=='Hoje'?1:7);i++){final x=DateTime(now.year,now.month,now.day+i);if(x.month==d.month&&x.day==d.day)return true;}return false;
   }
-  List<Map<String,dynamic>> get filtered=>rows.where((u)=>labels.keys.any((k)=>value(u,k).toLowerCase().contains(search.text.trim().toLowerCase()))&&filters.entries.every((e)=>e.key=='aniv'||e.value.isEmpty||value(u,e.key)==e.value)&&birthday(u)).toList();
+  List<Map<String,dynamic>> get filtered=>rows.where((u)=>labels.keys.any((k)=>value(u,k).toLowerCase().contains(search.text.trim().toLowerCase()))&&filters.entries.every((e)=>e.key=='aniv'||e.value.isEmpty||(e.key=='cpf_status'?(hasCpf(u)?'Com CPF':'Sem CPF')==e.value:value(u,e.key)==e.value))&&birthday(u)).toList();
   bool hasCpf(Map<String,dynamic> u)=>(u['cpf']?.toString().trim()??'').isNotEmpty;
   int compareRows(Map<String,dynamic> a,Map<String,dynamic> b){
     final av=value(a,sortKey),bv=value(b,sortKey);
@@ -496,6 +496,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort()),
+        filter('cpf_status','CPF',['Com CPF','Sem CPF']),
         filter('aniv','Aniversariantes',['Hoje','Próximos 7 dias','Mês']),
         TextButton(onPressed:(){setState((){filters.clear();search.clear();});},child:const Text('Limpar filtros')),
         IconButton(onPressed:loading?null:load,tooltip:'Atualizar',icon:const Icon(Icons.refresh)),
@@ -516,10 +517,11 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
               sortColumnIndex:cols.indexOf(sortKey),sortAscending:ascending,columnSpacing:16,horizontalMargin:10,
               headingRowHeight:42,dataRowMinHeight:38,dataRowMaxHeight:54,
               headingRowColor:WidgetStatePropertyAll(Theme.of(context).colorScheme.surfaceContainerHighest),
-              columns:[for(final k in cols)DataColumn(label:Text(labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:(_,__)=>sortBy(k))],
+              columns:[for(final k in cols)DataColumn(label:Text(k=='foto'?'Foto':labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:k=='foto'?null:(_,__)=>sortBy(k))],
               rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(
+                k=='foto'?PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline):
                 k=='cpf'&&!hasCpf(u)?const Text('Não informado',style:TextStyle(color:Colors.red,fontWeight:FontWeight.w600)):
-                ConstrainedBox(constraints:BoxConstraints(maxWidth:k=='nome'?170:k=='cargo'?220:240),child:Text(value(u,k).isEmpty?'—':value(u,k),maxLines:2,overflow:TextOverflow.ellipsis)),
+                ConstrainedBox(constraints:BoxConstraints(maxWidth:k=='nome'?170:k=='cargo'?220:240),child:Text(value(u,k),maxLines:2,overflow:TextOverflow.ellipsis)),
                 onTap:()=>ficha(u))])],
             ),
           ),
