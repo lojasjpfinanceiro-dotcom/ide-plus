@@ -541,4 +541,30 @@ router.get('/encaminhados-batismo',async(req,res)=>{
   const {rows}=await db.query(`SELECT it.id,p.id AS pessoa_id,p.nome,p.status AS etapa,t.nome AS turma,it.encaminhado_batismo_em FROM inscricoes_turma it JOIN turmas t ON t.id=it.turma_id JOIN pessoas p ON p.id=it.pessoa_id WHERE t.denominacao_id=$1 AND ($3=1 OR t.cidade_id=$2) AND it.encaminhado_batismo_em IS NOT NULL AND p.status='DISCIPULADO' ORDER BY it.encaminhado_batismo_em DESC`,[u.denominacao_id,u.cidade_id,u.nivel]);
   res.json({alunos:rows});
 });
+// Histórico individual, sempre restrito à turma autorizada.
+router.get('/turmas/:id/alunos/:aluno/progresso',async(req,res)=>{
+  const turma=await carregarTurma(req.usuario,req.params.id);
+  if(!turma) throw erro(404,'Turma não encontrada.');
+  const aluno=(await db.query(`SELECT it.id,it.status,it.data_inscricao,it.data_conclusao,it.encaminhado_batismo_em,p.nome,p.status AS etapa,p.data_batismo FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1 AND it.turma_id=$2`,[req.params.aluno,turma.id])).rows[0];
+  if(!aluno) throw erro(404,'Aluno não encontrado.');
+  const {rows:aulas}=await db.query(`SELECT am.id,am.data_aula,am.professora_confirmou AS ministrada,l.titulo,l.tarefa,pa.presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM aulas_ministradas am JOIN licoes l ON l.id=am.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=$2 WHERE am.turma_id=$1 ORDER BY am.data_aula,am.id`,[turma.id,aluno.id]);
+  const ministradas=aulas.filter(a=>a.ministrada), presentes=ministradas.filter(a=>a.presente).length, tarefas=ministradas.filter(a=>a.tarefa&&a.tarefa.trim());
+  res.json({aluno,turma:turma.nome,aulas,resumo:{previstas:aulas.length,ministradas:ministradas.length,presentes,frequencia:ministradas.length?Math.round(presentes*100/ministradas.length):null,minimo:turma.minimo_presenca,tarefas:tarefas.length,tarefas_concluidas:tarefas.filter(a=>a.tarefa_concluida).length}});
+});
+// Registro pastoral de batismo, apenas de pessoa encaminhada e ainda em discipulado.
+router.post('/encaminhados-batismo/:id/registrar',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>2 || !pode(u,'batismo.registrar')) throw erro(403,'Somente o pastor autorizado pode registrar o batismo.');
+  const data=String(req.body.data_batismo||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(data)||req.body.confirmar!==true) throw erro(400,'Informe a data e confirme a realização do batismo.');
+  await transacao(async client=>{
+    const a=(await client.query(`SELECT p.id,p.status FROM inscricoes_turma it JOIN turmas t ON t.id=it.turma_id JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1 AND t.denominacao_id=$2 AND ($3=1 OR t.cidade_id=$4) AND p.denominacao_id=$2 AND p.cidade_id=t.cidade_id AND it.encaminhado_batismo_em IS NOT NULL AND it.status='CONCLUIDO' FOR UPDATE OF p,it`,[req.params.id,u.denominacao_id,u.nivel,u.cidade_id])).rows[0];
+    if(!a || a.status!=='DISCIPULADO') throw erro(400,'Encaminhamento indisponível ou pessoa já atualizada.');
+    const valido=(await client.query("SELECT $1::date <= (NOW() AT TIME ZONE 'America/Recife')::date AS ok",[data])).rows[0].ok;
+    if(!valido) throw erro(400,'O batismo não pode ser registrado em data futura.');
+    await client.query("UPDATE pessoas SET status='BATIZADO',data_batismo=$1,batizado_por=$2,etapa_antes_afastar=NULL,data_afastamento=NULL,motivo_afastamento=NULL WHERE id=$3",[data,u.id,a.id]);
+    await client.query("INSERT INTO pessoa_acompanhamentos (pessoa_id,usuario_id,tipo,observacao) VALUES ($1,$2,'ETAPA',$3)",[a.id,u.id,'Batismo registrado após conclusão do discipulado.']);
+  });
+  res.json({ok:true});
+});
 module.exports = router;
