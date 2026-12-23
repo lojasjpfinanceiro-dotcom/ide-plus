@@ -63,12 +63,13 @@ class _RolesPageState extends State<RolesPage> {
   }
 }
 class RoleForm extends StatefulWidget {
-  const RoleForm({super.key,required this.initial,required this.level,required this.permissions,required this.request,required this.editable});
+  const RoleForm({super.key,required this.initial,required this.level,required this.permissions,required this.request,required this.editable,this.preferredLevel});
   final Map<String,dynamic>? initial;
   final int level;
   final List<Map<String,dynamic>> permissions;
   final UserRequest request;
   final bool editable;
+  final int? preferredLevel;
   @override
   State<RoleForm> createState()=>_RoleFormState();
 }
@@ -87,7 +88,7 @@ class _RoleFormState extends State<RoleForm>{
   void initState(){
     super.initState();
     name.text=widget.initial?['nome']?.toString() ?? '';
-    level=existing?userLevel(widget.initial!['nivel']):levels.last;
+    level=existing?userLevel(widget.initial!['nivel']):widget.preferredLevel??levels.last;
     active=widget.initial?['ativo']!=false;
     final p=widget.initial?['permissoes'];
     if(p is List) selected=p.map((v)=>v.toString()).toSet();
@@ -120,7 +121,7 @@ class _RoleFormState extends State<RoleForm>{
         const SizedBox(height:12),
         DropdownButtonFormField<int>(initialValue:level,isExpanded:true,decoration:const InputDecoration(labelText:'Nível de acesso'),
           items:{...levels,level}.map((n)=>DropdownMenuItem(value:n,child:Text(n>=1&&n<=4?'$n — ${userRoles[n]}':'Nível $n'))).toList(),
-          onChanged:saving||!allowName||(existing&&widget.level!=1)?null:(v){if(v!=null)setState((){level=v;});}),
+          onChanged:saving||!allowName||widget.preferredLevel!=null||(existing&&widget.level!=1)?null:(v){if(v!=null)setState((){level=v;});}),
         if(existing) CheckboxListTile(contentPadding:EdgeInsets.zero,value:active,onChanged:widget.editable&&!saving?(v)=>setState((){active=v??true;}):null,title:const Text('Cargo ativo')),
         const SizedBox(height:12),
         const Text('Permissões adicionais do cargo. As permissões naturais do nível continuam válidas.'),
