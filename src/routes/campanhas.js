@@ -55,7 +55,7 @@ router.get('/', async (req, res) => {
 router.get('/opcoes', async (req, res) => {
   const u = req.usuario;
   const cidadeId = u.nivel === 1 ? id(req.query.cidade_id || u.cidade_id, 'Cidade', true) : u.cidade_id;
-  const cidades = (await db.query(`SELECT id, nome, estado, prazo_contato_dias FROM cidades
+  const cidades = (await db.query(`SELECT id, nome, pais, estado, prazo_contato_dias FROM cidades
     WHERE denominacao_id = $1 AND ($2::bigint IS NULL OR id = $2) ORDER BY nome`,
     [u.denominacao_id, u.nivel === 1 ? null : u.cidade_id])).rows;
   if (cidadeId && !cidades.some(c => String(c.id) === String(cidadeId))) throw erro(400, 'Cidade inválida.');
