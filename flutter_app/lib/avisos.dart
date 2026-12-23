@@ -15,12 +15,12 @@ class _AvisosDialogState extends State<AvisosDialog>{
   bool loading=true;
   List<Map<String,dynamic>> requests=[];
   String? requestError;
-  bool requestBusy=false;
+  bool requestBusy=false,requestLoading=false;
   bool get canReview=>!widget.delegated&&[1,2].contains(widget.level);
   Future<void> loadRequests()async{
-    if(!canReview)return;
-    setState(()=>requestError=null);
-    try{final r=await widget.request('/config/limpeza/solicitacoes','GET',null);if(mounted)setState(()=>requests=(r['solicitacoes'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)setState(()=>requestError=e.toString());}
+    if(!canReview||requestLoading)return;
+    setState((){requestError=null;requestLoading=true;});
+    try{final r=await widget.request('/config/limpeza/solicitacoes','GET',null);if(mounted)setState(()=>requests=(r['solicitacoes'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)setState(()=>requestError=e.toString());}finally{if(mounted)setState(()=>requestLoading=false);}
   }
   Future<void> decide(Map<String,dynamic> r,String decision)async{
     if(requestBusy)return;
@@ -58,7 +58,7 @@ class _AvisosDialogState extends State<AvisosDialog>{
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     const Text('Pendências e compromissos calculados com os registros atuais da sua área de acesso.'),
-    if(canReview)...[const SizedBox(height:10),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestError!=null)Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),for(final r in requests)requestCard(r)],
+    if(canReview)...[const SizedBox(height:10),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],if(!requestLoading&&requestError==null&&requests.isEmpty)const Text('Nenhuma solicitação de limpeza encontrada.'),for(final r in requests)requestCard(r)],
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading&&error==null&&data!=null)...[

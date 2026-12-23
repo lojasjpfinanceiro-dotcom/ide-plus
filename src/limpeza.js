@@ -154,4 +154,13 @@ async function decidirSolicitacao(u,id,decisao){
   await c.query('COMMIT');return {ok:true};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
-module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao};
+async function contarPendencias(u){
+ acessoSolicitacoes(u);
+ const {rows}=await db.query(`SELECT count(*)::int AS n FROM ide_limpeza_solicitacoes s
+ JOIN cidades c ON c.id=s.cidade_id AND c.denominacao_id=s.denominacao_id AND c.responsavel_id=s.pastor_id
+ JOIN usuarios g ON g.id=s.pastor_id AND g.denominacao_id=s.denominacao_id AND g.ativo AND g.nivel=2
+ LEFT JOIN ide_limpeza_autorizacao a ON a.denominacao_id=s.denominacao_id AND a.cidade_id=s.cidade_id AND a.solicitacao_id=s.id
+ WHERE s.denominacao_id=$1 AND (($2=1 AND s.estado='PENDENTE') OR ($2=2 AND s.pastor_id=$3 AND s.cidade_id=$4 AND s.estado='AUTORIZADA' AND a.usado_em IS NULL AND a.expira_em>NOW()))`,[u.denominacao_id,u.nivel,u.id,u.cidade_id]);
+ return {pendentes:rows[0].n};
+}
+module.exports={previa,executar,solicitarCidade,listarSolicitacoes,decidirSolicitacao,contarPendencias};

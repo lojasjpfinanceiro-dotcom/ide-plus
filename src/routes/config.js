@@ -16,6 +16,7 @@ const TIPOS = {
 
 router.get('/tipos', (req, res) => res.json(TIPOS));
 const limpeza=require('../limpeza');
+router.get('/limpeza/pendencias',exigirNivel(1,2),async(req,res)=>res.json(await limpeza.contarPendencias(req.usuario)));
 router.get('/limpeza/solicitacoes',exigirNivel(1,2),async(req,res)=>res.json(await limpeza.listarSolicitacoes(req.usuario)));
 router.post('/limpeza/solicitacoes',exigirNivel(2),async(req,res)=>res.json(await limpeza.solicitarCidade(req.usuario,req.body.motivo)));
 router.put('/limpeza/solicitacoes/:id',exigirNivel(1),async(req,res)=>res.json(await limpeza.decidirSolicitacao(req.usuario,req.params.id,req.body.decisao)));

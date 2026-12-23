@@ -209,7 +209,7 @@ class _PresidentialResetState extends State<PresidentialReset>{
  Future<void> solicitar()async{
   if(busy||motivo.text.trim().length<5)return;
   setState((){busy=true;error=null;notice=null;});
-  try{await widget.request('/config/limpeza/solicitacoes','POST',{'motivo':motivo.text.trim()});if(mounted)setState(()=>notice='Solicitação enviada ao sininho do pastor presidente. Aguarde a autorização.');}
+  try{final r=await widget.request('/config/limpeza/solicitacoes','POST',{'motivo':motivo.text.trim()});if(r['ok']!=true||r['id']==null||r['estado']!='PENDENTE')throw Exception('Envio não confirmado pelo servidor.');if(mounted)setState(()=>notice='Solicitação enviada ao sininho do pastor presidente. Aguarde a autorização.');}
   catch(e){if(mounted)setState(()=>error=e.toString());}
   finally{if(mounted)setState(()=>busy=false);}
  }

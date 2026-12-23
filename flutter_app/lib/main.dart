@@ -173,6 +173,20 @@ class _SessionPageState extends State<SessionPage> {
   bool get delegated => profile?['delegacao'] != null;
   bool switchingContext = false;
   bool openingNews = false;
+  Timer? approvalTimer;
+  int approvalCount=0;
+  bool approvalLoading=false;
+  String? approvalSession;
+  Future<void> refreshApprovals()async{
+    if(!mounted||profile==null||delegated||forcePassword||![1,2].contains(level))return;
+    final session=api.token;
+    if(approvalLoading&&approvalSession==session)return;
+    approvalLoading=true;approvalSession=session;
+    try{final r=await api.request('/config/limpeza/pendencias');if(mounted&&api.token==session)setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);}
+    catch(_){/* A central de avisos permite repetir a consulta e mostra o erro. */}
+    finally{if(approvalSession==session)approvalLoading=false;}
+  }
+  void startApprovalPolling(){approvalTimer?.cancel();approvalCount=0;approvalSession=null;approvalLoading=false;if(profile==null||delegated||forcePassword||![1,2].contains(level))return;unawaited(refreshApprovals());approvalTimer=Timer.periodic(const Duration(seconds:20),(_)=>refreshApprovals());}
   List<Map<String,dynamic>> get news => delegated ? [] : parseNews(profile?['novidades']);
   int get unreadNews => news.where((n)=>n['ciente_em']==null).length;
   bool newsFor(String route)=>news.any((n)=>n['rota']==route&&n['ciente_em']==null);
@@ -209,6 +223,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
+    approvalTimer?.cancel();
     devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
@@ -251,6 +266,7 @@ class _SessionPageState extends State<SessionPage> {
         profile = data;
         forcePassword = data['trocar_senha'] == true;
       });
+      startApprovalPolling();
       if (!forcePassword) unawaited(loadSummary());
     } on ApiFailure catch (e) {
       if (!mounted || api.token != session) return;
@@ -326,6 +342,7 @@ class _SessionPageState extends State<SessionPage> {
     finally{if(mounted)setState(()=>pushBusy=false);}
   }
   Future<void> signOut() async {
+    approvalTimer?.cancel();approvalCount=0;approvalSession=null;approvalLoading=false;
     if(delegated){await returnToPresident();return;}
     if(pushBusy)return;
     if(devicePush.enabled){
@@ -443,7 +460,9 @@ class _SessionPageState extends State<SessionPage> {
     if(profile==null||level<1||level>4)return;
     final session=api.token;
     final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(level:level,delegated:delegated,request:(path,method,body)=>api.request(path,method:method,body:body)));
-    if(!mounted||api.token!=session||target==null||profile==null)return;
+    if(!mounted||api.token!=session||profile==null)return;
+    unawaited(refreshApprovals());
+    if(target==null)return;
     if(target=='LIMPEZA'&&level==2&&!delegated){setState((){resetContextViews();settingsMode=true;});return;}
     setState((){
       avisosNavigation++;
@@ -500,6 +519,7 @@ class _SessionPageState extends State<SessionPage> {
         if(!mounted||api.token!=token)return;
         if(local['delegacao']==null)throw const ApiFailure('Contexto de gestão inválido.');
         setState((){profile=local;resetContextViews();});
+        startApprovalPolling();
         unawaited(loadSummary());
       }catch(e){if(api.token==token){api.token=session;presidentToken=null;}rethrow;}
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
@@ -579,7 +599,7 @@ class _SessionPageState extends State<SessionPage> {
     return Scaffold(
       appBar: AppBar(toolbarHeight:52,titleSpacing:8,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:Colors.white),title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início',maxLines:1,overflow:TextOverflow.ellipsis), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
-        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:const Icon(Icons.notifications_none)),
+        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:Badge(isLabelVisible:!delegated&&approvalCount>0,label:Text('$approvalCount'),child:Icon(approvalCount>0&&!delegated?Icons.notifications_active:Icons.notifications_none))),
         if(peopleMode||usersMode||rolesMode||structureMode||studyMode||campaignsMode||reportsMode||settingsMode||profileMode||followMode||vendorMode||agendaMode)IconButton(tooltip:'Início',onPressed:openHome,icon:const Icon(Icons.home_outlined)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
