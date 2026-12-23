@@ -76,13 +76,14 @@ class _VendorPageState extends State<VendorPage>{
       const Text('Denominações clientes, planos e recebíveis do IDE+.'),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
-        for(var i=0;i<4;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis','Auditoria'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
-        if(tab!=3)FilledButton.icon(onPressed:busy||loading?null:()=>edit(['cliente','plano','cobranca'][tab]),icon:const Icon(Icons.add),label:Text(['Novo cliente','Novo plano','Nova cobrança'][tab])),
+        for(var i=0;i<5;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis','Auditoria','Diagnóstico'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
+        if(tab<3)FilledButton.icon(onPressed:busy||loading?null:()=>edit(['cliente','plano','cobranca'][tab]),icon:const Icon(Icons.add),label:Text(['Novo cliente','Novo plano','Nova cobrança'][tab])),
         if(tab==2)OutlinedButton.icon(onPressed:busy||loading?null:generate,icon:const Icon(Icons.calendar_month_outlined),label:const Text('Gerar mensalidades')),
       ]),
       const SizedBox(height:12),
       if(tab==3)VendorAudit(request:widget.request),
-      if(tab!=3)...[
+      if(tab==4)VendorDiagnostics(request:widget.request),
+      if(tab<3)...[
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:'Buscar',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh)))),
       if(tab==2)...[
         const SizedBox(height:10),
@@ -329,4 +330,74 @@ class _VendorAuditState extends State<VendorAudit>{
     for(final r in rows)record(r),
     if(cursor!=null)OutlinedButton(onPressed:loading?null:()=>load(more:true),child:const Text('Carregar mais')),
   ]);
+}
+
+class VendorDiagnostics extends StatefulWidget {
+  const VendorDiagnostics({super.key,required this.request});
+  final UserRequest request;
+  @override
+  State<VendorDiagnostics> createState()=>_VendorDiagnosticsState();
+}
+class _VendorDiagnosticsState extends State<VendorDiagnostics>{
+  Map<String,dynamic>? result;
+  String? error;
+  bool loading=false;
+  int? roundTrip;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load()async{
+    if(loading)return;
+    setState((){loading=true;error=null;result=null;roundTrip=null;});
+    final watch=Stopwatch()..start();
+    try{
+      final r=await widget.request('/fornecedor/diagnostico','GET',null);
+      if(mounted)setState((){result=r;roundTrip=watch.elapsedMilliseconds;});
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Map<String,dynamic> section(String key){
+    final v=result?[key];
+    return v is Map?Map<String,dynamic>.from(v):{};
+  }
+  String elapsed(dynamic value){
+    final n=int.tryParse(value.toString());
+    if(n==null||n<0)return '—';
+    return '${n~/86400}d ${(n%86400)~/3600}h ${(n%3600)~/60}min';
+  }
+  Widget metric(String title,String detail,{bool? ok,IconData icon=Icons.info_outline}){
+    final color=ok==null?Theme.of(context).colorScheme.primary:ok?Colors.green.shade700:Theme.of(context).colorScheme.error;
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(ok==null?icon:ok?Icons.check_circle_outline:Icons.error_outline,color:color),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height:4),Text(detail),
+      ])),
+    ])));
+  }
+  @override
+  Widget build(BuildContext context){
+    final server=section('servidor'),bank=section('banco'),pool=section('conexoes'),mail=section('recuperacao');
+    final checked=DateTime.tryParse(result?['verificado_em']?.toString()??'')?.toLocal();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Central de diagnóstico',style:Theme.of(context).textTheme.titleLarge),
+      const Text('Consulta técnica do ambiente atual, exclusiva do fornecedor.'),
+      const SizedBox(height:12),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:loading?null:load,icon:const Icon(Icons.refresh),label:Text(loading?'Verificando…':'Verificar agora'))),
+      if(loading)const LinearProgressIndicator(),
+      if(error!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Text('Não foi possível consultar o diagnóstico. Verifique a conexão ou entre novamente.\n${error!}',style:TextStyle(color:Theme.of(context).colorScheme.error)))),
+      if(result!=null)...[
+        if(checked!=null)Text('Última verificação: ${vendorDate(checked.toIso8601String())} ${checked.hour.toString().padLeft(2,'0')}:${checked.minute.toString().padLeft(2,'0')}'),
+        metric('Servidor',server['ok']==true?'Respondendo · Versão: ${server['versao']??'—'}':'Estado não confirmado',ok:server['ok']==true),
+        metric('PostgreSQL',bank['ok']==true?'Conectado · ${bank['tempo_ms']??'—'} ms':'Falha na consulta de teste',ok:bank['ok']==true),
+        metric('Auditoria',bank['auditoria']==true?'Tabela de histórico encontrada':'Tabela não confirmada',ok:bank['ok']==true?bank['auditoria']==true:null),
+        metric('Recuperação de senha',mail['configurada']==true?'Variáveis configuradas. Entrega de e-mail ainda não testada.':'Configuração incompleta',ok:mail['configurada']==true?null:false,icon:Icons.mail_outline),
+        metric('Tempo de resposta','Dispositivo até API: ${roundTrip??'—'} ms\nProcessamento do diagnóstico: ${result!['tempo_ms']??'—'} ms',icon:Icons.speed),
+        metric('Conexões do processo','Total: ${pool['total']??'—'} · Ociosas: ${pool['ociosas']??'—'} · Aguardando: ${pool['aguardando']??'—'}',icon:Icons.storage),
+        metric('Recursos do servidor','Em execução: ${elapsed(server['uptime_seg'])}\nMemória do processo: ${server['memoria_rss_mb']??'—'} MB',icon:Icons.memory),
+      ],
+      const SizedBox(height:8),
+      const Text('Este painel não monitora continuamente o serviço. Se o servidor ou banco estiver totalmente indisponível, a própria consulta poderá falhar.'),
+    ]);
+  }
 }
