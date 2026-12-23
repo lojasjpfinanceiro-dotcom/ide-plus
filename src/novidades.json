@@ -1,5 +1,17 @@
 [
   {
+    "id": "usuarios-tabela-foto-20261223",
+    "data": "2026-12-23",
+    "titulo": "Cadastro geral em tabela com foto e CPF",
+    "modulo": "Usuários e equipes",
+    "rota": "usuarios",
+    "niveis": [
+      1
+    ],
+    "descricao": "A consulta geral apresenta uma linha por usuário, com foto, nome, CPF e demais dados disponíveis, inclusive endereço vinculado quando cadastrado.",
+    "como_usar": "Abra Usuários e equipes, escolha Cadastro geral da denominação, deslize para os lados e toque nos cabeçalhos para ordenar. Use o filtro CPF para conferir os cadastros incompletos."
+  },
+  {
     "id": "central-novidades-20261223",
     "data": "2026-12-23",
     "titulo": "Central de novidades",
