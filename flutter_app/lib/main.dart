@@ -510,7 +510,7 @@ class _SessionPageState extends State<SessionPage> {
     await loadProfile();
     if(mounted)setState(()=>switchingContext=false);
   }
-  Widget navigation({required bool desktop}) => SafeArea(child: ListTileTheme(dense:true,visualDensity:const VisualDensity(vertical:-1),contentPadding:const EdgeInsets.symmetric(horizontal:16),child:ListView(padding: EdgeInsets.zero, children: [
+  Widget navigation({required bool desktop}) => SafeArea(child: ListTileTheme(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:16),child:ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [const Expanded(child: Text('IDE+', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 25))), PhotoAvatar(photo: profile?['foto'], size: 38)]),
