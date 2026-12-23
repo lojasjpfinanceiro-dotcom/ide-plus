@@ -512,14 +512,17 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   }
   List<PopupMenuEntry<String>> actionItems(Map<String,dynamic> u,{bool includeView=true}){
     final allowed=managedUser(u)!=null;
+    final other=!ownAccount(u);
+    final canDisable=allowed&&other&&u['ativo']==true&&widget.request!=null;
     return [
       if(includeView)const PopupMenuItem(value:'view',child:Text('Visualizar')),
-      if(allowed&&widget.onEdit!=null)const PopupMenuItem(value:'edit',child:Text('Alterar')),
-      if(allowed&&!ownAccount(u)&&userLevel(u['nivel'])>1&&widget.onPermissions!=null)const PopupMenuItem(value:'permissions',child:Text('Permissões')),
-      if(allowed&&!ownAccount(u)&&u['ativo']==true&&widget.request!=null)...[
-        const PopupMenuItem(value:'deactivate',child:Text('Desativar')),
-        const PopupMenuItem(value:'remove',child:Text('Excluir acesso (preserva histórico)')),
-      ],
+      PopupMenuItem(value:'edit',enabled:allowed&&widget.onEdit!=null,child:const Text('Alterar dados')),
+      PopupMenuItem(value:'permissions',enabled:allowed&&other&&userLevel(u['nivel'])>1&&widget.onPermissions!=null,child:const Text('Alterar permissões')),
+      PopupMenuItem(value:'deactivate',enabled:canDisable,child:const Text('Desativar usuário')),
+      PopupMenuItem(value:'remove',enabled:canDisable,child:const Text('Excluir acesso (preserva histórico)')),
+      if(!allowed)const PopupMenuItem<String>(enabled:false,child:Text('Fora da sua responsabilidade direta. Utilize o perfil do gestor responsável.',style:TextStyle(fontSize:12))),
+      if(allowed&&!other)const PopupMenuItem<String>(enabled:false,child:Text('Sua própria conta não pode ser desativada ou excluída.',style:TextStyle(fontSize:12))),
+      if(allowed&&other&&u['ativo']!=true)const PopupMenuItem<String>(enabled:false,child:Text('Conta já inativa.',style:TextStyle(fontSize:12))),
     ];
   }
   void ficha(Map<String,dynamic> u){
@@ -534,7 +537,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
       Text('Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
-      const Text('Consulta dos níveis 1 a 5, sem alterar as responsabilidades de gestão.'),
+      const Text('Consulta dos níveis 1 a 5. As ações de gestão ficam habilitadas para contas sob sua responsabilidade direta; as demais são somente leitura.'),
       const SizedBox(height:12),
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
