@@ -42,10 +42,13 @@ router.get('/', async (req, res) => {
 });
 
 // Consulta administrativa somente leitura; não amplia o escopo de edição.
-router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
+router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
+  const eu=req.usuario;
+  if (!podeGerenciar(eu)) return res.status(403).json({erro:'Sem permissão para consultar usuários.'});
+  const e=eu.nivel===1 ? {sql:'u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5',params:[eu.denominacao_id]} : escopo(eu);
   res.set('Cache-Control','no-store');
   const {rows}=await db.query(`
-    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cpf,
+    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cpf,u.criado_por,
       u.fora_do_brasil,u.trocar_senha,
       COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
       EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
@@ -62,8 +65,8 @@ router.get('/cadastro-geral', exigirNivel(1), async (req,res) => {
       WHERE pe.denominacao_id=u.denominacao_id AND u.cpf IS NOT NULL
         AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf
       ORDER BY pe.id LIMIT 1) p ON TRUE
-    WHERE u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5 ORDER BY u.nome,u.id`,[req.usuario.denominacao_id]);
-  res.json(rows);
+    WHERE ${e.sql} ORDER BY u.nome,u.id`,e.params);
+  res.json(rows.map(({cpf,criado_por,...u})=>({...u,tem_cpf:!!cpf,cpf_mascarado:mascararCpf(cpf),cpf:eu.nivel===1||String(criado_por)===String(eu.id)?cpf:null})));
 });
 
 async function validar(req, dados, atual) {
