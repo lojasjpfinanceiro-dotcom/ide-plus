@@ -86,7 +86,7 @@ class CityFields extends StatefulWidget{
 }
 class _CityFieldsState extends State<CityFields>{
   String? country,state;
-  List<String> get countries=>widget.cities.map(cityCountry).toSet().toList()..sort((a,b)=>a=='Brasil'?-1:b=='Brasil'?1:a.compareTo(b));
+  List<String> get countries=>widget.cities.map(cityCountry).toSet().toList()..sort((a,b)=>a==b?0:a=='Brasil'?-1:b=='Brasil'?1:a.compareTo(b));
   List<String> get states=>widget.cities.where((r)=>cityCountry(r)==country).map(cityState).toSet().toList()..sort();
   List<Map<String,dynamic>> get cities=>widget.cities.where((r)=>cityCountry(r)==country&&cityState(r)==state).toList()..sort((a,b)=>geoSearch(a['nome'].toString()).compareTo(geoSearch(b['nome'].toString())));
   List<Map<String,dynamic>> rows(List<String> list)=>[for(final s in list){'id':s,'nome':s}];
