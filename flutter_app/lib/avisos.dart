@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'users.dart';
 
 class AvisosDialog extends StatefulWidget {
-  const AvisosDialog({super.key,required this.request});
+  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false});
+  final int level;
+  final bool delegated;
   final UserRequest request;
   @override
   State<AvisosDialog> createState()=>_AvisosDialogState();
@@ -11,9 +13,31 @@ class _AvisosDialogState extends State<AvisosDialog>{
   Map<String,dynamic>? data;
   String? error;
   bool loading=true;
+  List<Map<String,dynamic>> requests=[];
+  String? requestError;
+  bool requestBusy=false;
+  bool get canReview=>!widget.delegated&&[1,2].contains(widget.level);
+  Future<void> loadRequests()async{
+    if(!canReview)return;
+    setState(()=>requestError=null);
+    try{final r=await widget.request('/config/limpeza/solicitacoes','GET',null);if(mounted)setState(()=>requests=(r['solicitacoes'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)setState(()=>requestError=e.toString());}
+  }
+  Future<void> decide(Map<String,dynamic> r,String decision)async{
+    if(requestBusy)return;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(decision=='AUTORIZADA'?'Autorizar limpeza geral?':'Recusar solicitação?'),content:Text('Cidade: ${r['cidade']}. Nenhum dado será apagado por esta decisão.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+    if(!mounted||ok!=true)return;
+    setState(()=>requestBusy=true);
+    try{await widget.request('/config/limpeza/solicitacoes/${r['id']}','PUT',{'decisao':decision});await loadRequests();}catch(e){if(mounted)setState(()=>requestError=e.toString());}finally{if(mounted)setState(()=>requestBusy=false);}
+  }
+  Widget requestCard(Map<String,dynamic> r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('Limpeza geral · ${r['cidade']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${r['pastor']} · ${r['situacao']}'),Text(r['motivo'].toString()),
+    if(r['contagem'] is Map)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Registros previstos'),children:[for(final e in (r['contagem'] as Map).entries)Text('${e.key}: ${e.value}')]),
+    if(widget.level==1&&r['situacao']=='PENDENTE')Wrap(spacing:8,children:[OutlinedButton(onPressed:requestBusy?null:()=>decide(r,'RECUSADA'),child:const Text('Recusar')),FilledButton(onPressed:requestBusy?null:()=>decide(r,'AUTORIZADA'),child:const Text('Autorizar'))]),
+    if(widget.level==2&&r['situacao']=='AUTORIZADA')TextButton(onPressed:()=>Navigator.pop(context,'LIMPEZA'),child:const Text('Ir para limpeza')),
+  ])));
   int count(String key)=>int.tryParse(data?[key]?.toString()??'')??0;
   @override
-  void initState(){super.initState();load();}
+  void initState(){super.initState();load();loadRequests();}
   Future<void> load()async{
     setState((){loading=true;error=null;});
     try{final r=await widget.request('/acompanhamento/avisos','GET',null);if(mounted){setState(()=>data=r);}}
@@ -34,6 +58,7 @@ class _AvisosDialogState extends State<AvisosDialog>{
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     const Text('Pendências e compromissos calculados com os registros atuais da sua área de acesso.'),
+    if(canReview)...[const SizedBox(height:10),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestError!=null)Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),for(final r in requests)requestCard(r)],
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading&&error==null&&data!=null)...[
@@ -52,5 +77,5 @@ class _AvisosDialogState extends State<AvisosDialog>{
       aviso('aulas_proximas','Aulas dos próximos 7 dias','Aulas futuras já agendadas.','TURMAS',Icons.date_range_outlined),
       const Padding(padding:EdgeInsets.only(top:8),child:Text('Uma pessoa pode aparecer em mais de uma categoria. Os números não devem ser somados como pessoas únicas.')),
     ],
-  ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+  ]))),actions:[TextButton(onPressed:loading||requestBusy?null:(){load();loadRequests();},child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }

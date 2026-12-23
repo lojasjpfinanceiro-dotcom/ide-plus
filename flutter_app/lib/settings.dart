@@ -213,13 +213,21 @@ class PresidentialReset extends StatefulWidget{
  State<PresidentialReset> createState()=>_PresidentialResetState();
 }
 class _PresidentialResetState extends State<PresidentialReset>{
- final senha=TextEditingController(),confirmacao=TextEditingController();
+ final senha=TextEditingController(),confirmacao=TextEditingController(),motivo=TextEditingController();
+ String? notice;
  Map<String,dynamic>? preview;
  bool busy=false;
  String? error;
  bool get geral=>widget.mode=='GERAL';
  @override
- void dispose(){senha.dispose();confirmacao.dispose();super.dispose();}
+ void dispose(){senha.dispose();confirmacao.dispose();motivo.dispose();super.dispose();}
+ Future<void> solicitar()async{
+  if(busy||motivo.text.trim().length<5)return;
+  setState((){busy=true;error=null;notice=null;});
+  try{await widget.request('/config/limpeza/solicitacoes','POST',{'motivo':motivo.text.trim()});if(mounted)setState(()=>notice='Solicitação enviada ao sininho do pastor presidente. Aguarde a autorização.');}
+  catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
  Future<void> loadPreview()async{
   setState((){busy=true;error=null;});
   try{final r=await widget.request('/config/limpeza/previa','POST',{'modalidade':widget.mode});if(mounted)setState(()=>preview=r);}
@@ -240,6 +248,12 @@ class _PresidentialResetState extends State<PresidentialReset>{
  content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
  Text(geral?(widget.level==1?'Apaga a estrutura e os registros da denominação. Mantém seu acesso e a denominação.':'Apaga a estrutura e os registros da sua cidade mediante autorização. Mantém sua conta e a cidade.'):'Apaga somente seus registros operacionais não compartilhados. Não apaga trabalhos de subordinados, pessoas, turmas, campanhas ou cadastros vinculados.'),
  const Text('A operação é definitiva. Verifique se possui uma cópia de segurança.'),
+ if(geral&&widget.level==2&&preview==null)...[
+ const SizedBox(height:12),TextField(controller:motivo,maxLength:500,maxLines:2,enabled:!busy,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Motivo da solicitação')),
+ OutlinedButton.icon(onPressed:busy||motivo.text.trim().length<5?null:solicitar,icon:const Icon(Icons.send_outlined),label:const Text('Solicitar autorização')),
+ if(notice!=null)Text(notice!,style:const TextStyle(color:Colors.green)),
+ const Text('Após a aprovação, toque em Revisar registros para concluir com sua senha.'),
+ ],
  if(counts is Map)...[
  const Divider(),
  for(final e in counts.entries)Text('${e.key}: ${e.value}'),

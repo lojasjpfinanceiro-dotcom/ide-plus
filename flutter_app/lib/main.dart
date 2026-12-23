@@ -442,8 +442,9 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> openAvisos()async{
     if(profile==null||level<1||level>4)return;
     final session=api.token;
-    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));
+    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(level:level,delegated:delegated,request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||api.token!=session||target==null||profile==null)return;
+    if(target=='LIMPEZA'&&level==2&&!delegated){setState((){resetContextViews();settingsMode=true;});return;}
     setState((){
       avisosNavigation++;
       peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;reportsMode=false;settingsMode=false; auxiliaryMode=false;profileMode=false;vendorMode=false;

@@ -176,5 +176,18 @@
     ],
     "descricao": "Listas compactas com ações próximas ao registro. Opções próprias sem vínculos podem ser excluídas individualmente.",
     "como_usar": "Abra Cadastros auxiliares. Use a lixeira quando disponível. Opções vinculadas podem ser desativadas conforme as permissões."
+  },
+  {
+    "id": "autorizacao-sininho-20261223",
+    "data": "2026-12-23",
+    "titulo": "Autorização de limpeza pelo sininho",
+    "modulo": "Configurações",
+    "rota": "configuracoes",
+    "niveis": [
+      1,
+      2
+    ],
+    "descricao": "O pastor local solicita a limpeza geral com motivo. A presidência aprova ou recusa na Central de avisos. A aprovação não exclui dados.",
+    "como_usar": "O pastor local solicita em Configurações. O presidente abre o sino e decide. Após aprovação, o pastor local revisa os registros e confirma com sua senha."
   }
 ]

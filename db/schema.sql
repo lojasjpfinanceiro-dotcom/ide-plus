@@ -766,3 +766,11 @@ DO $$ BEGIN
   ALTER TABLE visitas ADD CONSTRAINT visitas_tipo_visita_id_fkey FOREIGN KEY (tipo_visita_id) REFERENCES config_itens(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
  END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS ide_limpeza_solicitacoes (
+ id UUID PRIMARY KEY, denominacao_id BIGINT NOT NULL, cidade_id BIGINT NOT NULL, pastor_id BIGINT NOT NULL,
+ motivo TEXT NOT NULL, contagem JSONB NOT NULL, estado TEXT NOT NULL DEFAULT 'PENDENTE' CHECK(estado IN ('PENDENTE','AUTORIZADA','RECUSADA')),
+ presidente_id BIGINT, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), decidido_em TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ide_limpeza_solicitacao_pendente ON ide_limpeza_solicitacoes(denominacao_id,cidade_id,pastor_id) WHERE estado='PENDENTE';
+ALTER TABLE ide_limpeza_autorizacao ADD COLUMN IF NOT EXISTS solicitacao_id UUID;
