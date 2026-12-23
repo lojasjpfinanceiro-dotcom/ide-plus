@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'geo_fields.dart';
 import 'users.dart';
 import 'study.dart' show studyRows,studyDate,isoDate;
 
@@ -43,7 +44,7 @@ class _TaskFormState extends State<TaskForm>{
  @override void initState(){super.initState();city=userId(widget.profile['cidade_id']);init();}
  @override void dispose(){title.dispose();description.dispose();super.dispose();}
  Future<void> init()async{
- try{if(userLevel(widget.profile['nivel'])==1){final r=await widget.read('/estrutura/cidades');if(mounted)setState(()=>cities=r);}if(city!=null){await options();}else if(mounted){setState(()=>loading=false);}}
+ try{{final r=await widget.read('/estrutura/cidades');if(mounted)setState(()=>cities=r);}if(city!=null){await options();}else if(mounted){setState(()=>loading=false);}}
  catch(e){if(mounted)setState((){error=e.toString();loading=false;});}
  }
  Future<void> options()async{
@@ -60,7 +61,7 @@ class _TaskFormState extends State<TaskForm>{
  }
  Widget select(String label,String? value,List<Map<String,dynamic>> rows,ValueChanged<String?> change)=>DropdownButtonFormField<String>(key:ValueKey('$label-$value'),initialValue:rows.any((r)=>userId(r['id'])==value)?value:null,isExpanded:true,decoration:InputDecoration(labelText:label),items:[for(final r in rows)DropdownMenuItem(value:userId(r['id']),child:Text(r['nome'].toString(),overflow:TextOverflow.ellipsis))],onChanged:busy?null:change);
  @override Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(title:const Text('Delegar tarefa'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
- if(userLevel(widget.profile['nivel'])==1)select('Cidade',city,cities,(v){setState(()=>city=v);if(v!=null)options();}),
+ CityFields(cities:cities,value:city,onChanged:userLevel(widget.profile['nivel'])==1&&!busy&&!loading?(v){setState((){city=v;responsible=null;people=[];});if(v!=null){options();}}:null),
  if(loading)const LinearProgressIndicator(),
  select('Responsável',responsible,people,(v)=>setState(()=>responsible=v)),
  TextField(controller:title,enabled:!busy,maxLength:160,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Título')),
