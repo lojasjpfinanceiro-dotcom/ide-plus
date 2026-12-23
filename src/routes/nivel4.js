@@ -19,8 +19,8 @@ async function carregarTurma(u, turmaId) {
        FROM turmas t
        LEFT JOIN congregacoes c ON c.id = t.congregacao_id
        LEFT JOIN curriculos cur ON cur.id = t.curriculo_id
-      WHERE t.id = $1 AND t.denominacao_id = $2 AND t.cidade_id = $3`,
-    [turmaId, u.denominacao_id, u.cidade_id]
+      WHERE t.id = $1 AND t.denominacao_id = $2 AND ($4 = 1 OR t.cidade_id = $3)`,
+    [turmaId, u.denominacao_id, u.cidade_id, u.nivel]
   )).rows[0];
   
   if (!turma) return null;
@@ -39,6 +39,7 @@ router.get('/turmas', async (req, res) => {
   const u = req.usuario;
   if (u.nivel > 4) return res.status(403).json({ erro: 'Acesso restrito.' });
   
+  if (u.nivel < 4 && !pode(u,'discipulado.turmas')) throw erro(403,'Sem permissão para consultar turmas.');
   const query = u.nivel === 4
     ? `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos
          FROM turmas t
@@ -53,11 +54,11 @@ router.get('/turmas', async (req, res) => {
          JOIN usuarios u ON u.id = t.professor_id
          JOIN curriculos cu ON cu.id = t.curriculo_id
          LEFT JOIN inscricoes_turma it ON it.turma_id = t.id AND it.status IN ('ATIVO','INSCRITO')
-        WHERE t.denominacao_id = $1 AND t.cidade_id = $2
+        WHERE t.denominacao_id = $1 AND ($3 = 1 OR t.cidade_id = $2)
         GROUP BY t.id, u.nome, cu.nome
         ORDER BY t.data_inicio DESC`;
   
-  const { rows } = await db.query(query, u.nivel === 4 ? [u.denominacao_id, u.cidade_id, u.id] : [u.denominacao_id, u.cidade_id]);
+  const { rows } = await db.query(query, u.nivel === 4 ? [u.denominacao_id, u.cidade_id, u.id] : [u.denominacao_id, u.cidade_id, u.nivel]);
   res.json({ turmas: rows });
 });
 
@@ -139,11 +140,11 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   
   const { rows } = await db.query(
     `SELECT it.id, p.nome, p.cpf, p.telefone, p.foto, it.status, it.presenca_total_aulas, it.nota_prova,
-            it.tentativas_prova, it.prova_concluida, it.data_conclusao,
+            it.tentativas_prova, it.prova_concluida, it.data_conclusao, it.encaminhado_batismo_em, p.status AS etapa_pessoa, p.id AS pessoa_id,
             (SELECT COUNT(*) FROM presenca_aulas pa 
              JOIN aulas_ministradas am ON am.id = pa.aula_id 
-             WHERE pa.inscricao_id = it.id AND pa.presente) AS presencas_confirmadas,
-            (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1) AS total_aulas_ministradas
+             WHERE pa.inscricao_id = it.id AND pa.presente AND am.professora_confirmou) AS presencas_confirmadas,
+            (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1 AND professora_confirmou) AS total_aulas_ministradas
        FROM inscricoes_turma it
        JOIN pessoas p ON p.id = it.pessoa_id
       WHERE it.turma_id = $1
@@ -229,14 +230,15 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   
   const { licao_id, modulo_id, data_aula, hora_inicio, hora_fim, tipo_aula, local, link_live } = req.body;
   
-  if (!licao_id || !modulo_id || !data_aula) 
-    return res.status(400).json({ erro: 'Informe lição, módulo e data.' });
+  if (!licao_id || !data_aula) return res.status(400).json({erro:'Informe aula e data.'});
+  const l = (await db.query(`SELECT l.modulo_id FROM licoes l JOIN modulos m ON m.id=l.modulo_id JOIN curriculos c ON c.id=m.curriculo_id WHERE l.id=$1 AND l.denominacao_id=$2 AND c.denominacao_id=$2 AND (c.cidade_id IS NULL OR c.cidade_id=$3) AND c.ativo AND NOT EXISTS (SELECT 1 FROM curriculo_desativados d WHERE d.curriculo_id=c.id AND d.cidade_id=$3)`,[licao_id,u.denominacao_id,turma.cidade_id])).rows[0];
+  if(!l) throw erro(400,'Aula indisponível para esta turma.');
   
   const { rows } = await db.query(
     `INSERT INTO aulas_ministradas (turma_id, licao_id, modulo_id, data_aula, hora_inicio, hora_fim, 
                                     tipo_aula, local, link_live, criado_por)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-    [turma.id, licao_id, modulo_id, data_aula, hora_inicio || null, hora_fim || null, 
+    [turma.id, licao_id, l.modulo_id, data_aula, hora_inicio || null, hora_fim || null, 
      tipo_aula || 'PRESENCIAL', local || null, link_live || null, u.id]
   );
   
@@ -490,7 +492,7 @@ router.get('/seed-test', async (req, res) => {
 router.get('/aulas/:id/presencas', async (req,res) => {
   const aula = (await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[id(req.params.id)])).rows[0];
   if (!aula || !(await carregarTurma(req.usuario,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente
+  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida
     FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
     LEFT JOIN presenca_aulas pa ON pa.inscricao_id=it.id AND pa.aula_id=$1
     WHERE it.turma_id=$2 AND it.status IN ('INSCRITO','ATIVO') ORDER BY p.nome`,[aula.id,aula.turma_id])).rows;
@@ -506,14 +508,37 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   const presencas=req.body.presencas;
   if (!Array.isArray(presencas) || !presencas.length || presencas.length>500) throw erro(400,'Chamada inválida.');
   const ids=presencas.map(x=>id(x.inscricao_id,'Aluno'));
-  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean')) throw erro(400,'Chamada inválida.');
+  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean' || (x.tarefa_concluida!==undefined && typeof x.tarefa_concluida!=='boolean'))) throw erro(400,'Chamada inválida.');
   await transacao(async client=>{
     const alunos=await client.query(`SELECT id FROM inscricoes_turma WHERE turma_id=$1 AND id=ANY($2::bigint[]) AND status IN ('ATIVO','INSCRITO')`,[aula.turma_id,ids]);
     if (alunos.rowCount!==ids.length) throw erro(400,'Há um aluno que não pertence a esta turma.');
-    for (const x of presencas) await client.query(`INSERT INTO presenca_aulas (aula_id,inscricao_id,presente) VALUES ($1,$2,$3)
-      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET presente=EXCLUDED.presente`,[aulaId,x.inscricao_id,x.presente]);
+    for (const x of presencas) await client.query(`INSERT INTO presenca_aulas (aula_id,inscricao_id,presente,tarefa_concluida) VALUES ($1,$2,$3,COALESCE($4::boolean,FALSE))
+      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET presente=EXCLUDED.presente,tarefa_concluida=COALESCE($4::boolean,presenca_aulas.tarefa_concluida)`,[aulaId,x.inscricao_id,x.presente,x.tarefa_concluida??null]);
     await client.query('UPDATE aulas_ministradas SET professora_confirmou=TRUE,data_confirmacao=NOW() WHERE id=$1',[aulaId]);
   });
   res.json({ok:true});
+});
+// Encaminhamento é uma recomendação; não altera o estado da pessoa para batizado.
+router.post('/turmas/:id/alunos/:aluno/encaminhar-batismo', async (req,res)=>{
+  const u=req.usuario, turma=await carregarTurma(u,req.params.id);
+  if(!turma) throw erro(404,'Turma não encontrada.');
+  if(u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Sem permissão.');
+  const resultado=await transacao(async client=>{
+    const a=(await client.query(`SELECT it.*,p.status AS etapa FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id WHERE it.id=$1 AND it.turma_id=$2 FOR UPDATE OF it,p`,[req.params.aluno,turma.id])).rows[0];
+    if(!a || !['INSCRITO','ATIVO','CONCLUIDO'].includes(a.status) || a.etapa!=='DISCIPULADO') throw erro(400,'Aluno deve estar em discipulado.');
+    const f=(await client.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER(WHERE pa.presente)::int AS presentes FROM aulas_ministradas am LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=$2 WHERE am.turma_id=$1 AND am.professora_confirmou`,[turma.id,a.id])).rows[0];
+    if(!f.total || f.presentes*100/f.total < turma.minimo_presenca) throw erro(400,'Frequência mínima ainda não atingida.');
+    if((await client.query('SELECT 1 FROM aulas_ministradas WHERE turma_id=$1 AND NOT professora_confirmou LIMIT 1',[turma.id])).rowCount) throw erro(400,'Ainda há aulas programadas sem confirmação.');
+    if(req.body.confirmar!==true) throw erro(400,'Confirme a conclusão e o encaminhamento.');
+    await client.query(`UPDATE inscricoes_turma SET status='CONCLUIDO',data_conclusao=COALESCE(data_conclusao,CURRENT_DATE),encaminhado_batismo_em=COALESCE(encaminhado_batismo_em,NOW()),encaminhado_batismo_por=COALESCE(encaminhado_batismo_por,$2) WHERE id=$1`,[a.id,u.id]);
+    return {ok:true};
+  });
+  res.json(resultado);
+});
+router.get('/encaminhados-batismo',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>3 || !pode(u,'discipulado.turmas')) throw erro(403,'Sem permissão.');
+  const {rows}=await db.query(`SELECT it.id,p.id AS pessoa_id,p.nome,p.status AS etapa,t.nome AS turma,it.encaminhado_batismo_em FROM inscricoes_turma it JOIN turmas t ON t.id=it.turma_id JOIN pessoas p ON p.id=it.pessoa_id WHERE t.denominacao_id=$1 AND ($3=1 OR t.cidade_id=$2) AND it.encaminhado_batismo_em IS NOT NULL AND p.status='DISCIPULADO' ORDER BY it.encaminhado_batismo_em DESC`,[u.denominacao_id,u.cidade_id,u.nivel]);
+  res.json({alunos:rows});
 });
 module.exports = router;
