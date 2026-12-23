@@ -5,8 +5,8 @@ import 'study.dart' show studyRows;
 const levelNames=['Fornecedor','Pastor presidente','Pastor local','Coordenador','Líder / equipe','Aluno / discípulo'];
 const levelDescriptions=['Clientes, planos e recebíveis. Conta comercial separada.','Estrutura da denominação, usuários, cargos, relatórios e planejamento.','Cidade, congregações, equipes e registro de batismo.','Organização de campanhas, turmas, responsáveis e acompanhamento.','Evangelismo, visitas, atividades e ensino conforme atribuições.','Aulas, materiais, presença, avaliações, comunicados e certificado pessoal.'];
 class SystemOverview extends StatefulWidget{
- const SystemOverview({super.key,required this.request,required this.read,required this.level});
- final UserRequest request;final UserList read;final int level;
+ const SystemOverview({super.key,required this.request,required this.read,required this.level,this.onOpen});
+ final UserRequest request;final UserList read;final int level;final ValueChanged<String>? onOpen;
  @override State<SystemOverview> createState()=>_SystemOverviewState();
 }
 class _SystemOverviewState extends State<SystemOverview>{
@@ -18,6 +18,15 @@ class _SystemOverviewState extends State<SystemOverview>{
  catch(e){if(mounted)setState(()=>error=e.toString());}
  finally{if(mounted)setState(()=>loading=false);}
  }
+ Widget modules(int level){
+ const groups=<int,Map<String,String>>{
+ 1:{'structure':'Estrutura','users':'Usuários','roles':'Cargos','settings':'Configurações','pastoral':'Painel estratégico e metas','reports':'Relatórios'},
+ 2:{'structure':'Congregações','people':'Pessoas e batismos','care':'Cuidado pastoral','reports':'Indicadores'},
+ 3:{'users':'Equipes','campaigns':'Campanhas','study':'Turmas e currículos','tasks':'Tarefas','agenda':'Agenda'},
+ 4:{'people':'Cadastro de pessoas','follow':'Acompanhamento e visitas','campaigns':'Evangelismo','study':'Aulas e avaliações','avisos':'Avisos'}
+ };
+ return Wrap(spacing:6,runSpacing:6,children:[for(final e in (groups[level]??{}).entries)OutlinedButton(onPressed:widget.onOpen==null?null:()=>widget.onOpen!(e.key),child:Text(e.value))]);
+ }
  @override Widget build(BuildContext context){
  final rows=studyRows(data['niveis']);
  return AlertDialog(title:const Text('Organograma e visão do sistema'),content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -25,10 +34,14 @@ class _SystemOverviewState extends State<SystemOverview>{
  if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),
  for(var i=0;i<6;i++)...[
  if(i>0)const Icon(Icons.arrow_downward),
- Card(child:ListTile(leading:CircleAvatar(child:Text('$i')),title:Text(levelNames[i]),subtitle:Text(levelDescriptions[i]+(widget.level==1&&i>0?'\nUsuários ativos: ${rows.where((r)=>r['nivel']==i).firstOrNull?['ativos']??'—'}':'')))),
+ Card(child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ ListTile(leading:CircleAvatar(child:Text('$i')),title:Text(levelNames[i]),subtitle:Text(levelDescriptions[i]+(widget.level==1&&i>0?'\nUsuários ativos: ${rows.where((r)=>r['nivel']==i).firstOrNull?['ativos']??'—'}':''))),
+ if(widget.level==1&&i>=1&&i<=4)modules(i),
+ if(widget.level==1&&i==5)FilledButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>StudentSupervision(request:widget.request,read:widget.read)),icon:const Icon(Icons.school_outlined),label:const Text('Supervisão de alunos')),
+ ]))),
  ],
  const Divider(),const Text('Jornada: evangelismo → cadastro → acompanhamento → matrícula → aulas e frequência → avaliação → conclusão → batismo registrado pelo responsável autorizado. Cuidado pastoral e retorno quando necessário.'),
- if(widget.level==1)FilledButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>StudentSupervision(request:widget.request,read:widget.read)),icon:const Icon(Icons.school_outlined),label:const Text('Supervisão do nível 5')),
+
  ]))),actions:[if(widget.level==1)TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
  }
 }

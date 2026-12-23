@@ -421,6 +421,22 @@ class _SessionPageState extends State<SessionPage> {
     if(target=='TAREFAS'){await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));return;}
     setState((){peopleMode=false;usersMode=false;rolesMode=false;structureMode=false;campaignsMode=false;settingsMode=false;profileMode=false;followMode=false;vendorMode=false;agendaMode=false;reportsMode=target=='RELATORIOS';studyMode=target=='DISCIPULADO';});
   }
+  Future<void> openSystemOverview()async{
+    final session=api.token;
+    final target=await showDialog<String>(context:context,builder:(ctx)=>SystemOverview(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,level:level,onOpen:(v)=>Navigator.pop(ctx,v)));
+    if(!mounted||api.token!=session||level!=1||target==null)return;
+    if(target=='pastoral'){await openPastoral();return;}
+    if(target=='avisos'){await openAvisos();return;}
+    if(target=='care'){await showDialog<void>(context:context,builder:(_)=>CareDialog(request:(path,method,body)=>api.request(path,method:method,body:body)));return;}
+    if(target=='tasks'){await showDialog<void>(context:context,builder:(_)=>TasksDialog(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,profile:profile!));return;}
+    setState((){
+      peopleMode=target=='people';usersMode=target=='users';rolesMode=target=='roles';structureMode=target=='structure';
+      studyMode=target=='study';campaignsMode=target=='campaigns';reportsMode=target=='reports';settingsMode=target=='settings';
+      followMode=target=='follow';agendaMode=target=='agenda';profileMode=false;vendorMode=false;
+      if(followMode){initialFollowFilter='PENDENTES';avisosNavigation++;}
+      if(agendaMode){initialAgendaToday=false;initialAgendaType='TODOS';avisosNavigation++;}
+    });
+  }
   Widget navigation({required bool desktop}) => SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
     Container(color: navy, padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -430,7 +446,7 @@ class _SessionPageState extends State<SessionPage> {
       const SizedBox(height: 4),
       if (level >= 0 && level < roles.length) Text(roles[level], style: const TextStyle(color: Colors.white70)),
     ])),
-    if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);showDialog<void>(context:context,builder:(_)=>SystemOverview(request:(path,method,body)=>api.request(path,method:method,body:body),read:api.readList,level:level));}),
+    if(level==0||level==1)ListTile(leading:const Icon(Icons.account_tree_outlined),title:const Text('Organograma e visão do sistema'),onTap:(){if(!desktop)Navigator.pop(context);openSystemOverview();}),
     if(level>=1&&DevicePush.supported) ListTile(leading:const Icon(Icons.notifications_active_outlined),title:Text(devicePush.enabled?'Desativar notificações':'Ativar notificações'),onTap:pushBusy?null:togglePush),
     if(level>=1&&level<=4) ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minha área de aluno'),onTap:() async {if(!desktop)Navigator.pop(context);await showDialog<void>(context:context,builder:(_)=>StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body)));}),
     ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Início'), selected: !peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode,
@@ -461,7 +477,7 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.bar_chart_outlined), title: const Text('Painel gerencial'), selected: reportsMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { reportsMode = true; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; settingsMode = false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('Configurações'), selected: settingsMode,
-      onTap: () { if (!desktop) Navigator.pop(context); setState(() { settingsMode = true; profileMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; }); }),
+      onTap: () { if (!desktop) Navigator.pop(context); setState(() { settingsMode = true; profileMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('Meu perfil'), selected: profileMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { profileMode = true; settingsMode = false; reportsMode = false; campaignsMode = false; studyMode = false; structureMode = false; rolesMode = false; peopleMode = false; usersMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     const Divider(),
@@ -504,6 +520,7 @@ class _SessionPageState extends State<SessionPage> {
             if (profile?['denominacao'] != null) Text('${profile!['denominacao']}'),
             if (profile?['cidade'] != null) Text('${profile!['cidade']}'),
             if(level>=1&&level<=3)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined),label:const Text('Guia de configuração inicial'))),
+            if(level==1)Padding(padding:const EdgeInsets.only(top:12),child:FilledButton.icon(onPressed:openSystemOverview,icon:const Icon(Icons.account_tree_outlined),label:const Text('Central de módulos e níveis'))),
             const SizedBox(height: 24),
             Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [
               const Text('Indicadores', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),

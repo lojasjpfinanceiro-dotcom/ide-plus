@@ -33,3 +33,6 @@ A rotina manual `node scripts/recuperar-fornecedor.js` exige as variáveis priva
 
 ## Recuperação por e-mail do nível 0
 No Render configure RESEND_API_KEY (chave privada de envio) e RECUPERACAO_EMAIL_DE (remetente de domínio verificado no Resend). JWT_SECRET deve ser forte e já configurado. Use o botão Esqueci a senha do fornecedor no login Flutter. Código de oito dígitos, 15 minutos de validade, cinco tentativas e intervalo de cinco minutos entre envios. A redefinição invalida as sessões anteriores do fornecedor. Não coloque chaves em commits. A rotina manual continua como contingência.
+
+### Central presidencial de módulos
+Na página inicial e no menu Organograma e visão do sistema, o nível 1 pode abrir os módulos organizados por níveis 1 a 4 e consultar a supervisão do nível 5. Os atalhos mantêm a identidade e as permissões do pastor presidente; não simulam contas de outros usuários. Nível 0 permanece isolado.
