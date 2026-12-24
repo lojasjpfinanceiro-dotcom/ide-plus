@@ -32,6 +32,14 @@ class _StudentAreaState extends State<StudentArea>{
     try{final r=await widget.request('/nivel4/comunicados','GET',null);if(mounted)setState(()=>unread=int.tryParse(r['nao_lidos'].toString()));}
     catch(_){if(mounted)setState(()=>unread=null);}
   }
+  Future<void> entrega(Map<String,dynamic> aula) async {
+    final resposta=await showDialog<String>(context:context,builder:(_)=>LessonDelivery(aula:aula));
+    if(!mounted||resposta==null)return;
+    try{
+      await widget.request('/nivel4/aluno/me/aulas/${aula['id']}/entrega','POST',{'matricula_id':aula['matricula_id'],'resposta':resposta});
+      if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Atividade enviada. Aguarde a validação do professor.')));await load();}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
   Future<void> inbox()async{
     await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request));
     if(mounted)await refreshUnread();
@@ -85,7 +93,7 @@ class _StudentAreaState extends State<StudentArea>{
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
-                ListTile(contentPadding:EdgeInsets.zero,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
+                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
             ]),
             ExpansionTile(initiallyExpanded:true,title:const Text('Minhas lições e materiais'),children:[
               for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
@@ -175,4 +183,27 @@ class _StudentNoticesState extends State<StudentNotices>{
     for(final r in rows)Card(child:ListTile(leading:Icon(icon(r['tipo'].toString())),title:Text(r['titulo']?.toString()??'Aviso'),subtitle:Text([r['turma'],r['data'],r['detalhe']].where((x)=>x!=null).join(' · ')),
       onTap:r['tipo']=='AULA'?null:()=>Navigator.pop(context,r),trailing:r['tipo']=='AULA'?null:const Icon(Icons.chevron_right))),
   ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+}
+
+class LessonDelivery extends StatefulWidget {
+  const LessonDelivery({super.key,required this.aula});
+  final Map<String,dynamic> aula;
+  @override
+  State<LessonDelivery> createState()=>_LessonDeliveryState();
+}
+class _LessonDeliveryState extends State<LessonDelivery>{
+  late final TextEditingController resposta=TextEditingController(text:widget.aula['entrega_resposta']?.toString()??'');
+  @override
+  void dispose(){resposta.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>AlertDialog(
+    title:Text(widget.aula['titulo']?.toString()??'Atividade da aula'),
+    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(widget.aula['tarefa']?.toString()??'Escreva um resumo do que aprendeu nesta aula.'),
+      if(widget.aula['entregue_em']!=null)const Text('Atividade já enviada. Você pode corrigir antes da confirmação da chamada.'),
+      TextField(controller:resposta,maxLength:10000,minLines:4,maxLines:8,decoration:const InputDecoration(labelText:'Minha resposta'),onChanged:(_)=>setState((){})),
+      const Text('A entrega não confirma automaticamente sua presença.'),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:resposta.text.trim().isEmpty?null:()=>Navigator.pop(context,resposta.text.trim()),child:const Text('Enviar atividade'))],
+  );
 }
