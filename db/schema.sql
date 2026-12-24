@@ -840,3 +840,16 @@ CREATE TABLE IF NOT EXISTS entregas_aula (
   entregue_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY(aula_id,inscricao_id)
 );
+
+-- Sessões temporárias de chamada e solicitações de presença.
+CREATE TABLE IF NOT EXISTS chamada_sessoes (
+ aula_id BIGINT PRIMARY KEY REFERENCES aulas_ministradas(id) ON DELETE CASCADE,
+ token VARCHAR(64) NOT NULL UNIQUE,
+ expira_em TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chamada_checkins (
+ aula_id BIGINT NOT NULL REFERENCES aulas_ministradas(id) ON DELETE CASCADE,
+ inscricao_id BIGINT NOT NULL REFERENCES inscricoes_turma(id) ON DELETE CASCADE,
+ registrado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(aula_id,inscricao_id)
+);
