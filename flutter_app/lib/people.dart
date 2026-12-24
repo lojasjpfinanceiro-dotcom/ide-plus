@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'geo_fields.dart';
+import 'offline_people.dart';
 import 'quick_create.dart';
 import 'users.dart' show UserRequest,userId;
 import 'photos.dart';
@@ -25,7 +26,8 @@ const baptismStages={'EM_FORMACAO':'Em formação','AGUARDANDO':'Aguardando aval
 
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.read, required this.save, required this.profile,
-    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action,this.request,this.initialStatus='',this.quickCreate=false});
+    required this.canCreate, required this.onChanged, this.readDetail, this.edit, this.canEdit = false, this.action,this.request,this.initialStatus='',this.quickCreate=false,this.offline});
+  final OfflinePeople? offline;
   final String initialStatus;
   final bool quickCreate;
   final ReadList read;
@@ -68,9 +70,15 @@ class _PeoplePageState extends State<PeoplePage> {
   }
 
   Future<void> create() async {
+    final offline=widget.offline;
+    final useOffline=offline!=null&&offline.active&&offline.ready;
     final saved = await showDialog<bool>(context: context, barrierDismissible: false,
-      builder: (_) => PersonForm(read: widget.read, save: widget.save, profile: widget.profile,request:widget.request));
+      builder: (_) => PersonForm(read: useOffline?offline.readOptions:widget.read, save: useOffline?offline.save:widget.save, profile: widget.profile,request:useOffline?null:widget.request,localRegistration:useOffline));
     if (!mounted || saved != true) return;
+    if(useOffline){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Cadastro salvo no dispositivo. Envio automático quando houver conexão.')));
+      if(!offline.online)return;
+    }
     widget.onChanged();
     await load();
   }
@@ -103,6 +111,12 @@ class _PeoplePageState extends State<PeoplePage> {
       Text('Pessoas', style: Theme.of(context).textTheme.headlineSmall),
       if (widget.canCreate) FilledButton.icon(onPressed: create, icon: const Icon(Icons.person_add_alt), label: const Text('Cadastrar convertido')),
     ]),
+    if(widget.offline!=null)Padding(padding:const EdgeInsets.only(top:8),child:Card(child:ListTile(
+      leading:Icon(widget.offline!.online?Icons.cloud_upload_outlined:Icons.cloud_off_outlined),
+      title:Text(widget.offline!.ready?(widget.offline!.online?'Cadastro offline preparado':'Sem conexão · cadastro offline disponível'):'Preparando cadastro offline'),
+      subtitle:Text('${widget.offline!.pending} cadastro(s) pendente(s)${widget.offline!.issue==null?'':'\n${widget.offline!.issue}'}'),
+      trailing:IconButton(onPressed:widget.offline!.syncing?null:()=>widget.offline!.refresh(),tooltip:'Atualizar / sincronizar',icon:const Icon(Icons.sync)),
+    ))),
     const SizedBox(height: 16),
     TextField(controller: search, onSubmitted: (_) => load(), textInputAction: TextInputAction.search,
       decoration: InputDecoration(labelText: 'Nome, telefone ou CPF', prefixIcon: const Icon(Icons.search),
@@ -131,7 +145,8 @@ class _PeoplePageState extends State<PeoplePage> {
 }
 
 class PersonForm extends StatefulWidget {
-  const PersonForm({super.key, required this.read, required this.save, required this.profile, this.initial,this.request});
+  const PersonForm({super.key, required this.read, required this.save, required this.profile, this.initial,this.request,this.localRegistration=false});
+  final bool localRegistration;
   final ReadList read;
   final SavePerson save;
   final UserRequest? request;
@@ -276,6 +291,7 @@ class _PersonFormState extends State<PersonForm> {
     insetPadding: EdgeInsets.symmetric(horizontal: 16, vertical: MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 24),
     scrollable: true,
     content: SizedBox(width: 520, child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if(widget.localRegistration)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Cadastro salvo no dispositivo e sincronizado automaticamente. Autorize o uso dos dados antes de salvar.')),
       if (loading) const LinearProgressIndicator(),
       const Align(alignment:Alignment.centerLeft,child:Text('Cidade onde vai congregar',style:TextStyle(fontWeight:FontWeight.bold))),
       CityFields(cities:cities,value:city,onChanged:widget.initial==null&&!saving&&!loading?selectCity:null),
