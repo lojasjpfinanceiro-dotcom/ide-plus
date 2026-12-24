@@ -103,7 +103,7 @@ class _StudyPageState extends State<StudyPage>{
     final visible=classes.where((c)=>closed(c)==closedClassFilter);
     final theme=Theme.of(context);
     const labels=['Visão geral','Biblioteca','Programações','Turmas abertas','Turmas encerradas','Meu painel'];
-    const icons=[Icons.dashboard_outlined,Icons.library_books_outlined,Icons.menu_book_outlined,Icons.groups_outlined,Icons.archive_outlined,Icons.fact_check_outlined];
+
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
       const Text('Da conversão ao batismo • ensino e acompanhamento'),
@@ -123,7 +123,7 @@ class _StudyPageState extends State<StudyPage>{
           const SizedBox(height:12),
           LayoutBuilder(builder:(context,c)=>Wrap(spacing:8,runSpacing:8,children:[
             for(final m in [(classes.where((c)=>!closed(c)).length,'Turmas abertas',3,Color(0xFF176B42)),(classes.where(closed).length,'Turmas encerradas',4,Color(0xFF536477)),(programs.length,'Programações',2,Color(0xFF6542A6)),(library.fold<int>(0,(n,c)=>n+(int.tryParse(c['licoes'].toString())??0)),'Aulas avulsas',1,Color(0xFF175DA8))])
-              SizedBox(width:(c.maxWidth-8)/2,child:Card(color:m.$4.withOpacity(.09),child:ListTile(title:Text(m.$1.toString(),style:TextStyle(fontSize:25,fontWeight:FontWeight.bold,color:m.$4)),subtitle:Text(m.$2),onTap:()=>setState(()=>section=m.$3)))),
+              SizedBox(width:(c.maxWidth-8)/2,child:Card(color:m.$4.withValues(alpha:.09),child:ListTile(title:Text(m.$1.toString(),style:TextStyle(fontSize:25,fontWeight:FontWeight.bold,color:m.$4)),subtitle:Text(m.$2),onTap:()=>setState(()=>section=m.$3)))),
           ])),
           const SizedBox(height:12),
           FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xFF176B42)),onPressed:()=>setState(()=>section=5),icon:const Icon(Icons.fact_check_outlined),label:const Text('Aulas e chamadas • Meu painel')),
@@ -140,7 +140,7 @@ class _StudyPageState extends State<StudyPage>{
             (6,'Acompanhar alunos','Na turma, consulte frequência, desempenho e diário.',Icons.bar_chart,Color(0xFF956000),3,'Consultar frequência'),
             (7,'Concluir discipulado','Confira avaliações e resultados antes de encerrar a turma.',Icons.school_outlined,Color(0xFF175DA8),3,'Revisar turma'),
             (8,'Encaminhar ao batismo','Consulte as turmas encerradas e solicite o registro ao pastor responsável. O batismo não é automático.',Icons.water_drop_outlined,Color(0xFF087C83),4,'Ver turmas encerradas'),
-          ]) Card(color:step.$5.withOpacity(.07),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          ]) Card(color:step.$5.withValues(alpha:.07),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Row(children:[CircleAvatar(backgroundColor:step.$5,foregroundColor:Colors.white,child:Text(step.$1.toString())),const SizedBox(width:10),Expanded(child:Text(step.$2,style:TextStyle(fontSize:17,fontWeight:FontWeight.bold,color:step.$5))),Icon(step.$4,color:step.$5)]),
             const SizedBox(height:8),Text(step.$3),const SizedBox(height:8),
             OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:step.$5),onPressed:()=>setState(()=>section=step.$6),icon:Icon(step.$4),label:Text(step.$7)),
