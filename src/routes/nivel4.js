@@ -259,10 +259,12 @@ router.post('/aulas/:id/confirmar', async (req, res) => {
   const turma = await carregarTurma(u, aula.turma_id);
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
   
-  await db.query(
-    `UPDATE aulas_ministradas SET professora_confirmou = TRUE, data_confirmacao = NOW() WHERE id = $1`,
+  if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Sem permissão para confirmar aula.');
+  const confirmada=await db.query(
+    `UPDATE aulas_ministradas SET professora_confirmou = TRUE, data_confirmacao = NOW() WHERE id = $1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date RETURNING id`,
     [aula.id]
   );
+  if (!confirmada.rowCount) throw erro(400,'Não é possível confirmar uma aula futura.');
   
   res.json({ ok: true });
 });
@@ -280,6 +282,9 @@ router.post('/aulas/:id/presenca', async (req, res) => {
   const turma = await carregarTurma(u, aula.turma_id);
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
 
+  if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Sem permissão para registrar presença.');
+  if (typeof presente !== 'boolean') throw erro(400,'Informe presença ou falta.');
+  if (!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aula.id])).rowCount) throw erro(400,'Não é possível registrar presença em aula futura.');
   if (!(await db.query('SELECT 1 FROM inscricoes_turma WHERE id=$1 AND turma_id=$2', [inscricao_id,turma.id])).rowCount)
     return res.status(400).json({ erro: 'Aluno de outra turma.' });
   try {
@@ -528,8 +533,7 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   const u=req.usuario,aulaId=id(req.params.id);
   const aula=(await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[aulaId])).rows[0];
   if (!aula || !(await carregarTurma(u,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
-  if (aula.data_aula>hoje) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
+  if (!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aulaId])).rowCount) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
   if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Você não tem permissão para registrar a chamada.');
   const presencas=req.body.presencas;
   if (!Array.isArray(presencas) || !presencas.length || presencas.length>500) throw erro(400,'Chamada inválida.');
@@ -555,6 +559,8 @@ router.post('/turmas/:id/alunos/:aluno/encaminhar-batismo', async (req,res)=>{
     const f=(await client.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER(WHERE pa.presente)::int AS presentes FROM aulas_ministradas am LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=$2 WHERE am.turma_id=$1 AND am.professora_confirmou`,[turma.id,a.id])).rows[0];
     if(!f.total || f.presentes*100/f.total < turma.minimo_presenca) throw erro(400,'Frequência mínima ainda não atingida.');
     if((await client.query('SELECT 1 FROM aulas_ministradas WHERE turma_id=$1 AND NOT professora_confirmou LIMIT 1',[turma.id])).rowCount) throw erro(400,'Ainda há aulas programadas sem confirmação.');
+    if((await client.query("SELECT 1 FROM aulas_ministradas WHERE turma_id=$1 AND data_aula > (NOW() AT TIME ZONE 'America/Recife')::date LIMIT 1",[turma.id])).rowCount) throw erro(400,'Ainda existem aulas com data futura.');
+    if((await client.query('SELECT 1 FROM aulas_ministradas am LEFT JOIN presenca_aulas pa ON pa.aula_id=am.id AND pa.inscricao_id=$2 WHERE am.turma_id=$1 AND am.professora_confirmou AND pa.presente IS NULL LIMIT 1',[turma.id,a.id])).rowCount) throw erro(400,'Registre presença ou falta do aluno em todas as aulas ministradas.');
     if(req.body.confirmar!==true) throw erro(400,'Confirme a conclusão e o encaminhamento.');
     await client.query(`UPDATE inscricoes_turma SET status='CONCLUIDO',data_conclusao=COALESCE(data_conclusao,CURRENT_DATE),encaminhado_batismo_em=COALESCE(encaminhado_batismo_em,NOW()),encaminhado_batismo_por=COALESCE(encaminhado_batismo_por,$2) WHERE id=$1`,[a.id,u.id]);
     return {ok:true};
