@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'materials.dart';
@@ -10,7 +9,7 @@ List<Map<String,String>> parseProgramOutline(String text) {
   for(final raw in text.split(RegExp(r'\r?\n'))){
     var line=raw.replaceFirst(RegExp(r'^\uFEFF'),'').trim();
     if(line.isEmpty)continue;
-    line=line.replaceFirst(RegExp(r'^(?:(?:aula|lição|licao|capítulo|capitulo)\s+)?\d+\s*[.)\-–—:]\s*',caseSensitive:false),'').trim();
+    line=line.replaceFirst(RegExp(r'^(?:(?:aula|lição|licao|capítulo|capitulo)\s+)?\d+\s*[.)–—:\-]\s*',caseSensitive:false),'').trim();
     line=line.replaceFirst(RegExp(r'^[-•]\s+'),'').trim();
     final separator=line.indexOf('|');
     final title=(separator<0?line:line.substring(0,separator)).trim();
@@ -105,11 +104,11 @@ class _ProgramImportDialogState extends State<ProgramImportDialog>{
       step('3','Conferir antes de importar'),
       OutlinedButton.icon(onPressed:busy?null:review,icon:const Icon(Icons.fact_check_outlined),label:const Text('Conferir aulas')),
       if(reviewed)...[
-        Text('Serão criadas '+lessons.length.toString()+' aulas.',style:const TextStyle(color:Color(0xFF176B42),fontWeight:FontWeight.bold)),
+        Text('Serão criadas ${lessons.length} aulas.',style:const TextStyle(color:Color(0xFF176B42),fontWeight:FontWeight.bold)),
         for(var i=0;i<lessons.length;i++)ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:CircleAvatar(radius:13,child:Text((i+1).toString())),title:Text(lessons[i]['titulo']!),subtitle:lessons[i]['resumo']!.isEmpty?null:Text(lessons[i]['resumo']!,maxLines:2,overflow:TextOverflow.ellipsis)),
       ],
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     ]))),
-    actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton.icon(onPressed:busy||!reviewed?null:save,icon:const Icon(Icons.save_outlined),label:Text(reviewed?'Importar '+lessons.length.toString()+' aulas':'Importar'))],
+    actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton.icon(onPressed:busy||!reviewed?null:save,icon:const Icon(Icons.save_outlined),label:Text(reviewed?'Importar ${lessons.length} aulas':'Importar'))],
   ));
 }
