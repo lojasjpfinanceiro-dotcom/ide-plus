@@ -181,7 +181,9 @@ router.post('/:id/status', async (req, res) => {
     await registrar(status === 'VOLTOU' ? (p.etapa_antes_afastar || 'CONVERTIDO') : status);
     return { ok: true };
   }
-  if (!['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO'].includes(status)) throw erro(400,'Etapa inválida.');
+  if(status==='DISCIPULADO')throw erro(400,'O discipulado começa automaticamente pela matrícula em uma turma.');
+  if(status==='CONVERTIDO'&&p.status==='DISCIPULADO')throw erro(400,'Gerencie a matrícula no módulo de discipulado.');
+  if (!['CONVERTIDO','BATIZADO','AFASTADO'].includes(status)) throw erro(400,'Etapa inválida.');
 
   if(p.status==='AFASTADO'&&status!=='AFASTADO')throw erro(400,'Registre o retorno antes de alterar a etapa.');
   if (status === 'AFASTADO') {
