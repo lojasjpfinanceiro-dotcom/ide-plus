@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'people.dart';
+import 'offline_people.dart';
 import 'users.dart';
 import 'roles.dart';
 import 'structure.dart';
@@ -162,6 +163,23 @@ class SessionPage extends StatefulWidget {
 class _SessionPageState extends State<SessionPage> {
   late final IdeApi api = widget.api ?? IdeApi();
   final devicePush=DevicePush();
+  OfflinePeople? offlinePeople;
+  void stopOffline(){offlinePeople?.dispose();offlinePeople=null;}
+  void prepareOffline(){
+    stopOffline();
+    final p=profile,session=api.token;
+    if(p==null||session==null||forcePassword||delegated||!canCreatePeople||level<1||level>4||p['id']==null||p['denominacao_id']==null)return;
+    final service=OfflinePeople(scope:'${p['denominacao_id']}_${p['id']}',
+      isCurrent:()=>mounted&&api.token==session&&!delegated,
+      isNetworkError:(e)=>e is ApiFailure&&(e.status==null||e.status==502||e.status==503||e.status==504),
+      request:(path,method,body){
+        if(api.token!=session)throw const ApiFailure('Sessão alterada.',401);
+        return api.request(path,method:method,body:body);
+      });
+    offlinePeople=service;
+    service.addListener((){if(mounted&&offlinePeople==service)setState((){});});
+    unawaited(service.start());
+  }
   bool pushBusy=false;
   final login = TextEditingController();
   final password = TextEditingController();
@@ -241,6 +259,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void dispose() {
     approvalGeneration++;cancelApprovalRetry();approvalUpdates.dispose();
+    stopOffline();
     devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
@@ -283,6 +302,7 @@ class _SessionPageState extends State<SessionPage> {
         profile = data;
         forcePassword = data['trocar_senha'] == true;
       });
+      prepareOffline();
       startApprovalPolling();
       if (!forcePassword) unawaited(loadSummary());
     } on ApiFailure catch (e) {
@@ -370,6 +390,7 @@ class _SessionPageState extends State<SessionPage> {
       setState(()=>pushBusy=false);
     }
     sessionGeneration++;
+    stopOffline();
     api.token = null;
     presidentToken = null;
     password.clear();
@@ -538,6 +559,7 @@ class _SessionPageState extends State<SessionPage> {
         final local=await api.request('/auth/me');
         if(!mounted||api.token!=token)return;
         if(local['delegacao']==null)throw const ApiFailure('Contexto de gestão inválido.');
+        stopOffline();
         setState((){profile=local;resetContextViews();});
         startApprovalPolling();
         unawaited(loadSummary());
@@ -618,6 +640,7 @@ class _SessionPageState extends State<SessionPage> {
          ('Convertidos no mês', f?['convertidos_mes'], Icons.person_add_alt), ('Batizados no mês', f?['batizados_mes'], Icons.water_drop)];
     return Scaffold(
       appBar: AppBar(toolbarHeight:52,titleSpacing:8,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:Colors.white),title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início',maxLines:1,overflow:TextOverflow.ellipsis), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
+        if(offlinePeople!=null)IconButton(tooltip:offlinePeople!.online?'Cadastros pendentes: ${offlinePeople!.pending}':'Sem conexão · ${offlinePeople!.pending} cadastros pendentes',onPressed:()=>offlinePeople?.sync(),icon:Badge(isLabelVisible:offlinePeople!.pending>0,label:Text('${offlinePeople!.pending}'),child:Icon(offlinePeople!.online?Icons.cloud_upload_outlined:Icons.cloud_off_outlined))),
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
         if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:Badge(isLabelVisible:!delegated&&approvalCount>0,label:Text('$approvalCount'),child:Icon(approvalCount>0&&!delegated?Icons.notifications_active:Icons.notifications_none))),
         if(peopleMode||usersMode||rolesMode||structureMode||studyMode||campaignsMode||reportsMode||settingsMode||profileMode||followMode||vendorMode||agendaMode)IconButton(tooltip:'Início',onPressed:openHome,icon:const Icon(Icons.home_outlined)),
@@ -629,7 +652,7 @@ class _SessionPageState extends State<SessionPage> {
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : peopleMode ? PeoplePage(key:ValueKey('people-$avisosNavigation'),initialStatus:initialPeopleStatus,quickCreate:quickPerson,
-          read: api.readList, profile: profile!, canCreate: canCreatePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
+          read: api.readList, profile: profile!, canCreate: canCreatePeople,offline:offlinePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
           canEdit: level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.editar')),
