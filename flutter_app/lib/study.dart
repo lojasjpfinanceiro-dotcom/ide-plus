@@ -6,6 +6,7 @@ import 'users.dart';
 import 'communication.dart';
 import 'materials.dart';
 import 'assessments.dart';
+import 'program_import.dart';
 
 List<Map<String,dynamic>> studyRows(dynamic raw) => raw is List ? raw.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList() : [];
 String studyDate(dynamic d) => d?.toString().split('T').first ?? '—';
@@ -65,6 +66,23 @@ class _StudyPageState extends State<StudyPage>{
   }
   Future<void> importLessons()async{
     if(loading)return;
+    final choice=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Importar programação de discipulado'),
+      content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(leading:const Icon(Icons.picture_as_pdf_outlined,color:Color(0xFFB42318)),title:const Text('PDF ou caderno próprio'),subtitle:const Text('Anexar o material e conferir o sumário das aulas.'),onTap:()=>Navigator.pop(ctx,'arquivo')),
+        ListTile(leading:const Icon(Icons.description_outlined,color:Color(0xFF175DA8)),title:const Text('Arquivo de texto ou sumário'),subtitle:const Text('Importar TXT ou colar a relação de aulas.'),onTap:()=>Navigator.pop(ctx,'texto')),
+        ListTile(leading:const Icon(Icons.auto_stories_outlined,color:Color(0xFF176B42)),title:const Text('Modelo pronto IDE+'),subtitle:const Text('Discipulado da conversão ao batismo — 8 aulas.'),onTap:()=>Navigator.pop(ctx,'modelo')),
+      ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))]));
+    if(!mounted||choice==null)return;
+    if(choice!='modelo'){
+      final imported=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,builder:(_)=>ProgramImportDialog(request:widget.request,upload:widget.upload,materialMode:choice=='arquivo'));
+      if(!mounted||imported==null)return;
+      await reload();
+      if(mounted){setState(()=>section=2);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Aulas importadas: '+imported['importadas'].toString())));
+        if(imported['id']!=null)await openCurriculum({'id':imported['id']});
+      }
+      return;
+    }
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Importar programação pronta'),content:const Text('Discipulado — da conversão ao batismo\n\n1. Salvação pela graça\n2. Arrependimento e nova vida\n3. A Palavra de Deus\n4. Oração\n5. Perdão\n6. Comunhão e igreja\n7. O Espírito Santo\n8. Batismo nas águas'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Importar 8 aulas'))]));
     if(!mounted||ok!=true)return;
     setState((){loading=true;error=null;});
@@ -161,7 +179,7 @@ class _StudyPageState extends State<StudyPage>{
           Text(section==1?'Aulas avulsas para consulta e edição.':'Sequências de ensino utilizadas pelas turmas.'),
           if(canCreate)Wrap(spacing:8,runSpacing:8,children:[
             if(section==1)FilledButton.icon(onPressed:newLesson,icon:const Icon(Icons.add),label:const Text('Nova aula')),
-            if(section==2)...[FilledButton.icon(onPressed:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Nova programação')),OutlinedButton.icon(onPressed:importLessons,icon:const Icon(Icons.library_add_outlined),label:const Text('Importar aulas prontas'))],
+            if(section==2)...[FilledButton.icon(onPressed:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Nova programação')),OutlinedButton.icon(onPressed:importLessons,icon:const Icon(Icons.library_add_outlined),label:const Text('Importar programação'))],
           ]),
           if((section==1?library:programs).isEmpty)const Text('Nenhum conteúdo nesta área.'),
           for(final c in (section==1?library:programs))Card(child:ListTile(leading:const Icon(Icons.menu_book_outlined),title:Text(c['nome']?.toString()??'Programação'),

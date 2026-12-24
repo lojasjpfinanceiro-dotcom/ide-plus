@@ -245,6 +245,41 @@ async function dadosLicao(u, b, atual = {}) {
   };
 }
 
+// Importação conferida pelo usuário. O material original é compartilhado pelas aulas.
+router.post('/biblioteca/importar-programacao',async(req,res)=>{
+ const u=req.usuario;
+ if(!podeCriar(u))return negar(res,'Sem permissão para importar programações.');
+ const b=req.body||{}, nome=typeof b.nome==='string'?b.nome.trim():'';
+ if(!nome||nome.length>160)return res.status(400).json({erro:'Informe o nome da programação (até 160 caracteres).'});
+ if(!Array.isArray(b.aulas)||b.aulas.length<1||b.aulas.length>100)return res.status(400).json({erro:'Informe de 1 a 100 aulas.'});
+ const aulas=b.aulas.map(a=>({titulo:typeof a?.titulo==='string'?a.titulo.trim():'',resumo:typeof a?.resumo==='string'?a.resumo.trim():''}));
+ if(aulas.some(a=>!a.titulo||a.titulo.length>160||a.resumo.length>10000))return res.status(400).json({erro:'Revise os temas (até 160 caracteres) e textos das aulas (até 10.000 caracteres).'});
+ const arquivo=b.arquivo_id==null?null:String(b.arquivo_id);
+ if(arquivo!==null&&!/^[1-9][0-9]*$/.test(arquivo))return res.status(400).json({erro:'Material inválido.'});
+ const cidade=u.nivel===1?null:u.cidade_id;
+ const erro=(status,message)=>Object.assign(new Error(message),{status});
+ const resultado=await transacao(async c=>{
+   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ide-importacao:'+u.denominacao_id+':'+cidade]);
+   if((await c.query('SELECT 1 FROM curriculos WHERE denominacao_id=$1 AND cidade_id IS NOT DISTINCT FROM $2 AND lower(btrim(nome))=lower(btrim($3))',[u.denominacao_id,cidade,nome])).rowCount)
+     throw erro(409,'Já existe uma programação com este nome. Escolha outro nome ou altere a existente.');
+   let material=null;
+   if(arquivo){
+     material=(await c.query('SELECT id,nome,tipo FROM arquivos WHERE id=$1 AND denominacao_id=$2 AND criado_por=$3',[arquivo,u.denominacao_id,u.id])).rows[0];
+     if(!material||!TIPOS_ARQUIVO.includes(material.tipo))throw erro(400,'Material não encontrado ou não autorizado.');
+   }
+   const programa=(await c.query('INSERT INTO curriculos(denominacao_id,cidade_id,nome,descricao,criado_por) VALUES($1,$2,$3,$4,$5) RETURNING id',
+      [u.denominacao_id,cidade,nome,material?'Caderno de discipulado: '+material.nome:'Programação importada de texto conferido',u.id])).rows[0];
+   const modulo=(await c.query("INSERT INTO modulos(curriculo_id,ordem,nome) VALUES($1,1,'Aulas do discipulado') RETURNING id",[programa.id])).rows[0];
+   for(let i=0;i<aulas.length;i++){
+     const a=aulas[i];
+     await c.query('INSERT INTO licoes(denominacao_id,cidade_id,modulo_id,ordem,titulo,resumo,slides_arquivo_id,criado_por) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [u.denominacao_id,cidade,modulo.id,i+1,a.titulo,a.resumo||null,material?.id||null,u.id]);
+   }
+   return {id:programa.id,importadas:aulas.length};
+ });
+ res.status(201).json(resultado);
+});
+
 router.post('/biblioteca/importar-inicial',async(req,res)=>{
  const u=req.usuario;
  if(!podeCriar(u))return negar(res,'Sem permissão para importar aulas.');
