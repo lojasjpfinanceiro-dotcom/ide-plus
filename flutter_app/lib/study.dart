@@ -625,7 +625,7 @@ class _AttendanceFormState extends State<AttendanceForm>{
   Future<void> save()async{
     if(saving||loading||students.isEmpty)return;
     setState((){saving=true;error=null;});
-    try{await widget.request('$path/chamada','POST',{'presencas':[for(final e in present.entries){'inscricao_id':e.key,'presente':e.value,if(task.isNotEmpty)'tarefa_concluida':tasks[e.key]??false}]});
+    try{await widget.request('$path/chamada','POST',{'presencas':[for(final e in present.entries){'inscricao_id':e.key,'presente':e.value,'tarefa_concluida':tasks[e.key]??false}]});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
@@ -641,7 +641,13 @@ class _AttendanceFormState extends State<AttendanceForm>{
       if(task.isNotEmpty)Text('Tarefa: $task'),
       for(final s in students)...[CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(s['nome']?.toString()??'Aluno'),
         value:present[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>present[s['inscricao_id'].toString()]=v??false)),
-        if(task.isNotEmpty)CheckboxListTile(contentPadding:const EdgeInsets.only(left:24),title:const Text('Tarefa concluída'),value:tasks[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>tasks[s['inscricao_id'].toString()]=v??false)),
+        if(s['entrega_resposta']!=null)Padding(padding:const EdgeInsets.only(left:24,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          const Text('Atividade digital recebida',style:TextStyle(fontWeight:FontWeight.bold)),
+          SelectableText(s['entrega_resposta'].toString()),
+          OutlinedButton.icon(onPressed:saving?null:()=>setState((){final k=s['inscricao_id'].toString();present[k]=true;tasks[k]=true;}),icon:const Icon(Icons.check_circle_outline),label:const Text('Validar atividade e presença')),
+          const Text('A validação será registrada ao salvar a chamada.'),
+        ])),
+        if(task.isNotEmpty||s['entrega_resposta']!=null)CheckboxListTile(contentPadding:const EdgeInsets.only(left:24),title:const Text('Tarefa concluída'),value:tasks[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>tasks[s['inscricao_id'].toString()]=v??false)),
       ],
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),
       FilledButton(onPressed:saving||loading||students.isEmpty?null:save,child:const Text('Salvar chamada'))],
