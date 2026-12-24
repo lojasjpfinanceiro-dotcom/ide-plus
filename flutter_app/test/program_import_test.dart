@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/program_import.dart';
+import 'package:ide_plus_flutter/program_import.dart';
 
 void main(){
   test('Sumário numerado e explicação por aula',(){
