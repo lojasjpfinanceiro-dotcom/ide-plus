@@ -254,18 +254,18 @@ class _PersonFormState extends State<PersonForm> {
     }
   }
   Widget field(String key, String label, {bool required = false}) => Padding(padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(controller: fields[key], enabled: !saving, scrollPadding: const EdgeInsets.only(bottom: 48, top: 24), decoration: InputDecoration(labelText: label),
+    child: ValueListenableBuilder<TextEditingValue>(valueListenable: fields[key]!, builder: (context, value, _) => TextFormField(controller: fields[key], enabled: !saving, scrollPadding: const EdgeInsets.only(bottom: 48, top: 24), decoration: InputDecoration(labelText: label, filled: true, fillColor: value.text.trim().isNotEmpty ? const Color(0xFFE5F5E8) : Colors.white),
       keyboardType:key=='cpf'||key=='telefone'?TextInputType.phone:TextInputType.text,
       validator:(v){
         final t=(v??'').trim();
         if(required&&t.isEmpty)return 'Campo obrigatório';
         if(key=='cpf'&&t.isNotEmpty&&!RegExp(r'^\d{11}$').hasMatch(t.replaceAll(RegExp(r'\D'),'')))return 'Informe os 11 dígitos do CPF.';
         return null;
-      }));
+      })));
   Widget choice(String label, String? selected, List<Map<String,dynamic>> options, ValueChanged<String?>? change) =>
     Padding(padding: const EdgeInsets.only(bottom: 12), child: DropdownButtonFormField<String>(
       key: ValueKey('$label-$city-$selected'), initialValue: selected, isExpanded: true,
-      decoration: InputDecoration(labelText: label), items: options.map((x) => DropdownMenuItem<String>(
+      decoration: InputDecoration(labelText: label, filled: true, fillColor: selected != null && options.any((x) => x['id'].toString() == selected) ? const Color(0xFFE5F5E8) : Colors.white), items: options.map((x) => DropdownMenuItem<String>(
         value: x['id'].toString(), child: Text(x['nome']?.toString() ?? '', overflow: TextOverflow.ellipsis))).toList(),
       onChanged: saving || loading ? null : change, validator: (v) => v == null ? 'Selecione uma opção' : null));
   @override
@@ -281,8 +281,8 @@ class _PersonFormState extends State<PersonForm> {
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('cpf','CPF'),
-      OutlinedButton(onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : brDate(birth!)}')),
-      OutlinedButton(onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
+      OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: birth != null ? const Color(0xFFE5F5E8) : Colors.white), onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : brDate(birth!)}')),
+      OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: const Color(0xFFE5F5E8)), onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
       const SizedBox(height: 12),
       field('local_conversao','Local onde aconteceu a conversão'),
       choice('Congregação de destino *', congregation, congregations, (v) => setState(() { congregation = v; })),
@@ -291,7 +291,7 @@ class _PersonFormState extends State<PersonForm> {
       if(widget.request!=null&&(president||city==widget.profile['cidade_id']?.toString())&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar forma de chegada',saving||loading||city==null?null:()=>addLinked('origem')),
       field('endereco','Endereço *',required:true), field('numero','Número ou S/N *',required:true),
       field('bairro','Bairro'), field('observacao','Observação'),
-      CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),
+      CheckboxListTile(tileColor: consent ? const Color(0xFFE5F5E8) : Colors.transparent, contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),
         title: const Text('A pessoa autorizou o uso dos seus dados pela igreja')),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     ]))),
