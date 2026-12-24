@@ -11,6 +11,12 @@ List<Map<String,dynamic>> studyRows(dynamic raw) => raw is List ? raw.whereType<
 String studyDate(dynamic d) => d?.toString().split('T').first ?? '—';
 String isoDate(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
 
+Future<bool> studyDelete(BuildContext context,UserRequest request,String path,String label) async {
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Excluir $label?'),content:const Text('Confirme a exclusão. Registros protegidos pelo histórico não serão removidos.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Excluir'))]));
+  if(ok!=true||!context.mounted)return false;
+  try{await request(path,'DELETE',null);return true;}
+  catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return false;}
+}
 class StudyPage extends StatefulWidget {
   const StudyPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
   final UserList read;
@@ -124,7 +130,7 @@ class _StudyPageState extends State<StudyPage>{
           if(visible.isEmpty)const Text('Nenhuma turma nesta situação.'),
           for(final c in visible)Card(child:ListTile(leading:Icon(closed(c)?Icons.archive_outlined:Icons.groups_outlined),title:Text(c['nome']?.toString()??'Turma'),
             subtitle:Text([c['curriculo_nome'],c['professor_nome'],c['status'],'${c['total_alunos']??0} aluno(s)'].where((x)=>x!=null).join(' · ')),
-            trailing:canCreateClass&&level<=3&&!closed(c)?IconButton(tooltip:'Gerenciar turma',onPressed:()=>manageClass(c),icon:const Icon(Icons.settings_outlined)):const Icon(Icons.chevron_right),onTap:()=>openClass(c))),
+            trailing:canCreateClass&&level<=3?PopupMenuButton<String>(tooltip:'Ações da turma',onSelected:(v)async{if(v=='edit'){await manageClass(c);}else if(await studyDelete(context,widget.request,"/nivel4/turmas/${c['id']}",'turma')&&mounted){await reload();}},itemBuilder:(_)=>[const PopupMenuItem(value:'edit',child:Text('Alterar / reabrir')),if(c['status']=='PLANEJAMENTO')const PopupMenuItem(value:'delete',child:Text('Excluir'))]):const Icon(Icons.chevron_right),onTap:()=>openClass(c))),
         ]else...[
           Text(labels[section],style:theme.textTheme.titleLarge),
           Text(section==1?'Aulas avulsas para consulta e edição.':'Sequências de ensino utilizadas pelas turmas.'),
@@ -135,7 +141,7 @@ class _StudyPageState extends State<StudyPage>{
           if((section==1?library:programs).isEmpty)const Text('Nenhum conteúdo nesta área.'),
           for(final c in (section==1?library:programs))Card(child:ListTile(leading:const Icon(Icons.menu_book_outlined),title:Text(c['nome']?.toString()??'Programação'),
             subtitle:Text("${c['licoes']??0} aulas · ${c['padrao']==true?'Padrão da denominação':'Local'}${c['ativo']==false||c['desativado_na_cidade']==true?' · Inativa':''}"),
-            trailing:section==2&&c['editavel']==true?IconButton(tooltip:'Alterar programação',onPressed:()=>editCurriculum(c),icon:const Icon(Icons.edit_outlined)):const Icon(Icons.chevron_right),onTap:()=>openCurriculum(c))),
+            trailing:section==2&&c['editavel']==true?PopupMenuButton<String>(tooltip:'Ações da programação',onSelected:(v)async{if(v=='edit'){await editCurriculum(c);}else if(await studyDelete(context,widget.request,"/discipulado/curriculos/${c['id']}",'programação')&&mounted){await reload();}},itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Alterar')),PopupMenuItem(value:'delete',child:Text('Excluir'))]):const Icon(Icons.chevron_right),onTap:()=>openCurriculum(c))),
         ],
       ],
     ]);
@@ -238,13 +244,13 @@ class _CurriculumDetailState extends State<CurriculumDetail>{
         for(final m in studyRows(data['modulos']))...[
           const Divider(),
           ListTile(contentPadding:EdgeInsets.zero,title:Text('${m['ordem']??''}. ${m['nome']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),
-            subtitle:Text(m['descricao']?.toString()??''),trailing:data['editavel']==true?IconButton(onPressed:()=>edit(module:m),icon:const Icon(Icons.edit_outlined)):null),
+            subtitle:Text(m['descricao']?.toString()??''),trailing:data['editavel']==true?PopupMenuButton<String>(tooltip:'Ações do módulo',onSelected:(v)async{if(v=='edit'){await edit(module:m);}else if(await studyDelete(context,widget.request,"/discipulado/modulos/${m['id']}",'módulo')&&mounted){await load();}},itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Alterar')),PopupMenuItem(value:'delete',child:Text('Excluir'))]):null),
           for(final l in studyRows(m['licoes']))ExpansionTile(title:Text('${l['ordem']??''}. ${l['titulo']??''}'),children:[
             Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               for(final k in ['objetivo','versiculos','resumo','tarefa'])if(l[k]!=null&&l[k].toString().isNotEmpty)...[Text(const {'objetivo':'Objetivo','versiculos':'Referências bíblicas','resumo':'Explicação','tarefa':'Tarefa do aluno'}[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),SelectableText(l[k].toString()),const SizedBox(height:8)],
               LessonMaterials(key:ValueKey(l['id']),lesson:l,request:widget.request,upload:widget.upload,resolve:widget.resolve,editable:data['editavel']==true,onChanged:load),
               if(data['editavel']==true)OutlinedButton.icon(onPressed:()=>editQuestions(l),icon:const Icon(Icons.quiz_outlined),label:Text('Perguntas da lição (${studyRows(l['perguntas']).length})')),
-              if(data['editavel']==true)OutlinedButton(onPressed:()=>edit(module:m,lesson:l,isLesson:true),child:const Text('Alterar lição')),
+              if(data['editavel']==true)...[OutlinedButton(onPressed:()=>edit(module:m,lesson:l,isLesson:true),child:const Text('Alterar aula')),TextButton.icon(onPressed:()async{if(await studyDelete(context,widget.request,"/discipulado/licoes/${l['id']}",'aula')&&mounted)await load();},icon:const Icon(Icons.delete_outline),label:const Text('Excluir aula'))],
             ])),
           ]),
           if(data['editavel']==true)TextButton.icon(onPressed:()=>edit(module:m,isLesson:true),icon:const Icon(Icons.add),label:const Text('Nova aula')),
@@ -444,7 +450,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
             title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
-            trailing:IconButton(tooltip:'Registrar chamada',onPressed:archived?null:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined))),
+            trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
         ],
       ],
     ]))),
