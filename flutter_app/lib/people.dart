@@ -358,14 +358,11 @@ class _PersonDetailState extends State<PersonDetail> {
     final baptism=data?['pode_registrar_batismo']==true;
     if(status=='AFASTADO')return edit?['VOLTOU']:[];
     return [
-      if(edit&&status=='CONVERTIDO')'DISCIPULADO',
       if(baptism&&data?['batismo'] is Map&&data!['batismo']['etapa']=='AGUARDANDO')'BATISMO_AUTORIZAR',
       if(baptism&&data?['batismo'] is Map&&['AUTORIZADO','AGENDADO'].contains(data!['batismo']['etapa']))'BATISMO_AGENDAR',
       if(baptism&&data?['batismo'] is Map&&['AUTORIZADO','AGENDADO'].contains(data!['batismo']['etapa']))'BATISMO_REVISAR',
       if(baptism&&data?['batismo'] is Map&&data!['batismo']['etapa']=='AGENDADO')'BATIZADO',
       if(edit)'AFASTADO',
-      if(edit&&status=='DISCIPULADO')'CONVERTIDO',
-      if(edit&&baptism&&status=='BATIZADO')'DISCIPULADO',
     ];
   }
   Future<void> changeStage(Map p)async{
@@ -594,7 +591,7 @@ class _PersonStageFormState extends State<PersonStageForm>{
   final baptismPlace=TextEditingController();
   DateTime day=DateTime.now();
   bool busy=false;
-  static const labels={'CONVERTIDO':'Corrigir para convertido','DISCIPULADO':'Marcar em discipulado','BATIZADO':'Registrar batismo','AFASTADO':'Registrar afastamento','VOLTOU':'Registrar retorno','BATISMO_AUTORIZAR':'Autorizar após avaliação pastoral','BATISMO_AGENDAR':'Agendar ou remarcar batismo','BATISMO_REVISAR':'Retornar para avaliação pastoral'};
+  static const labels={'CONVERTIDO':'Corrigir para convertido','BATIZADO':'Registrar batismo','AFASTADO':'Registrar afastamento','VOLTOU':'Registrar retorno','BATISMO_AUTORIZAR':'Autorizar após avaliação pastoral','BATISMO_AGENDAR':'Agendar ou remarcar batismo','BATISMO_REVISAR':'Retornar para avaliação pastoral'};
   @override
   void dispose(){reason.dispose();baptismPlace.dispose();super.dispose();}
   String iso(DateTime d)=>'${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
