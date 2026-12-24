@@ -526,11 +526,11 @@ router.post('/aulas/:id/confirmar', async (req, res) => {
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
   
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para confirmar aula.');
-  if(aula.data_aula>new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'}))throw erro(400,'Aula futura não pode ser confirmada.');
-  await db.query(
-    `UPDATE aulas_ministradas SET professora_confirmou = TRUE, data_confirmacao = NOW() WHERE id = $1`,
+  const confirmada=await db.query(
+    `UPDATE aulas_ministradas SET professora_confirmou = TRUE, data_confirmacao = NOW() WHERE id = $1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date RETURNING id`,
     [aula.id]
   );
+  if(!confirmada.rowCount)throw erro(400,'Aula futura não pode ser confirmada.');
   
   res.json({ ok: true });
 });
@@ -549,7 +549,7 @@ router.post('/aulas/:id/presenca', async (req, res) => {
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
 
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para registrar presença.');
-  if(aula.data_aula>new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'}))throw erro(400,'Aula futura não pode receber chamada.');
+  if(!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aula.id])).rowCount)throw erro(400,'Aula futura não pode receber chamada.');
   if(typeof presente!=='boolean')throw erro(400,'Informe a presença.');
   if (!(await db.query("SELECT 1 FROM inscricoes_turma WHERE id=$1 AND turma_id=$2 AND status IN ('INSCRITO','ATIVO')", [inscricao_id,turma.id])).rowCount)
     return res.status(400).json({ erro: 'Aluno de outra turma.' });
@@ -595,12 +595,15 @@ async function contextoAvaliacao(u,inscricaoId,client=db,lock=false,individual=f
     FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id JOIN modulos m ON m.id=l.modulo_id
     WHERE a.turma_id=$1 AND m.curriculo_id=$3 AND a.professora_confirmou AND a.data_aula<=CURRENT_DATE`,
     [turma.id,r.id,cur.id])).rows[0];
+  const pendencias=(await client.query(`SELECT COUNT(*) FILTER (WHERE NOT a.professora_confirmou OR a.data_aula > (NOW() AT TIME ZONE 'America/Recife')::date)::int AS aulas_pendentes,
+    COUNT(*) FILTER (WHERE a.professora_confirmou AND NOT EXISTS (SELECT 1 FROM presenca_aulas pa WHERE pa.aula_id=a.id AND pa.inscricao_id=$2 AND pa.presente IS NOT NULL))::int AS chamadas_pendentes
+    FROM aulas_ministradas a WHERE a.turma_id=$1`,[turma.id,r.id])).rows[0];
   const rows=(await client.query(`SELECT l.id,l.perguntas FROM licoes l JOIN modulos m ON m.id=l.modulo_id
     WHERE m.curriculo_id=$1 ORDER BY m.ordem,m.id,l.ordem,l.id`,[cur.id])).rows;
   const questions=questoesValidas(rows);
   const freq=aulas.total?Math.round(aulas.presentes/aulas.total*10000)/100:0;
   const ativo=['INSCRITO','ATIVO'].includes(r.status);
-  return {r,turma,cur,historico,tentativas,aprovado,aulas,questions,freq,ativo,totalLicoes:rows.length};
+  return {r,turma,cur,historico,tentativas,aprovado,aulas,questions,freq,ativo,totalLicoes:rows.length,pendencias};
 }
 router.get('/alunos/:alunoId/avaliacao',async(req,res)=>{
   const x=await contextoAvaliacao(req.usuario,req.params.alunoId);
@@ -609,7 +612,8 @@ router.get('/alunos/:alunoId/avaliacao',async(req,res)=>{
     nota_minima:cur.nota_minima,frequencia_minima:cur.frequencia_minima,frequencia:freq,
     aulas_confirmadas:aulas.total,presencas:aulas.presentes,licoes_ministradas:aulas.licoes_ministradas,total_licoes:totalLicoes,
     aprovado,historico,avaliacao_digital_liberada:r.avaliacao_digital_liberada===true,pode_aplicar:ativo&&!aprovado&&tentativas<cur.tentativas_prova&&questions.length>0&&questions.length<=200,
-    pode_concluir:ativo&&aprovado&&totalLicoes>0&&aulas.licoes_ministradas>=totalLicoes&&aulas.total>0&&freq>=cur.frequencia_minima,
+    aulas_pendentes:x.pendencias.aulas_pendentes,chamadas_pendentes:x.pendencias.chamadas_pendentes,
+    pode_concluir:ativo&&aprovado&&totalLicoes>0&&aulas.licoes_ministradas>=totalLicoes&&aulas.total>0&&freq>=cur.frequencia_minima&&!x.pendencias.aulas_pendentes&&!x.pendencias.chamadas_pendentes,
     versao:versao(questions),perguntas:questions.length<=200?questions.map(({pergunta,opcoes})=>({pergunta,opcoes})):[]});
 });
 function aptoDigital(x){
@@ -671,6 +675,8 @@ router.post('/alunos/:alunoId/concluir',async(req,res)=>{
     const x=await contextoAvaliacao(req.usuario,req.params.alunoId,client,true);
     if(!x.ativo||!x.aprovado||!x.totalLicoes||x.aulas.licoes_ministradas<x.totalLicoes||!x.aulas.total||x.freq<x.cur.frequencia_minima)
       throw erro(400,'É necessário aprovar a prova, cumprir a frequência mínima e ministrar todas as lições.');
+    if(x.pendencias.aulas_pendentes)throw erro(400,'Ainda existem aulas futuras ou sem confirmação.');
+    if(x.pendencias.chamadas_pendentes)throw erro(400,'Registre presença ou falta em todas as aulas ministradas.');
     await client.query("UPDATE inscricoes_turma SET status='CONCLUIDO',data_conclusao=CURRENT_DATE WHERE id=$1",[x.r.id]);
   });
   res.json({ok:true});
@@ -818,8 +824,7 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   const u=req.usuario,aulaId=id(req.params.id);
   const aula=(await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[aulaId])).rows[0];
   if (!aula || !(await carregarTurma(u,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
-  if (aula.data_aula>hoje) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
+  if (!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aulaId])).rowCount) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
   if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Você não tem permissão para registrar a chamada.');
   const presencas=req.body.presencas;
   if (!Array.isArray(presencas) || !presencas.length || presencas.length>500) throw erro(400,'Chamada inválida.');
