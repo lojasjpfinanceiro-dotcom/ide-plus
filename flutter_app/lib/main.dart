@@ -440,6 +440,25 @@ class _SessionPageState extends State<SessionPage> {
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
           message(error), action('Entrar', signIn),
+          const SizedBox(height: 20),
+          const Divider(),
+          const SizedBox(height: 8),
+          const Text('É a primeira vez que acessa o IDE+?', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: navy, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12)),
+            onPressed: busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PresidentialWelcome())),
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Sou Pastor Presidente — Quero aderir', textAlign: TextAlign.center),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+              title: const Text('Recebi um convite de acesso'),
+              content: const Text('Se já recebeu seu CPF ou e-mail e senha provisória do responsável pelo cadastro, use o botão Entrar. Se ainda não recebeu os dados, procure seu responsável.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendi'))],
+            )),
+            child: const Text('Recebi um convite de acesso'),
+          ),
           const SizedBox(height: 16),
           TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():'')),child:const Text('Esqueci a senha do fornecedor')),
           const Text('Demais usuários: solicite redefinição a quem cadastrou você.',textAlign:TextAlign.center),
@@ -730,4 +749,39 @@ class _LocalManagerPickerState extends State<LocalManagerPicker>{
       ]))
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar'))]);
   }
+}
+
+
+// Entrada pública da adesão; não cria contas ou pagamentos enquanto o serviço
+// de contratação ainda não estiver implementado e validado no servidor.
+class PresidentialWelcome extends StatelessWidget {
+  const PresidentialWelcome({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Primeiro acesso — IDE+')),
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Icon(Icons.church_outlined, size: 56, color: navy),
+          const SizedBox(height: 16),
+          Text('Adesão do Pastor Presidente', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          const Text('Cadastre sua denominação para começar a utilizar o IDE+.', textAlign: TextAlign.center),
+          const SizedBox(height: 24),
+          const Card(child: Column(children: [
+            ListTile(leading: Icon(Icons.person_outline), title: Text('1. Cadastro do presidente e da denominação')),
+            ListTile(leading: Icon(Icons.mail_outline), title: Text('2. Confirmação do e-mail')),
+            ListTile(leading: Icon(Icons.layers_outlined), title: Text('3. Escolha do plano')),
+            ListTile(leading: Icon(Icons.payment), title: Text('4. Pagamento pelo Asaas')),
+            ListTile(leading: Icon(Icons.lock_open), title: Text('5. Liberação do acesso presidencial')),
+          ])),
+          const SizedBox(height: 20),
+          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('A contratação automática ainda está em preparação. Nenhum cadastro ou pagamento será solicitado nesta tela até o serviço estar disponível.'))),
+          const SizedBox(height: 16),
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Voltar ao login')),
+        ]),
+      ),
+    ))),
+  );
 }
