@@ -71,7 +71,13 @@ class _StudentAreaState extends State<StudentArea>{
             Text(r['turma']?.toString()??'Turma',style:Theme.of(context).textTheme.titleLarge),
             Text("${r['curriculo']} · ${r['status']}"),
             Text("Professor: ${r['professor']}"),
-            Text("Presenças confirmadas: ${r['presencas']}/${r['aulas_confirmadas']}"),
+            Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('Meu progresso', style: TextStyle(fontWeight: FontWeight.bold)),
+              Text("Presenças confirmadas: ${r['presencas']}/${r['aulas_confirmadas']}"),
+              Text((num.tryParse(r['aulas_confirmadas'].toString())??0)==0?'Frequência: aguardando primeira chamada':'Frequência: ${((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)*100).toStringAsFixed(1)}%'),
+              Text("Lições disponíveis: ${materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()).length}"),
+              Text("Aulas com chamada pendente: ${lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&x['professora_confirmou']!=true).length} (inclui aulas futuras)"),
+            ]))),
             if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
               LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
             Text("Nota: ${r['nota_prova']??'Não disponível'}"),
@@ -81,7 +87,7 @@ class _StudentAreaState extends State<StudentArea>{
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
                 ListTile(contentPadding:EdgeInsets.zero,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
             ]),
-            ExpansionTile(title:const Text('Lições e materiais'),children:[
+            ExpansionTile(initiallyExpanded:true,title:const Text('Minhas lições e materiais'),children:[
               for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
                 ExpansionTile(title:Text(l['titulo']?.toString()??'Lição'),children:[
                   for(final k in ['objetivo','versiculos','resumo','tarefa'])if(l[k]!=null&&l[k].toString().isNotEmpty)...[Text(const {'objetivo':'Objetivo','versiculos':'Referências bíblicas','resumo':'Explicação','tarefa':'Tarefa'}[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),SelectableText(l[k].toString())],
