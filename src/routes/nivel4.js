@@ -766,7 +766,7 @@ router.get('/turmas/:id/resumo', async (req, res) => {
       (SELECT COUNT(*) FROM inscricoes_turma WHERE turma_id = $1 AND status = 'DESISTENTE')::int AS alunos_desistentes,
       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1)::int AS total_aulas_planejadas,
       (SELECT COUNT(*) FROM aulas_ministradas WHERE turma_id = $1 AND professora_confirmou)::int AS aulas_ministradas,
-      (SELECT ROUND(AVG(nota_prova), 2))::numeric AS media_notas,
+      (SELECT ROUND(AVG(nota_prova::numeric), 2) FROM inscricoes_turma WHERE turma_id = $1) AS media_notas,
       (SELECT COUNT(*) FROM inscricoes_turma WHERE turma_id = $1 AND prova_concluida)::int AS alunos_com_prova`,
     [turma.id]
   )).rows[0];
