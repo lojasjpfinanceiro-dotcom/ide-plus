@@ -71,11 +71,24 @@ class OfflinePeople extends ChangeNotifier {
   }
   Future<void> save(Map<String,dynamic> body)async{
     if(!active||!ready||_saving)throw StateError('Cadastro offline indisponível.');
-    if(body['autoriza_dados']!=true)throw StateError('Autorize o armazenamento dos dados antes de salvar neste dispositivo.');
     _saving=true;
     try{
       final id=_uuid();
-      await _storage.write(key:'$_queue$id',value:jsonEncode({...body,'offline_id':id}));
+      final payload={...body,'offline_id':id};
+      if(body['autoriza_dados']!=true){
+        try{
+          await request('/pessoas','POST',payload);
+          if(active){online=true;_notify();}
+          return;
+        }catch(e){
+          if(isNetworkError(e)){
+            if(active){online=false;_notify();}
+            throw const FormatException('Sem conexão. Se a pessoa autorizou o uso dos dados, marque a opção de autorização abaixo. Caso contrário, conecte-se à internet para cadastrar sem armazenamento local.');
+          }
+          rethrow;
+        }
+      }
+      await _storage.write(key:'$_queue$id',value:jsonEncode(payload));
       if(active){pending++;_notify();unawaited(sync());}
     }finally{_saving=false;}
   }
