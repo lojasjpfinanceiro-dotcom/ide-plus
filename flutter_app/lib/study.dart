@@ -431,6 +431,7 @@ class _ClassDetailState extends State<ClassDetail>{
       OutlinedButton.icon(onPressed:()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString()),icon:const Icon(Icons.mail_outline),label:const Text('Comunicado para turma')),
       if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)OutlinedButton.icon(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),icon:const Icon(Icons.campaign_outlined),label:const Text('Comunicado para congregação')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassResults(path:path,request:widget.request)),icon:const Icon(Icons.bar_chart),label:const Text('Frequência e desempenho')),
+      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request)),icon:const Icon(Icons.table_chart_outlined),label:const Text('Diário de classe')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
@@ -785,5 +786,58 @@ class TeacherDashboard extends StatelessWidget{
         subtitle:Text("${t['status']} · ${t['alunos']} matrículas ativas · ${t['concluidos']} concluídas"),
         trailing:const Icon(Icons.chevron_right),onTap:()=>onClass(t['id'].toString()))),
     ]);
+  }
+}
+
+class ClassDiary extends StatefulWidget {
+  const ClassDiary({super.key,required this.path,required this.request});
+  final String path;
+  final UserRequest request;
+  @override
+  State<ClassDiary> createState()=>_ClassDiaryState();
+}
+class _ClassDiaryState extends State<ClassDiary>{
+  Map<String,dynamic> data={};
+  bool loading=true;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load() async {
+    setState((){loading=true;error=null;});
+    try{final r=await widget.request('${widget.path}/diario','GET',null);if(mounted)setState(()=>data=r);}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  @override
+  Widget build(BuildContext context){
+    final alunos=studyRows(data['alunos']),aulas=studyRows(data['aulas']),chamadas=studyRows(data['chamadas']);
+    final registros={for(final c in chamadas) "${c['inscricao_id']}:${c['aula_id']}":c['presente']};
+    return AlertDialog(title:const Text('Diário de classe'),content:SizedBox(width:720,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(loading)const LinearProgressIndicator(),
+      if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
+      if(!loading&&error==null)...[
+        Text('${alunos.length} alunos · ${aulas.length} aulas'),
+        const Text('P = presente · F = falta · — = sem registro ou aula não confirmada'),
+        if(alunos.isEmpty)const Text('Nenhum aluno matriculado.'),
+        if(aulas.isEmpty)const Text('Nenhuma aula agendada.'),
+        if(alunos.isNotEmpty&&aulas.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columns:[
+          const DataColumn(label:Text('Aluno')),
+          for(final a in aulas)DataColumn(label:Tooltip(message:a['titulo'].toString(),child:Text(studyDate(a['data_aula'])))),
+          const DataColumn(label:Text('Frequência')),
+        ],rows:[
+          for(final aluno in alunos)DataRow(cells:[
+            DataCell(Text(aluno['nome'].toString())),
+            for(final a in aulas)DataCell(Text(a['professora_confirmou']!=true?'—':registros["${aluno['id']}:${a['id']}"]==true?'P':registros["${aluno['id']}:${a['id']}"]==false?'F':'—')),
+            DataCell(Text(frequencia(aluno,aulas,registros))),
+          ]),
+        ])),
+      ],
+    ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+  }
+  String frequencia(Map<String,dynamic> aluno,List<Map<String,dynamic>> aulas,Map<String,dynamic> registros){
+    final confirmadas=aulas.where((a)=>a['professora_confirmou']==true).toList();
+    if(confirmadas.isEmpty)return '—';
+    final presentes=confirmadas.where((a)=>registros["${aluno['id']}:${a['id']}"]==true).length;
+    return '${(100*presentes/confirmadas.length).toStringAsFixed(1)}%';
   }
 }
