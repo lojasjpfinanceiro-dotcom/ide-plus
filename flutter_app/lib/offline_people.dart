@@ -46,7 +46,7 @@ class OfflinePeople extends ChangeNotifier {
       await _storage.write(key:_cache,value:jsonEncode(rows));
       if(!active)return;
       cities=rows;ready=rows.isNotEmpty;online=true;_notify();
-    }catch(e){if(active){if(isNetworkError(e))online=false;else issue='Não foi possível preparar o cadastro offline.';_notify();}}
+    }catch(e){if(active){if(isNetworkError(e)){online=false;}else{issue='Não foi possível preparar o cadastro offline.';}_notify();}}
     await sync();
   }
   Future<void> _count()async{
@@ -106,7 +106,7 @@ class OfflinePeople extends ChangeNotifier {
         }
       }
       await _count();
-    }catch(e){if(active){if(isNetworkError(e))online=false;else issue='Não foi possível acessar ou sincronizar os cadastros locais.';}}
+    }catch(e){if(active){if(isNetworkError(e)){online=false;}else{issue='Não foi possível acessar ou sincronizar os cadastros locais.';}}}
     finally{_syncing=false;_notify();}
   }
   bool get syncing=>_syncing;
