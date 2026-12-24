@@ -434,6 +434,19 @@ class _ClassDetailState extends State<ClassDetail>{
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request)),icon:const Icon(Icons.table_chart_outlined),label:const Text('Diário de classe')),
       OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
       const SizedBox(height:12),
+      Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('Passo a passo da turma',style:Theme.of(context).textTheme.titleMedium),
+        Text('1. Matricule os alunos e habilite seus acessos.'),
+        Text('2. Agende a aula e disponibilize os materiais.'),
+        Text('3. Abra a aula e registre a chamada e as atividades.'),
+        Text('4. Confira o diário de classe e as avaliações.'),
+        Wrap(spacing:8,runSpacing:8,children:[
+          OutlinedButton.icon(onPressed:()=>setState(()=>showStudents=true),icon:const Icon(Icons.people_outline),label:const Text('1. Alunos')),
+          OutlinedButton.icon(onPressed:()=>setState(()=>showStudents=false),icon:const Icon(Icons.event_note),label:const Text('2. Aulas e chamadas')),
+          OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request)),icon:const Icon(Icons.table_chart_outlined),label:const Text('3. Diário de classe')),
+        ]),
+      ]))),
+      const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:Text('Alunos (${students.length})'),selected:showStudents,onSelected:(_)=>setState(()=>showStudents=true)),
         ChoiceChip(label:Text('Aulas (${lessons.length})'),selected:!showStudents,onSelected:(_)=>setState(()=>showStudents=false)),
@@ -449,9 +462,11 @@ class _ClassDetailState extends State<ClassDetail>{
             trailing:Wrap(spacing:0,children:[if(s['acesso_vinculado']==true)IconButton(tooltip:'Enviar comunicado',onPressed:()=>communicate('ALUNO',s['id'],s['nome'].toString()),icon:const Icon(Icons.mail_outline)),IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))]),onTap:userLevel(widget.profile['nivel'])<=3&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
-          for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
+          for(final l in lessons)Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:12),leading:const Icon(Icons.event_note_outlined),
             title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
             trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
+            if(!archived)Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:FilledButton.icon(onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada'))),
+          ])),
         ],
       ],
     ]))),
