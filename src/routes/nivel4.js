@@ -841,4 +841,35 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   });
   res.json({ok:true});
 });
+
+ // Correções administrativas: preservam conclusões e restringem o acesso à turma.
+ router.delete('/aulas/:id/chamada', async (req,res)=>{
+   const u=req.usuario;
+   if(u.nivel>4||u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para excluir chamada.');
+   await transacao(async client=>{
+     const aula=(await client.query('SELECT * FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
+     const turma=aula&&await carregarTurma(u,aula.turma_id,client);
+     if(!turma)throw erro(404,'Aula não encontrada.');
+     if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Reabra a turma antes de corrigir a chamada.');
+     if((await client.query("SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 AND status='CONCLUIDO' LIMIT 1",[turma.id])).rowCount)throw erro(409,'Turma com conclusão registrada. Preserve o histórico.');
+     await client.query('DELETE FROM presenca_aulas WHERE aula_id=$1',[aula.id]);
+     await client.query('UPDATE aulas_ministradas SET professora_confirmou=FALSE,confirmada=FALSE,data_confirmacao=NULL WHERE id=$1',[aula.id]);
+   });
+   res.json({ok:true});
+ });
+ router.delete('/aulas/:id', async(req,res)=>{
+   const u=req.usuario;
+   if(u.nivel>4||u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para excluir aula.');
+   await transacao(async client=>{
+     const aula=(await client.query('SELECT * FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
+     const turma=aula&&await carregarTurma(u,aula.turma_id,client);
+     if(!turma)throw erro(404,'Aula não encontrada.');
+     if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Reabra a turma antes de excluir.');
+     if(aula.professora_confirmou||aula.confirmada||(await client.query('SELECT 1 FROM presenca_aulas WHERE aula_id=$1 LIMIT 1',[aula.id])).rowCount)throw erro(409,'Exclua a chamada antes de excluir a aula.');
+     if((await client.query("SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 AND status='CONCLUIDO' LIMIT 1",[turma.id])).rowCount)throw erro(409,'Turma com conclusão registrada. Preserve o histórico.');
+     await client.query('DELETE FROM aulas_ministradas WHERE id=$1',[aula.id]);
+   });
+   res.json({ok:true});
+ });
+
 module.exports = router;
