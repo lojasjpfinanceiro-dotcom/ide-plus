@@ -81,6 +81,8 @@ class _PeoplePageState extends State<PeoplePage> {
     if (read == null) return;
     final edited = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => PersonDetail(
       load: () => read('/acompanhamento/pessoas/$id'),
+      deletionPreview: widget.request==null?null:()=>widget.request!('/pessoas/$id/exclusao','GET',null),
+      deletePerson: widget.request==null?null:(body)async{await widget.request!('/pessoas/$id','DELETE',body);},
       action: widget.action == null ? null : (kind, data) => widget.action!(id, kind, data),
       edit: widget.canEdit && widget.edit != null ? () async {
         final record = await read('/pessoas/$id');
@@ -301,7 +303,9 @@ class _PersonFormState extends State<PersonForm> {
 }
 
 class PersonDetail extends StatefulWidget {
-  const PersonDetail({super.key, required this.load, this.edit, this.action, this.assign});
+  const PersonDetail({super.key, required this.load, this.edit, this.action, this.assign,this.deletionPreview,this.deletePerson});
+  final Future<Map<String,dynamic>> Function()? deletionPreview;
+  final Future<void> Function(Map<String,dynamic>)? deletePerson;
   final Future<Map<String,dynamic>> Function() load;
   final Future<bool> Function()? edit;
   final Future<bool> Function()? assign;
@@ -331,6 +335,40 @@ class _PersonDetailState extends State<PersonDetail> {
       if (saved) { changed = true; await reload(); }
     } catch(e) { if (mounted) setState(() { error = e.toString(); }); }
     finally { if (mounted) setState(() { editing = false; }); }
+  }
+  Future<void> removePerson() async {
+    if(editing||widget.deletionPreview==null||widget.deletePerson==null)return;
+    setState((){editing=true;error=null;});
+    try{
+      final preview=await widget.deletionPreview!();
+      if(!mounted)return;
+      final counts=preview['contagem'] is Map?Map<String,dynamic>.from(preview['contagem'] as Map):<String,dynamic>{};
+      final turmas=preview['turmas'] is List?preview['turmas'] as List:const [];
+      final moved=preview['tem_movimento']==true;
+      const labels={'matriculas':'Matrículas','frequencias':'Frequências','avaliacoes':'Avaliações','certificados':'Certificados','discipulados':'Discipulados individuais','aulas_individuais':'Aulas individuais','visitas':'Visitas','acompanhamentos':'Acompanhamentos','campanhas':'Vínculos com campanhas','afastamentos':'Afastamentos','acessos_aluno':'Vínculos com contas de aluno','batismo':'Batismo / preparação','plano':'Plano / responsável'};
+      final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(ctx)=>AlertDialog(
+        title:Text(moved?'Pessoa com movimentação':'Excluir pessoa?'),
+        scrollable:true,
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(preview['nome']?.toString()??'Pessoa',style:const TextStyle(fontWeight:FontWeight.bold)),
+          const SizedBox(height:8),
+          if(moved)...[
+            const Text('Esta pessoa possui movimentações ou uma etapa registrada. Deseja excluir as movimentações e depois o cadastro?'),
+            for(final e in counts.entries)if((int.tryParse(e.value.toString())??0)>0)Text('${labels[e.key]??e.key}: ${e.value}'),
+            for(final t in turmas)if(t is Map)Text('Turma: ${t['nome']} (${t['status']})'),
+            const SizedBox(height:8),
+            const Text('As turmas, aulas coletivas e contas de usuários não serão excluídas.'),
+          ]else const Text('Deseja excluir este cadastro?'),
+          const SizedBox(height:8),
+          const Text('Esta operação é definitiva e não pode ser desfeita.',style:TextStyle(fontWeight:FontWeight.bold)),
+        ]),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Não / Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),style:FilledButton.styleFrom(backgroundColor:Theme.of(ctx).colorScheme.error,foregroundColor:Theme.of(ctx).colorScheme.onError),child:Text(moved?'Sim, excluir tudo':'Sim, excluir'))],
+      ));
+      if(!mounted||ok!=true)return;
+      await widget.deletePerson!({'confirmar':true,'excluir_movimentacao':moved,'contagem':counts,'status':preview['status']});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>editing=false);}
   }
   Future<void> assignPerson() async {
     setState(() { editing = true; error = null; });
@@ -472,6 +510,7 @@ class _PersonDetailState extends State<PersonDetail> {
       ))),
       actions: [
         TextButton(onPressed: editing ? null : () => Navigator.pop(context, changed), child: const Text('Fechar')),
+        if(widget.deletePerson!=null&&data?['pode_excluir']==true)TextButton.icon(onPressed:loading||editing?null:removePerson,style:TextButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),icon:const Icon(Icons.delete_outline),label:const Text('Excluir pessoa')),
         if (widget.edit != null) FilledButton.icon(onPressed: loading || editing || data == null ? null : edit,
           icon: const Icon(Icons.edit_outlined), label: const Text('Alterar cadastro')),
       ],
