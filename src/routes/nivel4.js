@@ -774,6 +774,18 @@ router.get('/turmas/:id/resumo', async (req, res) => {
   res.json({ resumo, turma: { nome: turma.nome, status: turma.status, data_inicio: turma.data_inicio } });
 });
 
+// Diário de classe: somente turmas autorizadas, sem alterar chamadas.
+router.get('/turmas/:id/diario', async (req,res)=>{
+  const turma=await carregarTurma(req.usuario,req.params.id);
+  if(!turma)throw erro(404,'Turma não encontrada.');
+  const [alunos,aulas,chamadas]=await Promise.all([
+    db.query('SELECT i.id,p.nome,i.status FROM inscricoes_turma i JOIN pessoas p ON p.id=i.pessoa_id WHERE i.turma_id=$1 ORDER BY p.nome,i.id',[turma.id]),
+    db.query('SELECT a.id,a.data_aula,a.professora_confirmou,l.titulo FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=$1 ORDER BY a.data_aula,a.id',[turma.id]),
+    db.query('SELECT pa.aula_id,pa.inscricao_id,pa.presente FROM presenca_aulas pa JOIN aulas_ministradas a ON a.id=pa.aula_id JOIN inscricoes_turma i ON i.id=pa.inscricao_id AND i.turma_id=a.turma_id WHERE a.turma_id=$1',[turma.id])
+  ]);
+  res.json({alunos:alunos.rows,aulas:aulas.rows,chamadas:chamadas.rows});
+});
+
 // Relatório de presença (por aluno)
 router.get('/turmas/:id/relatorio/presenca', async (req, res) => {
   const u = req.usuario;
