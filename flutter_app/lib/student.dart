@@ -93,7 +93,7 @@ class _StudentAreaState extends State<StudentArea>{
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
-                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?'A confirmar':a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
+                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?(a['entregue_em']!=null?'Atividade enviada — aguardando professor':['ONLINE','HIBRIDA'].contains(a['tipo_aula'])?'Toque para realizar atividade':'A confirmar'):a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
             ]),
             ExpansionTile(initiallyExpanded:true,title:const Text('Minhas lições e materiais'),children:[
               for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
