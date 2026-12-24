@@ -469,21 +469,60 @@ class _ClassDetailState extends State<ClassDetail>{
         ])),
         const Divider(height:1),
         Expanded(child:ListView(padding:const EdgeInsets.all(14),children:[
-          if(tab==0)...[
-            Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:blue,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}',style:const TextStyle(color:Colors.white)),
-              const SizedBox(height:8),Text(archived?'Turma encerrada':'Progresso das aulas agendadas',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:18)),
-              const SizedBox(height:8),LinearProgressIndicator(value:lessons.isEmpty?0:done/lessons.length,color:Colors.lightGreenAccent,backgroundColor:Colors.white24),
-              const SizedBox(height:8),Text('${students.length} matrículas · $done de ${lessons.length} chamadas registradas',style:const TextStyle(color:Colors.white)),
-            ])),
-            const SizedBox(height:12),
-            if(!loading&&error==null&&!archived)action('Próximo passo: ${['','Matricular alunos','Agendar aula','Fazer chamada','Acompanhar resultados'][next]}',Icons.arrow_forward,green,()=>setState(()=>tab=next)),
-            const SizedBox(height:12),
-            for(final t in [(1,'Matricular alunos','Vincule os alunos e habilite seus acessos.',Icons.people_outline,blue),(2,'Programar aulas','Agende as aulas e consulte materiais.',Icons.menu_book_outlined,purple),(3,'Fazer chamada','Registre ou altere a frequência de cada aula.',Icons.fact_check_outlined,green),(4,'Acompanhar','Consulte avaliações, frequência e diário.',Icons.bar_chart,orange),(5,'Concluir','Revise os resultados e encaminhe ao pastor.',Icons.school_outlined,teal)])
-              Card(color:t.$5.withValues(alpha:.08),child:ListTile(leading:CircleAvatar(backgroundColor:t.$5,foregroundColor:Colors.white,child:Text(t.$1.toString())),title:Text(t.$2,style:TextStyle(fontWeight:FontWeight.bold,color:t.$5)),subtitle:Text(t.$3),trailing:Icon(t.$4,color:t.$5),onTap:()=>setState(()=>tab=t.$1))),
-            const SizedBox(height:12),
-            action('Enviar comunicado à turma',Icons.mail_outline,blue,()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString())),
-            if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)OutlinedButton.icon(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),icon:const Icon(Icons.campaign_outlined),label:const Text('Comunicado para congregação')),
+          if(tab==0&&!loading&&error==null)...[
+            LayoutBuilder(builder:(context,limits){
+              final wide=limits.maxWidth>=760;
+              final ordered=[...lessons]..sort((a,b)=>(a['data_aula']??'').toString().compareTo((b['data_aula']??'').toString()));
+              final last=ordered.where((l)=>l['professora_confirmou']==true).lastOrNull;
+              final present=last==null?null:int.tryParse(last['presentes'].toString());
+              final absent=last==null?null:int.tryParse(last['faltas'].toString());
+              final ratio=lessons.isEmpty?0.0:done/lessons.length;
+              Widget panel(String title,IconData icon,Color color,List<Widget> children)=>Card(clipBehavior:Clip.antiAlias,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Container(color:color.withValues(alpha:.14),padding:const EdgeInsets.all(12),child:Row(children:[Icon(icon,color:color),const SizedBox(width:8),Expanded(child:Text(title,style:TextStyle(fontWeight:FontWeight.bold,fontSize:17,color:color)))])),
+                Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:children)),
+              ]));
+              Widget metric(String label,String value,IconData icon,Color color)=>Container(padding:const EdgeInsets.all(9),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(12)),child:Column(children:[Icon(icon,color:color),Text(value,style:TextStyle(fontSize:24,fontWeight:FontWeight.bold,color:color)),Text(label,textAlign:TextAlign.center,style:const TextStyle(fontSize:12))]));
+              Widget pair(Widget left,Widget right)=>wide?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:left),const SizedBox(width:8),Expanded(child:right)]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[left,right]);
+              Widget tile(String label,IconData icon,Color color,VoidCallback? callback)=>SizedBox(width:wide?112:(limits.maxWidth-48)/2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:color,foregroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),padding:const EdgeInsets.all(10)),onPressed:callback,child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon,size:27),const SizedBox(height:6),Text(label,textAlign:TextAlign.center)])));
+              final progress=panel('Progresso da turma',Icons.fact_check_outlined,blue,[
+                Row(children:[SizedBox(width:84,height:84,child:Stack(alignment:Alignment.center,children:[SizedBox.expand(child:CircularProgressIndicator(value:ratio,strokeWidth:9,color:green,backgroundColor:Colors.black12)),Text('${(ratio*100).round()}%',style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold))])),const SizedBox(width:12),Expanded(child:Text('$done de ${lessons.length} chamadas registradas',style:const TextStyle(fontWeight:FontWeight.w600)))]),
+                const SizedBox(height:12),Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:metric('Alunos','${students.length}',Icons.people_outline,green)),const SizedBox(width:5),Expanded(child:metric('Presentes',present?.toString()??'—',Icons.check_circle_outline,blue)),const SizedBox(width:5),Expanded(child:metric('Faltas',absent?.toString()??'—',Icons.cancel_outlined,Colors.red.shade700))]),const Text('Presenças e faltas da última chamada registrada.',style:TextStyle(fontSize:11)),
+              ]);
+              final nextPanel=panel('Próximo passo',Icons.event_note,purple,[
+                Text(archived?'Turma encerrada':next==3?(pending?['licao_titulo']?.toString()??'Aula pendente'):['','Matricular alunos','Agendar aula','Fazer chamada','Acompanhar resultados'][next],style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+                const SizedBox(height:10),
+                if(!archived)action(next==3?'Abrir aula e chamada':'Continuar',Icons.play_arrow,purple,(){if(next==3&&pending!=null){attendance(pending);}else{setState(()=>tab=next);}}),
+              ]);
+              final steps=panel('Passo a passo da turma',Icons.format_list_numbered,blue,[
+                for(final t in [(1,'Matricular alunos','Vincule os alunos à turma.',students.isNotEmpty),(2,'Programar aulas','Defina as datas.',lessons.isNotEmpty),(3,'Realizar aulas','Registre as chamadas.',lessons.isNotEmpty&&done==lessons.length),(4,'Acompanhar','Confira os resultados.',false),(5,'Concluir','Revise e encaminhe ao pastor.',widget.row['status']=='CONCLUIDA')])
+                  ListTile(contentPadding:EdgeInsets.zero,leading:CircleAvatar(backgroundColor:t.$4?green:next==t.$1?blue:Colors.grey.shade600,foregroundColor:Colors.white,child:t.$4?const Icon(Icons.check):Text('${t.$1}')),title:Text(t.$2,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(t.$3),onTap:()=>setState(()=>tab=t.$1)),
+              ]);
+              final quick=panel('Ações rápidas',Icons.bolt,blue,[
+                Wrap(spacing:8,runSpacing:8,children:[
+                  tile('Matricular alunos',Icons.person_add_alt_1,blue,archived?null:enroll),
+                  tile('Agendar aula',Icons.event_note,orange,archived?null:schedule),
+                  tile('Fazer chamada',Icons.fact_check_outlined,green,archived?null:()=>setState(()=>tab=3)),
+                  tile('Diário de classe',Icons.table_chart_outlined,purple,diary),
+                  tile('Comunicado',Icons.mail_outline,Colors.pink.shade700,()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString())),
+                  tile('Materiais',Icons.library_books_outlined,teal,materials),
+                ]),
+                if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)TextButton(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),child:const Text('Comunicado para congregação')),
+              ]);
+              final schedulePanel=panel('Aulas da turma (${lessons.length})',Icons.menu_book_outlined,blue,[
+                if(ordered.isEmpty)const Text('Nenhuma aula agendada.'),
+                for(final l in ordered)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(l['professora_confirmou']==true?Icons.check_circle:Icons.event_note,color:l['professora_confirmou']==true?green:blue),title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])} · ${l['professora_confirmou']==true?'Chamada registrada':'Pendente'}'),trailing:const Icon(Icons.chevron_right),onTap:archived?null:()=>attendance(l)),
+                TextButton(onPressed:()=>setState(()=>tab=2),child:const Text('Gerenciar aulas')),
+              ]);
+              return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}',style:Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height:8),pair(progress,nextPanel),
+                if(wide)Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(flex:2,child:steps),Expanded(flex:3,child:Column(children:[quick,schedulePanel]))])else ...[quick,steps,schedulePanel],
+                panel('Resumo da turma',Icons.bar_chart,teal,[
+                  Row(children:[Expanded(child:metric('Com nota','${students.where((s)=>s['nota_prova']!=null).length}',Icons.quiz_outlined,blue)),const SizedBox(width:8),Expanded(child:metric('Concluídos','${students.where((s)=>s['status']=='CONCLUIDO').length}',Icons.school_outlined,purple))]),
+                  const SizedBox(height:8),action('Consultar frequência e avaliações',Icons.bar_chart,teal,results),
+                ]),
+              ]);
+            }),
           ],
           if(tab==1)...[
             Text('1. Alunos matriculados (${students.length})',style:Theme.of(context).textTheme.titleLarge),
