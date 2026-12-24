@@ -430,11 +430,17 @@ router.post('/turmas/:id/alunos', async (req, res) => {
     [pessoa_id,u.denominacao_id,turma.cidade_id,u.nivel===4?u.id:null])).rowCount) throw erro(400,'Pessoa indisponível para esta turma.');
   
   try {
-    const { rows } = await db.query(
-      `INSERT INTO inscricoes_turma (turma_id, pessoa_id, data_inscricao, status)
-       VALUES ($1, $2, CURRENT_DATE, 'INSCRITO') RETURNING id`,
-      [turma.id, pessoa_id]
-    );
+    const { rows } = await transacao(async client => {
+      const pessoa = (await client.query('SELECT status FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[pessoa_id,u.denominacao_id,turma.cidade_id])).rows[0];
+      if(!pessoa || pessoa.status==='AFASTADO')throw erro(409,'Registre o retorno da pessoa antes de matricular.');
+      const inscricao = await client.query(`INSERT INTO inscricoes_turma (turma_id, pessoa_id, data_inscricao, status)
+       VALUES ($1, $2, CURRENT_DATE, 'INSCRITO') RETURNING id`,[turma.id,pessoa_id]);
+      if(pessoa.status==='CONVERTIDO'){
+        await client.query("UPDATE pessoas SET status='DISCIPULADO' WHERE id=$1",[pessoa_id]);
+        await client.query("INSERT INTO pessoa_acompanhamentos (pessoa_id,usuario_id,tipo,observacao) VALUES ($1,$2,'ETAPA',$3)",[pessoa_id,u.id,'Etapa atualizada automaticamente: CONVERTIDO → DISCIPULADO (matrícula na turma '+turma.nome+').']);
+      }
+      return inscricao;
+    });
     res.status(201).json({ id: rows[0].id, status: 'INSCRITO' });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ erro: 'Aluno já inscrito nesta turma.' });
