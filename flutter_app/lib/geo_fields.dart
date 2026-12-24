@@ -39,7 +39,7 @@ class SearchChoice extends StatelessWidget{
           if(!context.mounted||pick==null)return;
           final next=geoId(pick);field.didChange(next);onChanged!(next);
         },
-        child:InputDecorator(decoration:InputDecoration(labelText:label,enabled:enabled,errorText:field.errorText,suffixIcon:Icon(enabled?Icons.search:Icons.lock_outline)),isEmpty:selected==null,
+        child:InputDecorator(decoration:InputDecoration(labelText:label,enabled:enabled,filled:true,fillColor:selected!=null?const Color(0xFFE5F5E8):Colors.white,errorText:field.errorText,suffixIcon:Icon(enabled?Icons.search:Icons.lock_outline)),isEmpty:selected==null,
           child:Text(selected?['nome']?.toString()??(rows.isEmpty?'Nenhuma opção':'Selecionar'),overflow:TextOverflow.ellipsis,maxLines:1)),
       ),
     ));
