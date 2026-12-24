@@ -108,11 +108,11 @@ router.get('/aluno/me',async(req,res)=>{
       JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
       WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
     db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
-      a.professora_confirmou,pa.presente FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      a.professora_confirmou,pa.presente,l.tarefa,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
       JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
       JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
       WHERE ${scope} ORDER BY a.data_aula DESC,a.id DESC LIMIT 200`,params),
-    db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.slides_url,l.video_url
+    db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.objetivo,l.versiculos,l.tarefa,l.slides_url,l.video_url
       FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
       JOIN modulos m ON m.curriculo_id=t.curriculo_id JOIN licoes l ON l.modulo_id=m.id
       WHERE ${scope} AND i.status IN ('INSCRITO','ATIVO','CONCLUIDO') AND l.ativo AND l.denominacao_id=t.denominacao_id
@@ -814,11 +814,12 @@ router.get('/turmas/:id/relatorio/desempenho', async (req, res) => {
 router.get('/aulas/:id/presencas', async (req,res) => {
   const aula = (await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[id(req.params.id)])).rows[0];
   if (!aula || !(await carregarTurma(req.usuario,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente
+  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida
     FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
     LEFT JOIN presenca_aulas pa ON pa.inscricao_id=it.id AND pa.aula_id=$1
     WHERE it.turma_id=$2 AND it.status IN ('INSCRITO','ATIVO') ORDER BY p.nome`,[aula.id,aula.turma_id])).rows;
-  res.json({alunos});
+  const licao=(await db.query('SELECT tarefa FROM licoes WHERE id=$1',[aula.licao_id])).rows[0];
+  res.json({alunos,tarefa:licao?.tarefa??null});
 });
 router.post('/aulas/:id/chamada', async (req,res) => {
   const u=req.usuario,aulaId=id(req.params.id);
@@ -830,12 +831,12 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   if (!Array.isArray(presencas) || !presencas.length || presencas.length>500) throw erro(400,'Chamada inválida.');
   if(presencas.some(x=>!x||typeof x!=='object'))throw erro(400,'Chamada inválida.');
   const ids=presencas.map(x=>id(x.inscricao_id,'Aluno'));
-  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean')) throw erro(400,'Chamada inválida.');
+  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean'||(x.tarefa_concluida!==undefined&&typeof x.tarefa_concluida!=='boolean'))) throw erro(400,'Chamada inválida.');
   await transacao(async client=>{
     const alunos=await client.query(`SELECT id FROM inscricoes_turma WHERE turma_id=$1 AND status IN ('ATIVO','INSCRITO') ORDER BY id FOR UPDATE`,[aula.turma_id]);
     if (alunos.rowCount!==ids.length||alunos.rows.some(x=>!ids.includes(String(x.id)))) throw erro(400,'Há um aluno que não pertence a esta turma.');
-    for (const x of presencas) await client.query(`INSERT INTO presenca_aulas (aula_id,inscricao_id,presente) VALUES ($1,$2,$3)
-      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET presente=EXCLUDED.presente`,[aulaId,x.inscricao_id,x.presente]);
+    for (const x of presencas) await client.query(`INSERT INTO presenca_aulas (aula_id,inscricao_id,presente,tarefa_concluida) VALUES ($1,$2,$3,COALESCE($4::boolean,FALSE))
+      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET presente=EXCLUDED.presente,tarefa_concluida=COALESCE($4::boolean,presenca_aulas.tarefa_concluida)`,[aulaId,x.inscricao_id,x.presente,x.tarefa_concluida??null]);
     await client.query('UPDATE aulas_ministradas SET professora_confirmou=TRUE,data_confirmacao=NOW() WHERE id=$1',[aulaId]);
   });
   res.json({ok:true});

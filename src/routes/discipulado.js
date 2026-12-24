@@ -7,6 +7,8 @@ const jwt = require('jsonwebtoken');
 const router = express.Router();
 const db = require('../db');
 const { autenticar, pode } = require('../auth');
+const {importarAulas}=require('../aulas-iniciais');
+const {transacao}=require('../acompanhamento');
 
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 const TIPOS_ARQUIVO = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
@@ -40,7 +42,7 @@ function podeEscrever(u, c) {
   return c.cidade_id !== null && String(c.cidade_id) === String(u.cidade_id) && pode(u, 'discipulado.curriculo');
 }
 
-const podeCriar = (u) => u.nivel === 1 || (u.nivel > 1 && !!u.cidade_id && pode(u, 'discipulado.curriculo'));
+const podeCriar = (u) => u.nivel === 1 || ([2,3].includes(u.nivel) && !!u.cidade_id && pode(u, 'discipulado.curriculo'));
 
 function negar(res, msg = 'Você não pode alterar este currículo.') { return res.status(403).json({ erro: msg }); }
 
@@ -86,7 +88,7 @@ router.get('/curriculos/:id', async (req, res) => {
   const modulos = (await db.query('SELECT * FROM modulos WHERE curriculo_id = $1 ORDER BY ordem, id', [c.id])).rows;
   const licoes = (await db.query(
     `SELECT l.id, l.modulo_id, l.ordem, l.titulo, l.objetivo, l.versiculos, l.resumo, l.video_url, l.slides_url,
-            l.slides_arquivo_id, a.nome AS slides_nome, l.perguntas
+            l.slides_arquivo_id, a.nome AS slides_nome, l.perguntas, l.tarefa
        FROM licoes l JOIN modulos m ON m.id = l.modulo_id
        LEFT JOIN arquivos a ON a.id = l.slides_arquivo_id
       WHERE m.curriculo_id = $1 ORDER BY l.ordem, l.id`, [c.id])).rows;
@@ -175,9 +177,9 @@ router.post('/curriculos/:id/copiar', async (req, res) => {
         [novo.id, m.ordem, m.nome, m.descricao])).rows[0];
       await cx.query(
         `INSERT INTO licoes (denominacao_id, cidade_id, modulo_id, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                             slides_url, slides_arquivo_id, perguntas, criado_por)
+                             slides_url, slides_arquivo_id, perguntas, criado_por,tarefa)
          SELECT denominacao_id, $2, $3, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                slides_url, slides_arquivo_id, perguntas, $4 FROM licoes WHERE modulo_id = $1`,
+                slides_url, slides_arquivo_id, perguntas, $4,tarefa FROM licoes WHERE modulo_id = $1`,
         [m.id, novo.cidade_id, nm.id, u.id]);
     }
     await cx.query('COMMIT');
@@ -237,11 +239,40 @@ async function dadosLicao(u, b, atual = {}) {
   return {
     titulo: String(b.titulo ?? atual.titulo ?? '').trim(),
     ordem: inteiro(b.ordem, 1, 999, atual.ordem ?? null),
-    objetivo: txt('objetivo'), versiculos: txt('versiculos'), resumo: txt('resumo'),
+    objetivo: txt('objetivo'), versiculos: txt('versiculos'), resumo: txt('resumo'), tarefa:txt('tarefa'),
     video_url: txt('video_url'), slides_url: txt('slides_url'), slides_arquivo_id: slides,
     perguntas: JSON.stringify(b.perguntas === undefined ? atual.perguntas || [] : limparPerguntas(b.perguntas))
   };
 }
+
+router.post('/biblioteca/importar-inicial',async(req,res)=>{
+ const u=req.usuario;
+ if(!podeCriar(u))return negar(res,'Sem permissão para importar aulas.');
+ const resultado=await transacao(client=>importarAulas(client,u.denominacao_id,u.nivel===1?null:u.cidade_id,u.id));
+ res.json(resultado);
+});
+router.post('/aulas-biblioteca', async (req, res) => {
+  const u = req.usuario;
+  if (!podeCriar(u)) return negar(res, 'Você não tem permissão para criar aulas.');
+  const d = await dadosLicao(u, req.body);
+  if (!d.titulo) return res.status(400).json({ erro: 'Informe o tema da aula.' });
+  const cidade = u.nivel === 1 ? null : u.cidade_id;
+  const cx = await db.connect();
+  try {
+    await cx.query('BEGIN');
+    await cx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ide-aulas:' + u.denominacao_id + ':' + cidade]);
+    let c = (await cx.query("SELECT id FROM curriculos WHERE denominacao_id=$1 AND cidade_id IS NOT DISTINCT FROM $2 AND nome='Biblioteca de aulas' AND ativo=true ORDER BY id LIMIT 1", [u.denominacao_id,cidade])).rows[0];
+    if (!c) c = (await cx.query("INSERT INTO curriculos (denominacao_id,cidade_id,nome,descricao,criado_por) VALUES ($1,$2,'Biblioteca de aulas','Aulas avulsas de discipulado',$3) RETURNING id",[u.denominacao_id,cidade,u.id])).rows[0];
+    let m = (await cx.query("SELECT id FROM modulos WHERE curriculo_id=$1 AND nome='Aulas avulsas' ORDER BY id LIMIT 1",[c.id])).rows[0];
+    if (!m) m = (await cx.query("INSERT INTO modulos (curriculo_id,ordem,nome) VALUES ($1,1,'Aulas avulsas') RETURNING id",[c.id])).rows[0];
+    const ordem = (await cx.query('SELECT COALESCE(MAX(ordem),0)+1 AS n FROM licoes WHERE modulo_id=$1',[m.id])).rows[0].n;
+    const l = (await cx.query(`INSERT INTO licoes (denominacao_id,cidade_id,modulo_id,ordem,titulo,objetivo,versiculos,resumo,video_url,slides_url,slides_arquivo_id,perguntas,criado_por,tarefa)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [u.denominacao_id,cidade,m.id,ordem,d.titulo,d.objetivo,d.versiculos,d.resumo,d.video_url,d.slides_url,d.slides_arquivo_id,d.perguntas,u.id,d.tarefa])).rows[0];
+    await cx.query('COMMIT');
+    res.status(201).json({...l,curriculo_id:c.id});
+  } catch(e) { await cx.query('ROLLBACK'); throw e; } finally { cx.release(); }
+});
 
 router.post('/modulos/:id/licoes', async (req, res) => {
   const u = req.usuario;
@@ -253,10 +284,10 @@ router.post('/modulos/:id/licoes', async (req, res) => {
   if (!d.ordem) d.ordem = (await db.query('SELECT COALESCE(MAX(ordem),0)+1 AS n FROM licoes WHERE modulo_id = $1', [r.m.id])).rows[0].n;
   const { rows } = await db.query(
     `INSERT INTO licoes (denominacao_id, cidade_id, modulo_id, ordem, titulo, objetivo, versiculos, resumo, video_url,
-                         slides_url, slides_arquivo_id, perguntas, criado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+                         slides_url, slides_arquivo_id, perguntas, criado_por,tarefa)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
     [u.denominacao_id, r.c.cidade_id, r.m.id, d.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url,
-     d.slides_url, d.slides_arquivo_id, d.perguntas, u.id]);
+     d.slides_url, d.slides_arquivo_id, d.perguntas, u.id,d.tarefa]);
   res.status(201).json(rows[0]);
 });
 
@@ -276,8 +307,8 @@ router.put('/licoes/:id', async (req, res) => {
   if (!d.titulo) return res.status(400).json({ erro: 'Informe o tema da lição.' });
   await db.query(
     `UPDATE licoes SET ordem=$1, titulo=$2, objetivo=$3, versiculos=$4, resumo=$5, video_url=$6, slides_url=$7,
-                       slides_arquivo_id=$8, perguntas=$9 WHERE id=$10`,
-    [d.ordem || r.l.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url, d.slides_url, d.slides_arquivo_id, d.perguntas, r.l.id]);
+                       slides_arquivo_id=$8, perguntas=$9,tarefa=$11 WHERE id=$10`,
+    [d.ordem || r.l.ordem, d.titulo, d.objetivo, d.versiculos, d.resumo, d.video_url, d.slides_url, d.slides_arquivo_id, d.perguntas, r.l.id,d.tarefa]);
   res.json({ ok: true });
 });
 

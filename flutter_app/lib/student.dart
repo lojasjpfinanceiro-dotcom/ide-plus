@@ -84,7 +84,7 @@ class _StudentAreaState extends State<StudentArea>{
             ExpansionTile(title:const Text('Lições e materiais'),children:[
               for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
                 ExpansionTile(title:Text(l['titulo']?.toString()??'Lição'),children:[
-                  if(l['resumo']!=null)SelectableText(l['resumo'].toString()),
+                  for(final k in ['objetivo','versiculos','resumo','tarefa'])if(l[k]!=null&&l[k].toString().isNotEmpty)...[Text(const {'objetivo':'Objetivo','versiculos':'Referências bíblicas','resumo':'Explicação','tarefa':'Tarefa'}[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),SelectableText(l[k].toString())],
                   for(final k in ['slides_url','video_url'])
                     if(safeMaterialUrl(l[k]?.toString()??'')!=null)TextButton.icon(onPressed:()=>open(safeMaterialUrl(l[k].toString())!),icon:const Icon(Icons.open_in_new),label:Text(k=='slides_url'?'Abrir slides':'Abrir vídeo')),
                 ]),

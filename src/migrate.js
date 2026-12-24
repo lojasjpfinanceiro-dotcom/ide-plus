@@ -3,6 +3,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const zlib = require('zlib');
 const db = require('./db');
+const {importarAulas}=require('./aulas-iniciais');
 
 // Carrega países, estados e cidades uma única vez (Brasil: lista oficial do IBGE)
 async function carregarGeo() {
@@ -93,6 +94,12 @@ module.exports = async function migrate() {
         SELECT u.id FROM usuarios u WHERE u.denominacao_id = c.denominacao_id AND u.nivel = 1 ORDER BY u.id LIMIT 1)
        WHERE c.is_sede AND c.responsavel_id IS NULL`);
 
+    const denominacoes=(await c.query('SELECT id FROM denominacoes WHERE NOT aulas_iniciais_importadas ORDER BY id')).rows;
+    for(const d of denominacoes){
+      const presidente=(await c.query('SELECT id FROM usuarios WHERE denominacao_id=$1 AND nivel=1 ORDER BY id LIMIT 1',[d.id])).rows[0];
+      await importarAulas(c,d.id,null,presidente?.id??null);
+      await c.query('UPDATE denominacoes SET aulas_iniciais_importadas=TRUE WHERE id=$1',[d.id]);
+    }
     await c.query('COMMIT');
   } catch (e) {
     await c.query('ROLLBACK');

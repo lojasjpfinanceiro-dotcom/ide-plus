@@ -8,7 +8,7 @@ const BASE_POR_NIVEL = {
       'batismo.registrar', 'campanhas.gerenciar', 'discipulado.gerenciar', 'discipulado.curriculo',
       'discipulado.turmas', 'agenda.gerenciar', 'config.gerenciar', 'relatorios.ver'],
   3: ['usuarios.gerenciar', 'pessoas.cadastrar', 'pessoas.editar', 'campanhas.gerenciar',
-      'discipulado.gerenciar', 'discipulado.turmas', 'agenda.gerenciar', 'relatorios.ver'],
+      'discipulado.gerenciar', 'discipulado.curriculo', 'discipulado.turmas', 'agenda.gerenciar', 'relatorios.ver'],
   4: ['pessoas.cadastrar', 'acompanhamento.registrar']
 };
 
