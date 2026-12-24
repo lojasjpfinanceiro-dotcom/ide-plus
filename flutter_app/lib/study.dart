@@ -78,7 +78,7 @@ class _StudyPageState extends State<StudyPage>{
       final imported=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,builder:(_)=>ProgramImportDialog(request:widget.request,upload:widget.upload,materialMode:choice=='arquivo'));
       if(!mounted||imported==null)return;
       await reload();
-      if(mounted){setState(()=>section=2);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Aulas importadas: '+imported['importadas'].toString())));
+      if(mounted){setState(()=>section=2);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text("Aulas importadas: ${imported['importadas']}")));
         if(imported['id']!=null)await openCurriculum({'id':imported['id']});
       }
       return;
