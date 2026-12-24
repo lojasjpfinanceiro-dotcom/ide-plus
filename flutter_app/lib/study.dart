@@ -86,7 +86,7 @@ class _StudyPageState extends State<StudyPage>{
     if(mounted)await reload();
   }
   Future<void> openClass(Map<String,dynamic> c)async{
-    await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>ClassDetail(row:c,request:widget.request,read:widget.read,profile:widget.profile,upload:widget.upload,resolve:widget.resolve));
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>ClassDetail(row:c,request:widget.request,read:widget.read,profile:widget.profile,upload:widget.upload,resolve:widget.resolve)));
     if(mounted)await reload();
   }
   Future<void> manageClass(Map<String,dynamic> row)async{
@@ -407,7 +407,9 @@ class ClassDetail extends StatefulWidget{
 }
 class _ClassDetailState extends State<ClassDetail>{
   List<Map<String,dynamic>> students=[],lessons=[];
-  bool loading=true,showStudents=true;
+  bool loading=true;
+  int tab=0;
+  bool get showStudents=>tab==1;
   bool get archived=>['CONCLUIDA','CANCELADA'].contains(widget.row['status']);
   String? error;
   String get path=>'/nivel4/turmas/${widget.row['id']}';
@@ -448,38 +450,68 @@ class _ClassDetailState extends State<ClassDetail>{
       request:widget.request,lesson:row));
     if(mounted&&saved==true)await load();
   }
+  Widget action(String label,IconData icon,Color color,VoidCallback callback)=>FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:color,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:14,horizontal:12)),onPressed:callback,icon:Icon(icon),label:Text(label));
+  void results()=>showDialog<void>(context:context,builder:(_)=>ClassResults(path:path,request:widget.request));
+  void diary()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request));
+  void materials()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve));
   @override
-  Widget build(BuildContext context)=>AlertDialog(
-    title:Text(widget.row['nome']?.toString()??'Turma'),
-    content:SizedBox(width:600,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}'),
-      OutlinedButton.icon(onPressed:()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString()),icon:const Icon(Icons.mail_outline),label:const Text('Comunicado para turma')),
-      if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)OutlinedButton.icon(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),icon:const Icon(Icons.campaign_outlined),label:const Text('Comunicado para congregação')),
-      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassResults(path:path,request:widget.request)),icon:const Icon(Icons.bar_chart),label:const Text('Frequência e desempenho')),
-      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request)),icon:const Icon(Icons.table_chart_outlined),label:const Text('Diário de classe')),
-      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CurriculumDetail(id:widget.row['curriculo_id'].toString(),request:widget.request,upload:widget.upload,resolve:widget.resolve)),icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais do currículo')),
-      const SizedBox(height:12),
-      Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Passo a passo da turma',style:Theme.of(context).textTheme.titleMedium),
-        Text('1. Matricule os alunos e habilite seus acessos.'),
-        Text('2. Agende a aula e disponibilize os materiais.'),
-        Text('3. Abra a aula e registre a chamada e as atividades.'),
-        Text('4. Confira o diário de classe e as avaliações.'),
-        Wrap(spacing:8,runSpacing:8,children:[
-          OutlinedButton.icon(onPressed:()=>setState(()=>showStudents=true),icon:const Icon(Icons.people_outline),label:const Text('1. Alunos')),
-          OutlinedButton.icon(onPressed:()=>setState(()=>showStudents=false),icon:const Icon(Icons.event_note),label:const Text('2. Aulas e chamadas')),
-          OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>ClassDiary(path:path,request:widget.request)),icon:const Icon(Icons.table_chart_outlined),label:const Text('3. Diário de classe')),
-        ]),
-      ]))),
-      const SizedBox(height:12),
-      Wrap(spacing:8,runSpacing:8,children:[
-        ChoiceChip(label:Text('Alunos (${students.length})'),selected:showStudents,onSelected:(_)=>setState(()=>showStudents=true)),
-        ChoiceChip(label:Text('Aulas (${lessons.length})'),selected:!showStudents,onSelected:(_)=>setState(()=>showStudents=false)),
-        if(!archived&&!loading&&error==null)OutlinedButton.icon(onPressed:showStudents?enroll:schedule,icon:const Icon(Icons.add),label:Text(showStudents?'Matricular aluno':'Agendar aula')),
-      ]),
+  Widget build(BuildContext context){
+    const blue=Color(0xFF175DA8),purple=Color(0xFF6542A6),green=Color(0xFF176B42),orange=Color(0xFF9A4C08),teal=Color(0xFF087C83);
+    final done=lessons.where((l)=>l['professora_confirmou']==true).length;
+    final pending=lessons.where((l)=>l['professora_confirmou']!=true).firstOrNull;
+    final next=students.isEmpty?1:lessons.isEmpty?2:pending!=null?3:4;
+    return Scaffold(
+      appBar:AppBar(backgroundColor:const Color(0xFF142B50),foregroundColor:Colors.white,title:Text(widget.row['nome']?.toString()??'Turma'),leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:()=>Navigator.pop(context))),
+      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1000),child:Column(children:[
+        Padding(padding:const EdgeInsets.all(10),child:Wrap(spacing:6,runSpacing:6,children:[
+          for(final t in [(0,'Início',Icons.home_outlined,blue),(1,'Alunos',Icons.people_outline,blue),(2,'Aulas',Icons.menu_book_outlined,purple),(3,'Chamada',Icons.fact_check_outlined,green),(4,'Acompanhar',Icons.bar_chart,orange),(5,'Conclusão',Icons.school_outlined,teal)])
+            ChoiceChip(avatar:Icon(t.$3,color:tab==t.$1?Colors.white:t.$4,size:18),label:Text(t.$2,style:TextStyle(color:tab==t.$1?Colors.white:t.$4)),selected:tab==t.$1,selectedColor:t.$4,showCheckmark:false,onSelected:(_)=>setState(()=>tab=t.$1)),
+        ])),
+        const Divider(height:1),
+        Expanded(child:ListView(padding:const EdgeInsets.all(14),children:[
+          if(tab==0)...[
+            Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:blue,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${widget.row['curriculo_nome']??''} · ${widget.row['professor_nome']??''}',style:const TextStyle(color:Colors.white)),
+              const SizedBox(height:8),Text(archived?'Turma encerrada':'Progresso das aulas agendadas',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:18)),
+              const SizedBox(height:8),LinearProgressIndicator(value:lessons.isEmpty?0:done/lessons.length,color:Colors.lightGreenAccent,backgroundColor:Colors.white24),
+              const SizedBox(height:8),Text('${students.length} matrículas · $done de ${lessons.length} chamadas registradas',style:const TextStyle(color:Colors.white)),
+            ])),
+            const SizedBox(height:12),
+            if(!loading&&error==null&&!archived)action('Próximo passo: ${['','Matricular alunos','Agendar aula','Fazer chamada','Acompanhar resultados'][next]}',Icons.arrow_forward,green,()=>setState(()=>tab=next)),
+            const SizedBox(height:12),
+            for(final t in [(1,'Matricular alunos','Vincule os alunos e habilite seus acessos.',Icons.people_outline,blue),(2,'Programar aulas','Agende as aulas e consulte materiais.',Icons.menu_book_outlined,purple),(3,'Fazer chamada','Registre ou altere a frequência de cada aula.',Icons.fact_check_outlined,green),(4,'Acompanhar','Consulte avaliações, frequência e diário.',Icons.bar_chart,orange),(5,'Concluir','Revise os resultados e encaminhe ao pastor.',Icons.school_outlined,teal)])
+              Card(color:t.$5.withValues(alpha:.08),child:ListTile(leading:CircleAvatar(backgroundColor:t.$5,foregroundColor:Colors.white,child:Text(t.$1.toString())),title:Text(t.$2,style:TextStyle(fontWeight:FontWeight.bold,color:t.$5)),subtitle:Text(t.$3),trailing:Icon(t.$4,color:t.$5),onTap:()=>setState(()=>tab=t.$1))),
+            const SizedBox(height:12),
+            action('Enviar comunicado à turma',Icons.mail_outline,blue,()=>communicate('TURMA',widget.row['id'],widget.row['nome'].toString())),
+            if(userLevel(widget.profile['nivel'])<=3&&widget.row['congregacao_id']!=null)OutlinedButton.icon(onPressed:()=>communicate('CONGREGACAO',widget.row['congregacao_id'],'Congregação desta turma'),icon:const Icon(Icons.campaign_outlined),label:const Text('Comunicado para congregação')),
+          ],
+          if(tab==1)...[
+            Text('1. Alunos matriculados (${students.length})',style:Theme.of(context).textTheme.titleLarge),
+            const Text('Matricule pessoas existentes. Toque no aluno sem acesso para habilitá-lo, quando permitido.'),
+            if(!archived&&!loading&&error==null)action('Matricular aluno',Icons.person_add_alt_1,blue,enroll),
+          ],
+          if(tab==2)...[
+            Text('2. Programação de aulas',style:Theme.of(context).textTheme.titleLarge),
+            const Text('Defina as datas das aulas e consulte o conteúdo da programação.'),
+            if(!archived&&!loading&&error==null)action('Agendar aula',Icons.add,purple,schedule),
+            OutlinedButton.icon(onPressed:materials,icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais das aulas')),
+          ],
+          if(tab==3)...[
+            Text('3. Registro de frequência',style:Theme.of(context).textTheme.titleLarge),
+            const Text('Escolha a aula abaixo e registre a chamada. Chamadas já registradas podem ser alteradas.'),
+            if(!archived&&!loading&&error==null&&pending!=null)action('Abrir chamada pendente',Icons.fact_check_outlined,green,()=>attendance(pending)),
+          ],
+          if(tab==4||tab==5)...[
+            Text(tab==4?'4. Acompanhamento':'5. Conclusão do discipulado',style:Theme.of(context).textTheme.titleLarge),
+            Text(tab==4?'Confira frequência, notas e histórico dos alunos.':'Revise os resultados individuais antes do encerramento. O registro do batismo cabe ao pastor responsável.'),
+            action('Frequência e desempenho',Icons.bar_chart,orange,results),
+            OutlinedButton.icon(onPressed:diary,icon:const Icon(Icons.table_chart_outlined),label:const Text('Diário de classe')),
+            if(tab==5)OutlinedButton.icon(onPressed:()=>setState(()=>tab=1),icon:const Icon(Icons.quiz_outlined),label:const Text('Revisar avaliações dos alunos')),
+          ],
+          const SizedBox(height:10),
       if(loading)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
-      if(!loading&&error==null)...[
+      if(!loading&&error==null&&(tab==1||tab==2||tab==3))...[
         if(showStudents)...[
           if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
           for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
@@ -494,9 +526,10 @@ class _ClassDetailState extends State<ClassDetail>{
           ])),
         ],
       ],
-    ]))),
-    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))],
-  );
+    ])),
+      ])))),
+    );
+  }
 }
 class EnrollmentForm extends StatefulWidget{
   const EnrollmentForm({super.key,required this.read,required this.city,required this.save,this.turmaId,this.request,this.profile=const {}});
