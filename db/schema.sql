@@ -812,3 +812,22 @@ CREATE TABLE IF NOT EXISTS pessoa_cadastro_offline_recibos (
   criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY(denominacao_id,usuario_id,chave)
 );
+
+
+-- Autocadastro presidencial: somente a confirmação cria a denominação.
+CREATE TABLE IF NOT EXISTS ide_adesao_pendente (
+  email VARCHAR(180) PRIMARY KEY,
+  nome VARCHAR(160) NOT NULL,
+  denominacao VARCHAR(160) NOT NULL,
+  plano_id BIGINT NOT NULL REFERENCES planos(id) ON DELETE CASCADE,
+  senha_hash VARCHAR(200) NOT NULL,
+  codigo_hash CHAR(64) NOT NULL,
+  solicitado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expira_em TIMESTAMPTZ NOT NULL,
+  tentativas INTEGER NOT NULL DEFAULT 0 CHECK (tentativas BETWEEN 0 AND 5)
+);
+CREATE TABLE IF NOT EXISTS ide_adesoes (
+  denominacao_id BIGINT PRIMARY KEY REFERENCES denominacoes(id) ON DELETE CASCADE,
+  usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
