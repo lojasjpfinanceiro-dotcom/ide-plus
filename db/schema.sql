@@ -853,3 +853,19 @@ CREATE TABLE IF NOT EXISTS chamada_checkins (
  registrado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  PRIMARY KEY(aula_id,inscricao_id)
 );
+
+-- Solicitações de criação de congregação, sem efeito na estrutura até aprovação.
+CREATE TABLE IF NOT EXISTS ide_congregacao_solicitacoes (
+ id BIGSERIAL PRIMARY KEY,
+ denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+ cidade_id BIGINT NOT NULL REFERENCES cidades(id) ON DELETE CASCADE,
+ pastor_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ nome VARCHAR(160) NOT NULL, endereco VARCHAR(200), bairro VARCHAR(100),
+ responsavel_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ estado TEXT NOT NULL DEFAULT 'PENDENTE' CHECK (estado IN ('PENDENTE','APROVADA','RECUSADA','CANCELADA')),
+ presidente_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ congregacao_id BIGINT REFERENCES congregacoes(id) ON DELETE SET NULL,
+ motivo TEXT, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), decidido_em TIMESTAMPTZ, ciente_em TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ide_congregacao_pendente_nome ON ide_congregacao_solicitacoes
+ (denominacao_id,cidade_id,lower(btrim(nome))) WHERE estado='PENDENTE';

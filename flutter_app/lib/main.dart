@@ -200,8 +200,9 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> refreshApprovals()async{
     if(!mounted||profile==null||delegated||forcePassword||![1,2].contains(level))return;
     final session=api.token;
-    try{final r=await api.request('/config/limpeza/pendencias');if(mounted&&api.token==session)setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);}catch(_){}
+    try{final r=await api.request('/config/limpeza/pendencias');final n=await congregationPending();if(mounted&&api.token==session)setState(()=>approvalCount=(int.tryParse(r['pendentes'].toString())??0)+n);}catch(_){}
   }
+  Future<int> congregationPending()async{try{final r=await api.request('/estrutura/solicitacoes-congregacoes/pendencias');return int.tryParse(r['pendentes'].toString())??0;}catch(_){return 0;}}
   void startApprovalPolling(){
     final generation=++approvalGeneration;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
     if(profile==null||delegated||forcePassword||![1,2].contains(level))return;
@@ -217,7 +218,8 @@ class _SessionPageState extends State<SessionPage> {
         final previous={for(final x in approvalUpdates.value)x['id']:x['situacao']};
         if(!first&&level==2){for(final x in next){final state=x['situacao'];if((state=='AUTORIZADA'||state=='RECUSADA')&&previous[x['id']]!=state){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='AUTORIZADA'?'Limpeza autorizada pelo pastor presidente.':'Solicitação recusada pelo pastor presidente.')));}}}
         cursor=r['cursor'].toString();first=false;approvalUpdates.value=next;
-        setState(()=>approvalCount=int.tryParse(r['pendentes'].toString())??0);
+        final n=await congregationPending();if(!mounted||generation!=approvalGeneration||api.token!=session)return;
+        setState(()=>approvalCount=(int.tryParse(r['pendentes'].toString())??0)+n);
       }catch(_){if(!mounted||generation!=approvalGeneration||api.token!=session)return;await waitApprovalRetry();}
     }
   }
@@ -522,6 +524,7 @@ class _SessionPageState extends State<SessionPage> {
     if(!mounted||api.token!=session||profile==null)return;
     unawaited(refreshApprovals());
     if(target==null)return;
+    if(target=='CONGREGACOES'&&[1,2].contains(level)){setState((){resetContextViews();structureMode=true;});return;}
     if(target=='LIMPEZA'&&level==2&&!delegated){setState((){resetContextViews();settingsMode=true;});return;}
     setState((){
       avisosNavigation++;

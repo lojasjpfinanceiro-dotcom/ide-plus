@@ -19,7 +19,8 @@ class StructurePage extends StatefulWidget {
 }
 class _StructurePageState extends State<StructurePage>{
   Map<String,dynamic> denomination={};
-  List<Map<String,dynamic>> cities=[],users=[];
+  List<Map<String,dynamic>> cities=[],users=[],solicitacoes=[];
+  bool deciding=false;
   bool loading=true;
   String? error;
   int get level=>userLevel(widget.profile['nivel']);
@@ -31,7 +32,8 @@ class _StructurePageState extends State<StructurePage>{
       final den=await widget.request('/estrutura/denominacao','GET',null);
       final cs=await widget.read('/estrutura/cidades');
       final us=level<=2?await widget.read('/estrutura/responsaveis'):<Map<String,dynamic>>[];
-      if(mounted){setState((){denomination=den;cities=cs;users=us;});}
+      final ss=level<=2?await widget.read('/estrutura/solicitacoes-congregacoes'):<Map<String,dynamic>>[];
+      if(mounted){setState((){denomination=den;cities=cs;users=us;solicitacoes=ss;});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
@@ -39,6 +41,33 @@ class _StructurePageState extends State<StructurePage>{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StructureForm(
       kind:kind,initial:initial,level:level,cities:cities,users:users,read:widget.read,request:widget.request,profile:widget.profile));
     if(mounted&&saved==true){widget.onChanged();await reload();}
+  }
+  Future<void> decide(Map<String,dynamic> s,String action)async{
+    if(deciding)return;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(action=='APROVAR'?'Autorizar cadastro?':action=='RECUSAR'?'Recusar solicitação?':action=='CANCELAR'?'Desistir da solicitação?':'Confirmar ciência?'),
+      content:Text('${s['nome']} · ${s['cidade']}'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+    if(!mounted||confirm!=true)return;
+    setState(()=>deciding=true);
+    try{await widget.request('/estrutura/solicitacoes-congregacoes/${s['id']}','PUT',{'acao':action});
+      if(mounted){await reload();widget.onChanged();}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>deciding=false);}
+  }
+  Widget solicitacao(Map<String,dynamic> s){
+    final estado=s['estado'];
+    final pending=estado=='PENDENTE';
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Icon(pending?Icons.hourglass_top:estado=='APROVADA'?Icons.check_circle:Icons.info_outline,color:pending?Colors.orange.shade800:estado=='APROVADA'?Colors.green:Colors.grey),const SizedBox(width:8),Expanded(child:Text('${s['nome']} · ${s['cidade']}',style:const TextStyle(fontWeight:FontWeight.bold)))]),
+      Text('Solicitante: ${s['pastor']} · ${pending?'Aguardando autorização':estado}'),
+      Text([s['bairro'],s['endereco'],s['responsavel_nome']].where((v)=>v!=null&&v.toString().isNotEmpty).join(' · ')),
+      Wrap(spacing:8,children:[
+        if(level==1&&pending)...[FilledButton(onPressed:deciding?null:()=>decide(s,'APROVAR'),child:const Text('Autorizar e cadastrar')),OutlinedButton(onPressed:deciding?null:()=>decide(s,'RECUSAR'),child:const Text('Recusar'))],
+        if(level==2&&widget.profile['delegacao']==null&&pending)OutlinedButton(onPressed:deciding?null:()=>decide(s,'CANCELAR'),child:const Text('Desistir')),
+        if(level==2&&widget.profile['delegacao']==null&&['APROVADA','RECUSADA'].contains(estado)&&s['ciente_em']==null)TextButton(onPressed:deciding?null:()=>decide(s,'CIENTE'),child:const Text('Estou ciente')),
+      ]),
+    ])));
   }
   @override
   Widget build(BuildContext context){
@@ -57,6 +86,11 @@ class _StructurePageState extends State<StructurePage>{
           subtitle:Text('${cities.length} cidade(s) · $total congregação(ões)${level==1&&denomination['max_congregacoes']!=null?' / ${denomination['max_congregacoes']} permitidas':''}'),
           trailing:level==1?IconButton(tooltip:'Alterar denominação',icon:const Icon(Icons.edit_outlined),onPressed:()=>open('denominacao',denomination)):null)),
         const SizedBox(height:16),
+        if(level<=2)...[
+          Card(child:ListTile(leading:const Icon(Icons.fact_check_outlined),title:Text(level==1?'Autorizações de congregações':'Solicitações de congregações'),subtitle:Text('${solicitacoes.where((s)=>s['estado']=='PENDENTE').length} aguardando autorização'),trailing:IconButton(onPressed:reload,icon:const Icon(Icons.refresh),tooltip:'Atualizar solicitações'))),
+          for(final s in solicitacoes.where((s)=>s['estado']=='PENDENTE'||(level==2&&s['ciente_em']==null&&['APROVADA','RECUSADA'].contains(s['estado']))))solicitacao(s),
+          if(solicitacoes.any((s)=>s['estado']!='PENDENTE'))ExpansionTile(title:const Text('Histórico de solicitações'),children:[for(final s in solicitacoes.where((s)=>s['estado']!='PENDENTE'))solicitacao(s)]),
+        ],
         if(cities.isEmpty)const Text('Nenhuma cidade configurada.'),
         for(final city in cities)Padding(padding:const EdgeInsets.only(bottom:12),child:Card(child:Padding(
           padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -73,10 +107,10 @@ class _StructurePageState extends State<StructurePage>{
                 'Dirigente: ${g['dirigente_nome']??'—'}','${g['pessoas']??0} pessoa(s)'].join('\n')),
               trailing:level<=2?IconButton(tooltip:level==1?'Alterar congregação':'Definir dirigente',icon:const Icon(Icons.edit_outlined),
                 onPressed:()=>open('congregacao',g)):null),
-            if(level==1)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(
-              onPressed:()=>open('congregacao',{'cidade_id':city['id'],if(city['is_sede']==true&&congregations(city).isEmpty)...{
+            if(level==1||(level==2&&widget.profile['delegacao']==null))Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(
+              onPressed:()=>open('congregacao',{'cidade_id':city['id'],if(level==1&&city['is_sede']==true&&congregations(city).isEmpty)...{
                 'is_sede':true,'nome':'Sede','responsavel_id':widget.profile['id']}}),
-              icon:const Icon(Icons.add),label:const Text('Adicionar congregação'))),
+              icon:const Icon(Icons.add),label:Text(level==2?'Solicitar nova congregação':'Adicionar congregação'))),
           ]),
         ))),
       ],
@@ -107,7 +141,8 @@ class _StructureFormState extends State<StructureForm>{
   bool get existing=>widget.initial['id']!=null;
   bool get isCity=>widget.kind=='cidade';
   bool get isDen=>widget.kind=='denominacao';
-  bool get leaderOnly=>widget.level==2&&!isCity&&!isDen;
+  bool get leaderOnly=>widget.level==2&&existing&&!isCity&&!isDen;
+  bool get requesting=>widget.level==2&&!existing&&!isCity&&!isDen;
   int seq=0;
   @override
   void initState(){
@@ -216,7 +251,7 @@ class _StructureFormState extends State<StructureForm>{
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:all,onChanged:saving?null:(v)=>setState(()=>all=v??false),title:const Text('Responsável por todas as congregações')),
       ],
       if(!isCity&&!isDen&&!leaderOnly)...[
-        CityFields(cities:cityRows,value:city,onChanged:loading||saving||widget.fixedCity!=null?null:(v)=>setState((){city=v;owner=null;leader=null;})),
+        CityFields(cities:cityRows,value:city,onChanged:loading||saving||widget.fixedCity!=null||requesting?null:(v)=>setState((){city=v;owner=null;leader=null;})),
         if(widget.level==1&&widget.fixedCity==null)quickButton('Cadastrar cidade',loading||saving||linking?null:()=>addLinked('cidade')),
         TextFormField(controller:district,enabled:!saving,decoration:const InputDecoration(labelText:'Bairro')),
         const SizedBox(height:12),
@@ -227,9 +262,10 @@ class _StructureFormState extends State<StructureForm>{
       ],
       if(!isCity&&!isDen&&existing)...[SearchChoice(label:'Dirigente',value:leader,rows:people(leader),clearable:true,onChanged:loading||saving?null:(v)=>setState(()=>leader=v)),if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar dirigente',loading||saving||linking?null:()=>addLinked('dirigente'))],
       if(!isCity&&!isDen&&!existing)const Text('O dirigente poderá ser definido após criar a congregação.'),
-      if(!isDen&&!leaderOnly)CheckboxListTile(contentPadding:EdgeInsets.zero,value:seat,onChanged:saving?null:(v)=>setState(()=>seat=v??false),title:Text(isCity?'Cidade da igreja sede':'Congregação sede')),
+      if(requesting)const Padding(padding:EdgeInsets.all(8),child:Text('O pastor presidente receberá a solicitação. A congregação só será cadastrada após autorização.')),
+      if(!isDen&&!leaderOnly&&!requesting)CheckboxListTile(contentPadding:EdgeInsets.zero,value:seat,onChanged:saving?null:(v)=>setState(()=>seat=v??false),title:Text(isCity?'Cidade da igreja sede':'Congregação sede')),
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     ])))),
-    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||linking||logoBusy?null:save,child:const Text('Salvar'))],
+    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||linking||logoBusy?null:save,child:Text(requesting?'Enviar para autorização':'Salvar'))],
   ));
 }
