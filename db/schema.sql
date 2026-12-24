@@ -802,3 +802,13 @@ ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_inscricao_id BIGINT;
 ALTER TABLE licoes ADD COLUMN IF NOT EXISTS tarefa TEXT;
 ALTER TABLE presenca_aulas ADD COLUMN IF NOT EXISTS tarefa_concluida BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE denominacoes ADD COLUMN IF NOT EXISTS aulas_iniciais_importadas BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Recibos de cadastro offline: preservados mesmo se a pessoa for excluída, para não recriá-la em uma repetição de envio.
+CREATE TABLE IF NOT EXISTS pessoa_cadastro_offline_recibos (
+  denominacao_id BIGINT NOT NULL REFERENCES denominacoes(id) ON DELETE CASCADE,
+  usuario_id BIGINT NOT NULL,
+  chave UUID NOT NULL,
+  pessoa_id BIGINT NOT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(denominacao_id,usuario_id,chave)
+);
