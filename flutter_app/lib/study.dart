@@ -23,7 +23,12 @@ class StudyPage extends StatefulWidget {
 }
 class _StudyPageState extends State<StudyPage>{
   List<Map<String,dynamic>> curricula=[],classes=[];
-  bool loading=true,canCreate=false,showClasses=false,showTeacher=false;
+  bool loading=true,canCreate=false;
+  int section=0;
+  bool get closedClassFilter=>section==4;
+  List<Map<String,dynamic>> get programs=>curricula.where((c)=>c['nome']!='Biblioteca de aulas').toList();
+  List<Map<String,dynamic>> get library=>curricula.where((c)=>c['nome']=='Biblioteca de aulas').toList();
+  bool closed(Map<String,dynamic> c)=>['CONCLUIDA','CANCELADA'].contains(c['status']);
   Map<String,dynamic> teacherPanel={};
   String? teacherError;
   String? error;
@@ -54,12 +59,14 @@ class _StudyPageState extends State<StudyPage>{
   }
   Future<void> importLessons()async{
     if(loading)return;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Importar programação pronta'),content:const Text('Discipulado — da conversão ao batismo\n\n1. Salvação pela graça\n2. Arrependimento e nova vida\n3. A Palavra de Deus\n4. Oração\n5. Perdão\n6. Comunhão e igreja\n7. O Espírito Santo\n8. Batismo nas águas'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Importar 8 aulas'))]));
+    if(!mounted||ok!=true)return;
     setState((){loading=true;error=null;});
     try{
       final r=await widget.request('/discipulado/biblioteca/importar-inicial','POST',{});
       if(!mounted)return;
       await reload();
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text("Aulas importadas: ${r['importadas']}")));
+      if(mounted){setState(()=>section=2);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(r['importadas']==0?'A programação já existe. Nenhuma duplicidade criada.':"Aulas importadas: ${r['importadas']}")));}
     }catch(e){if(mounted)setState((){error=e.toString();loading=false;});}
   }
   Future<void> newLesson()async{
@@ -82,58 +89,57 @@ class _StudyPageState extends State<StudyPage>{
   }
   Future<void> newClass()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>NewClassForm(
-      curricula:curricula,request:widget.request,read:widget.read,profile:widget.profile,canCreateCurriculum:canCreate));
+      curricula:programs.where((c)=>c['ativo']!=false&&c['desativado_na_cidade']!=true).toList(),request:widget.request,read:widget.read,profile:widget.profile,canCreateCurriculum:canCreate));
     if(mounted&&saved==true)await reload();
   }
   @override
-  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Text('Discipulado',style:Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height:8),
-    const Text('Aulas prontas, turmas, alunos e frequência. Escolha uma programação de aulas para sua turma.'),
-    const SizedBox(height:16),
-    Wrap(spacing:8,runSpacing:8,children:[
-      ChoiceChip(label:const Text('Turmas'),selected:showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=true;showTeacher=false;})),
-      ChoiceChip(label:const Text('Aulas e programação'),selected:!showClasses&&!showTeacher,onSelected:(_)=>setState((){showClasses=false;showTeacher=false;})),
-      ChoiceChip(label:const Text('Meu painel'),selected:showTeacher,onSelected:(_)=>setState(()=>showTeacher=true)),
-      OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
-      if(!showTeacher&&showClasses&&canCreateClass)FilledButton.icon(onPressed:loading||error!=null?null:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
-      if(!showTeacher&&!showClasses&&canCreate)...[
-        FilledButton.icon(onPressed:loading||error!=null?null:newLesson,icon:const Icon(Icons.add),label:const Text('Nova aula')),
-        OutlinedButton.icon(onPressed:loading?null:importLessons,icon:const Icon(Icons.library_add_outlined),label:const Text('Importar aulas prontas')),
-        OutlinedButton(onPressed:loading?null:()=>editCurriculum(),child:const Text('Nova programação')),
+  Widget build(BuildContext context){
+    final visible=classes.where((c)=>closed(c)==closedClassFilter);
+    final theme=Theme.of(context);
+    const labels=['Visão geral','Biblioteca','Programações','Turmas abertas','Turmas encerradas','Meu painel'];
+    const icons=[Icons.dashboard_outlined,Icons.library_books_outlined,Icons.menu_book_outlined,Icons.groups_outlined,Icons.archive_outlined,Icons.fact_check_outlined];
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
+      const Text('Da conversão ao batismo • ensino e acompanhamento'),
+      const SizedBox(height:16),
+      Wrap(spacing:8,runSpacing:8,children:[for(var i=0;i<labels.length;i++)ChoiceChip(label:Text(labels[i]),selected:section==i,onSelected:(_)=>setState(()=>section=i))]),
+      const SizedBox(height:12),
+      if(loading)const LinearProgressIndicator(),
+      if(error!=null)...[Text(error!,style:TextStyle(color:theme.colorScheme.error)),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
+      if(!loading&&error==null)...[
+        if(section==0)...[
+          LayoutBuilder(builder:(context,c)=>Wrap(spacing:8,runSpacing:8,children:[
+            for(final m in [(classes.where((c)=>!closed(c)).length,'Turmas abertas',3),(classes.where(closed).length,'Turmas encerradas',4),(programs.length,'Programações',2),(library.fold<int>(0,(n,c)=>n+(int.tryParse(c['licoes'].toString())??0)),'Aulas avulsas',1)])
+              SizedBox(width:(c.maxWidth-8)/2,child:Card(child:ListTile(title:Text(m.$1.toString(),style:theme.textTheme.headlineSmall),subtitle:Text(m.$2),onTap:()=>setState(()=>section=m.$3)))),
+          ])),
+          const SizedBox(height:12),
+          for(var i=1;i<labels.length;i++)Card(child:ListTile(leading:Icon(icons[i]),title:Text(labels[i]),trailing:const Icon(Icons.chevron_right),onTap:()=>setState(()=>section=i))),
+          OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
+        ]else if(section==5)...[
+          if(teacherError!=null)...[Text(teacherError!),OutlinedButton(onPressed:reload,child:const Text('Recarregar painel'))]
+          else TeacherDashboard(data:teacherPanel,onClass:(id){final row=classes.where((c)=>userId(c['id'])==id).firstOrNull;if(row!=null)openClass(row);},onLesson:(lesson)async{final row=classes.where((c)=>userId(c['id'])==userId(lesson['turma_id'])).firstOrNull;if(row!=null)await openClass(row);},onRefresh:reload),
+        ]else if(section==3||section==4)...[
+          Text(labels[section],style:theme.textTheme.titleLarge),
+          if(section==3&&canCreateClass)FilledButton.icon(onPressed:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
+          if(visible.isEmpty)const Text('Nenhuma turma nesta situação.'),
+          for(final c in visible)Card(child:ListTile(leading:Icon(closed(c)?Icons.archive_outlined:Icons.groups_outlined),title:Text(c['nome']?.toString()??'Turma'),
+            subtitle:Text([c['curriculo_nome'],c['professor_nome'],c['status'],'${c['total_alunos']??0} aluno(s)'].where((x)=>x!=null).join(' · ')),
+            trailing:canCreateClass&&level<=3&&!closed(c)?IconButton(tooltip:'Gerenciar turma',onPressed:()=>manageClass(c),icon:const Icon(Icons.settings_outlined)):const Icon(Icons.chevron_right),onTap:()=>openClass(c))),
+        ]else...[
+          Text(labels[section],style:theme.textTheme.titleLarge),
+          Text(section==1?'Aulas avulsas para consulta e edição.':'Sequências de ensino utilizadas pelas turmas.'),
+          if(canCreate)Wrap(spacing:8,runSpacing:8,children:[
+            if(section==1)FilledButton.icon(onPressed:newLesson,icon:const Icon(Icons.add),label:const Text('Nova aula')),
+            if(section==2)...[FilledButton.icon(onPressed:()=>editCurriculum(),icon:const Icon(Icons.add),label:const Text('Nova programação')),OutlinedButton.icon(onPressed:importLessons,icon:const Icon(Icons.library_add_outlined),label:const Text('Importar aulas prontas'))],
+          ]),
+          if((section==1?library:programs).isEmpty)const Text('Nenhum conteúdo nesta área.'),
+          for(final c in (section==1?library:programs))Card(child:ListTile(leading:const Icon(Icons.menu_book_outlined),title:Text(c['nome']?.toString()??'Programação'),
+            subtitle:Text("${c['licoes']??0} aulas · ${c['padrao']==true?'Padrão da denominação':'Local'}${c['ativo']==false||c['desativado_na_cidade']==true?' · Inativa':''}"),
+            trailing:section==2&&c['editavel']==true?IconButton(tooltip:'Alterar programação',onPressed:()=>editCurriculum(c),icon:const Icon(Icons.edit_outlined)):const Icon(Icons.chevron_right),onTap:()=>openCurriculum(c))),
+        ],
       ],
-    ]),
-    const SizedBox(height:12),
-    if(loading)const LinearProgressIndicator(),
-    if(error!=null)...[Text(error!),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
-    if(!loading&&error==null)...[
-      if(showTeacher)...[
-        if(teacherError!=null)...[Text(teacherError!),OutlinedButton(onPressed:reload,child:const Text('Recarregar painel'))]
-        else TeacherDashboard(data:teacherPanel,onClass:(id){
-          final row=classes.where((c)=>userId(c['id'])==id).firstOrNull;
-          if(row!=null)openClass(row);
-        },onLesson:(lesson)async{
-          final row=classes.where((c)=>userId(c['id'])==userId(lesson['turma_id'])).firstOrNull;
-          if(row!=null)await openClass(row);
-        },onRefresh:reload),
-      ]else if(showClasses)...[
-        if(classes.isEmpty)const Text('Nenhuma turma disponível na sua cidade.'),
-        ...classes.map((c)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
-          leading:const Icon(Icons.groups_outlined),title:Text(c['nome']?.toString()??'Turma'),
-          subtitle:Text([c['curriculo_nome'],c['professor_nome'],c['status'],'${c['total_alunos']??0} aluno(s)'].where((x)=>x!=null).join(' · ')),
-          trailing:canCreateClass&&level<=3?IconButton(tooltip:'Gerenciar turma',onPressed:()=>manageClass(c),icon:const Icon(Icons.settings_outlined)):const Icon(Icons.chevron_right),onTap:()=>openClass(c),
-        )))),
-      ]else...[
-        if(curricula.isEmpty)const Text('Nenhuma programação disponível. Use Importar aulas prontas, se autorizado.'),
-        ...curricula.map((c)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
-          leading:const Icon(Icons.menu_book_outlined),title:Text(c['nome']?.toString()??'Currículo'),
-          subtitle:Text('${c['licoes']??0} aulas${c['ativo']==false||c['desativado_na_cidade']==true?' · Inativo':''}'),
-          trailing:c['editavel']==true?IconButton(tooltip:'Alterar currículo',onPressed:()=>editCurriculum(c),icon:const Icon(Icons.edit_outlined)):const Icon(Icons.chevron_right),
-          onTap:()=>openCurriculum(c),
-        )))),
-      ],
-    ],
-  ]);
+    ]);
+  }
 }
 class StudyFields extends StatefulWidget{
   const StudyFields({super.key,required this.title,required this.initial,required this.labels,required this.requiredKeys,required this.save,this.numbers=const {}});
@@ -371,6 +377,7 @@ class ClassDetail extends StatefulWidget{
 class _ClassDetailState extends State<ClassDetail>{
   List<Map<String,dynamic>> students=[],lessons=[];
   bool loading=true,showStudents=true;
+  bool get archived=>['CONCLUIDA','CANCELADA'].contains(widget.row['status']);
   String? error;
   String get path=>'/nivel4/turmas/${widget.row['id']}';
   @override
@@ -423,7 +430,7 @@ class _ClassDetailState extends State<ClassDetail>{
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:Text('Alunos (${students.length})'),selected:showStudents,onSelected:(_)=>setState(()=>showStudents=true)),
         ChoiceChip(label:Text('Aulas (${lessons.length})'),selected:!showStudents,onSelected:(_)=>setState(()=>showStudents=false)),
-        if(!loading&&error==null)OutlinedButton.icon(onPressed:showStudents?enroll:schedule,icon:const Icon(Icons.add),label:Text(showStudents?'Matricular aluno':'Agendar aula')),
+        if(!archived&&!loading&&error==null)OutlinedButton.icon(onPressed:showStudents?enroll:schedule,icon:const Icon(Icons.add),label:Text(showStudents?'Matricular aluno':'Agendar aula')),
       ]),
       if(loading)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
@@ -437,7 +444,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_note_outlined),
             title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
-            trailing:IconButton(tooltip:'Registrar chamada',onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined))),
+            trailing:IconButton(tooltip:'Registrar chamada',onPressed:archived?null:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined))),
         ],
       ],
     ]))),
@@ -604,7 +611,8 @@ class _AttendanceFormState extends State<AttendanceForm>{
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
     title:Text('Chamada — ${widget.lesson['licao_titulo']??'Aula'}'),
     content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('${studyDate(widget.lesson['data_aula'])} · ${present.values.where((x)=>x).length} presente(s)'),
+      Text('${studyDate(widget.lesson['data_aula'])} · ${present.values.where((x)=>x).length} presentes · ${present.values.where((x)=>!x).length} faltas'),
+      if(!loading&&students.isNotEmpty)Wrap(spacing:8,children:[OutlinedButton(onPressed:saving?null:()=>setState(()=>present.updateAll((k,v)=>true)),child:const Text('Todos presentes')),OutlinedButton(onPressed:saving?null:()=>setState(()=>present.updateAll((k,v)=>false)),child:const Text('Todos ausentes'))]),
       if(loading||saving)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),if(students.isEmpty)TextButton(onPressed:load,child:const Text('Tentar novamente'))],
       if(!loading&&students.isEmpty)const Text('Nenhum aluno ativo ou inscrito.'),
