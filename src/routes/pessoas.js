@@ -27,6 +27,7 @@ router.get('/', async (req, res) => {
     `SELECT p.id, p.nome, p.foto, p.telefone, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
             p.etapa_antes_afastar, p.data_afastamento,
             g.nome AS congregacao, ci.nome AS como_chegou,
+            COALESCE((SELECT json_agg(json_build_object('turma_id',t.id::text,'turma',t.nome,'status',i.status,'turma_status',t.status) ORDER BY t.nome,i.id) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id),'[]'::json) AS matriculas,
             CASE WHEN p.status='DISCIPULADO' AND bc.id IS NOT NULL THEN CASE WHEN p.batismo_inscricao_id IS DISTINCT FROM bc.id OR p.batismo_autorizado_em IS NULL THEN 'AGUARDANDO' WHEN p.batismo_previsto IS NULL THEN 'AUTORIZADO' ELSE 'AGENDADO' END END AS preparacao_batismo
        FROM pessoas p
        LEFT JOIN congregacoes g ON g.id = p.congregacao_id
