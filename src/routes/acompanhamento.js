@@ -387,7 +387,7 @@ router.get('/pessoas/:id', async (req,res) => {
   const batismo=await situacaoBatismo(db,p);
   res.json({batismo,pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,afastamentos:afastamentos.rows,
     pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar'),
-    pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:u.nivel<=2&&pode(u,'batismo.registrar')});
+    pode_excluir:pode(u,'pessoas.excluir'),pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:u.nivel<=2&&pode(u,'batismo.registrar')});
 });
 router.put('/pessoas/:id/plano', async (req,res) => {
   const u = req.usuario;
