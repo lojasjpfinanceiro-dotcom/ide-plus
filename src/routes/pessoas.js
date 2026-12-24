@@ -46,6 +46,14 @@ async function buscar(req) {
 }
 
 // Diretório mínimo para encaminhar novos convertidos, sem expor pessoas de outras cidades.
+router.get('/destinos/offline',async(req,res)=>{
+ if(!pode(req.usuario,'pessoas.cadastrar')||req.usuario.delegacao)throw erro(403,'Cadastro offline indisponível neste acesso.');
+ const {rows}=await db.query(`SELECT c.id,c.nome,c.estado,c.pais,
+ COALESCE((SELECT json_agg(json_build_object('id',g.id,'nome',g.nome) ORDER BY g.nome) FROM congregacoes g WHERE g.cidade_id=c.id AND g.denominacao_id=c.denominacao_id),'[]'::json) AS congregacoes,
+ COALESCE((SELECT json_agg(json_build_object('id',i.id,'nome',i.nome) ORDER BY i.nome) FROM config_itens i WHERE i.denominacao_id=c.denominacao_id AND i.tipo='COMO_CHEGOU' AND i.ativo AND (i.cidade_id IS NULL OR i.cidade_id=c.id) AND NOT EXISTS(SELECT 1 FROM config_desativados d WHERE d.item_id=i.id AND d.cidade_id=c.id)),'[]'::json) AS origens
+ FROM cidades c WHERE c.denominacao_id=$1 ORDER BY c.nome`,[req.usuario.denominacao_id]);
+ res.json({cidades:rows});
+});
 router.get('/destinos/cidades',async(req,res)=>{
  if(!pode(req.usuario,'pessoas.cadastrar'))throw erro(403,'Sem permissão para cadastrar.');
  const {rows}=await db.query(`SELECT c.id,c.nome,c.estado,c.pais,COALESCE((SELECT json_agg(json_build_object('id',g.id,'nome',g.nome) ORDER BY g.nome) FROM congregacoes g WHERE g.cidade_id=c.id AND g.denominacao_id=c.denominacao_id),'[]'::json) AS congregacoes FROM cidades c WHERE c.denominacao_id=$1 ORDER BY c.nome`,[req.usuario.denominacao_id]);
@@ -97,9 +105,15 @@ router.post('/', async (req, res) => {
   const cidadeId = id(req.body.cidade_id || u.cidade_id, 'Cidade de destino');
   if(req.body.campanha_id&&String(cidadeId)!==String(u.cidade_id))throw erro(400,'Para encaminhar a outra cidade, use o cadastro independente de campanha.');
   if (!(await db.query('SELECT 1 FROM cidades WHERE id=$1 AND denominacao_id=$2',[cidadeId,u.denominacao_id])).rowCount) throw erro(400,'Cidade inválida.');
-  const v = await limpar(req, req.body, cidadeId);
-  v.data_conversao = v.data_conversao || new Date().toISOString().slice(0, 10);
+  const chave=req.body.offline_id;
+  if(chave!==undefined&&(typeof chave!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chave)||req.body.campanha_id||u.delegacao))throw erro(400,'Identificador offline inválido.');
   const resultado = await transacao(async client => {
+    if(chave){
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['offline:'+u.denominacao_id+':'+u.id+':'+chave]);
+      const anterior=(await client.query('SELECT pessoa_id AS id FROM pessoa_cadastro_offline_recibos WHERE denominacao_id=$1 AND usuario_id=$2 AND chave=$3',[u.denominacao_id,u.id,chave])).rows[0];
+      if(anterior)return anterior;
+    }
+    const v=await limpar(req,req.body,cidadeId,null,client);
     // CPF informado: evita duplicar um cadastro já existente na cidade.
     if (v.cpf) {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.denominacao_id + ':' + cidadeId + ':' + v.cpf]);
@@ -120,6 +134,7 @@ router.post('/', async (req, res) => {
     [u.denominacao_id, cidadeId, u.id, ...CAMPOS.map(k => v[k])]);
     if (campanhaId) await client.query('INSERT INTO campanha_pessoas (campanha_id,pessoa_id,registrado_por) VALUES ($1,$2,$3)',
       [campanhaId,rows[0].id,u.id]);
+    if(chave)await client.query('INSERT INTO pessoa_cadastro_offline_recibos(denominacao_id,usuario_id,chave,pessoa_id) VALUES($1,$2,$3,$4)',[u.denominacao_id,u.id,chave,rows[0].id]);
     return rows[0];
   });
   res.status(201).json(resultado);
