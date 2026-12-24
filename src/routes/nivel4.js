@@ -92,6 +92,24 @@ router.get('/professor/painel',async(req,res)=>{
 });
 
 // Área pessoal: nunca aceita um identificador de aluno informado pelo cliente.
+router.post('/aluno/me/aulas/:aulaId/entrega',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel!==5)throw erro(403,'Acesso exclusivo do aluno.');
+  const resposta=String(req.body.resposta??'').trim();
+  if(!resposta||resposta.length>10000)throw erro(400,'Informe uma resposta de até 10000 caracteres.');
+  const result=await db.query(`INSERT INTO entregas_aula(aula_id,inscricao_id,resposta)
+    SELECT a.id,i.id,$6 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+    JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
+    WHERE a.id=$1 AND i.id=$2 AND i.usuario_aluno_id=$3 AND t.denominacao_id=$4
+    AND p.denominacao_id=$4 AND t.cidade_id=$5 AND p.cidade_id=t.cidade_id
+    AND i.status IN ('INSCRITO','ATIVO') AND t.status='ATIVA'
+    AND a.tipo_aula IN ('ONLINE','HIBRIDA') AND NOT a.professora_confirmou
+    AND a.data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date
+    ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET resposta=EXCLUDED.resposta,entregue_em=NOW()
+    RETURNING entregue_em`,[id(req.params.aulaId),id(req.body.matricula_id),u.id,u.denominacao_id,u.cidade_id,resposta]);
+  if(!result.rowCount)throw erro(409,'Aula indisponível para entrega.');
+  res.json({ok:true,entregue_em:result.rows[0].entregue_em});
+});
 router.get('/aluno/me',async(req,res)=>{
   const u=req.usuario;
   const params=[u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id];
@@ -108,9 +126,10 @@ router.get('/aluno/me',async(req,res)=>{
       JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
       WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
     db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
-      a.professora_confirmou,pa.presente,l.tarefa,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      a.professora_confirmou,pa.presente,l.tarefa,a.tipo_aula,a.link_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
       JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
       JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
+      LEFT JOIN entregas_aula e ON e.aula_id=a.id AND e.inscricao_id=i.id
       WHERE ${scope} ORDER BY a.data_aula DESC,a.id DESC LIMIT 200`,params),
     db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.objetivo,l.versiculos,l.tarefa,l.slides_url,l.video_url
       FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
@@ -832,9 +851,10 @@ router.get('/turmas/:id/relatorio/desempenho', async (req, res) => {
 router.get('/aulas/:id/presencas', async (req,res) => {
   const aula = (await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[id(req.params.id)])).rows[0];
   if (!aula || !(await carregarTurma(req.usuario,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida
+  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida,e.resposta AS entrega_resposta,e.entregue_em
     FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
     LEFT JOIN presenca_aulas pa ON pa.inscricao_id=it.id AND pa.aula_id=$1
+    LEFT JOIN entregas_aula e ON e.inscricao_id=it.id AND e.aula_id=$1
     WHERE it.turma_id=$2 AND it.status IN ('INSCRITO','ATIVO') ORDER BY p.nome`,[aula.id,aula.turma_id])).rows;
   const licao=(await db.query('SELECT tarefa FROM licoes WHERE id=$1',[aula.licao_id])).rows[0];
   res.json({alunos,tarefa:licao?.tarefa??null});
