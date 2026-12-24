@@ -108,18 +108,43 @@ class _StudyPageState extends State<StudyPage>{
       Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
       const Text('Da conversão ao batismo • ensino e acompanhamento'),
       const SizedBox(height:16),
-      Wrap(spacing:8,runSpacing:8,children:[for(var i=0;i<labels.length;i++)ChoiceChip(label:Text(labels[i]),selected:section==i,onSelected:(_)=>setState(()=>section=i))]),
+      if(section!=0) Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>section=0),icon:const Icon(Icons.arrow_back),label:const Text('Voltar à jornada'))),
       const SizedBox(height:12),
       if(loading)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!,style:TextStyle(color:theme.colorScheme.error)),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
       if(!loading&&error==null)...[
         if(section==0)...[
-          LayoutBuilder(builder:(context,c)=>Wrap(spacing:8,runSpacing:8,children:[
-            for(final m in [(classes.where((c)=>!closed(c)).length,'Turmas abertas',3),(classes.where(closed).length,'Turmas encerradas',4),(programs.length,'Programações',2),(library.fold<int>(0,(n,c)=>n+(int.tryParse(c['licoes'].toString())??0)),'Aulas avulsas',1)])
-              SizedBox(width:(c.maxWidth-8)/2,child:Card(child:ListTile(title:Text(m.$1.toString(),style:theme.textTheme.headlineSmall),subtitle:Text(m.$2),onTap:()=>setState(()=>section=m.$3)))),
+          Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF142B50),Color(0xFF2463A6)]),borderRadius:BorderRadius.circular(18)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(Icons.menu_book_outlined,color:Colors.white,size:36),
+            SizedBox(height:8),
+            Text('Da conversão ao batismo',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),
+            Text('Siga os passos abaixo para organizar, ensinar e acompanhar cada aluno.',style:TextStyle(color:Colors.white)),
           ])),
           const SizedBox(height:12),
-          for(var i=1;i<labels.length;i++)Card(child:ListTile(leading:Icon(icons[i]),title:Text(labels[i]),trailing:const Icon(Icons.chevron_right),onTap:()=>setState(()=>section=i))),
+          LayoutBuilder(builder:(context,c)=>Wrap(spacing:8,runSpacing:8,children:[
+            for(final m in [(classes.where((c)=>!closed(c)).length,'Turmas abertas',3,Color(0xFF176B42)),(classes.where(closed).length,'Turmas encerradas',4,Color(0xFF536477)),(programs.length,'Programações',2,Color(0xFF6542A6)),(library.fold<int>(0,(n,c)=>n+(int.tryParse(c['licoes'].toString())??0)),'Aulas avulsas',1,Color(0xFF175DA8))])
+              SizedBox(width:(c.maxWidth-8)/2,child:Card(color:m.$4.withOpacity(.09),child:ListTile(title:Text(m.$1.toString(),style:TextStyle(fontSize:25,fontWeight:FontWeight.bold,color:m.$4)),subtitle:Text(m.$2),onTap:()=>setState(()=>section=m.$3)))),
+          ])),
+          const SizedBox(height:12),
+          FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xFF176B42)),onPressed:()=>setState(()=>section=5),icon:const Icon(Icons.fact_check_outlined),label:const Text('Aulas e chamadas • Meu painel')),
+          const SizedBox(height:12),
+          Text('Sua jornada passo a passo',style:theme.textTheme.titleLarge),
+          Text(programs.isEmpty?'Comece preparando uma programação de ensino.':classes.where((c)=>!closed(c)).isEmpty?'Próximo passo sugerido: abra uma turma.':'Próximo passo sugerido: confira os alunos e as aulas da turma.'),
+          const SizedBox(height:8),
+          for(final step in [
+            (1,'Preparar aulas','Consulte ou cadastre o conteúdo na biblioteca.',Icons.library_books_outlined,Color(0xFF175DA8),1,'Abrir biblioteca'),
+            (2,'Programar ensino','Organize a sequência ou importe aulas prontas.',Icons.menu_book_outlined,Color(0xFF6542A6),2,'Ver programações'),
+            (3,'Criar turma','Escolha a programação, professor e congregação.',Icons.groups_outlined,Color(0xFF9A4C08),3,'Abrir turmas'),
+            (4,'Matricular alunos','Abra a turma e selecione Alunos para matricular.',Icons.person_add_alt_1,Color(0xFF087C83),3,'Selecionar turma'),
+            (5,'Realizar aulas e chamada','Abra a turma, selecione Aulas e chamadas e registre a presença.',Icons.fact_check_outlined,Color(0xFF176B42),3,'Fazer chamada'),
+            (6,'Acompanhar alunos','Na turma, consulte frequência, desempenho e diário.',Icons.bar_chart,Color(0xFF956000),3,'Consultar frequência'),
+            (7,'Concluir discipulado','Confira avaliações e resultados antes de encerrar a turma.',Icons.school_outlined,Color(0xFF175DA8),3,'Revisar turma'),
+            (8,'Encaminhar ao batismo','Consulte as turmas encerradas e solicite o registro ao pastor responsável. O batismo não é automático.',Icons.water_drop_outlined,Color(0xFF087C83),4,'Ver turmas encerradas'),
+          ]) Card(color:step.$5.withOpacity(.07),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Row(children:[CircleAvatar(backgroundColor:step.$5,foregroundColor:Colors.white,child:Text(step.$1.toString())),const SizedBox(width:10),Expanded(child:Text(step.$2,style:TextStyle(fontSize:17,fontWeight:FontWeight.bold,color:step.$5))),Icon(step.$4,color:step.$5)]),
+            const SizedBox(height:8),Text(step.$3),const SizedBox(height:8),
+            OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:step.$5),onPressed:()=>setState(()=>section=step.$6),icon:Icon(step.$4),label:Text(step.$7)),
+          ]))),
           OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
         ]else if(section==5)...[
           if(teacherError!=null)...[Text(teacherError!),OutlinedButton(onPressed:reload,child:const Text('Recarregar painel'))]
