@@ -831,3 +831,12 @@ CREATE TABLE IF NOT EXISTS ide_adesoes (
   usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
   criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Entrega digital separada da chamada oficial.
+CREATE TABLE IF NOT EXISTS entregas_aula (
+  aula_id BIGINT NOT NULL REFERENCES aulas_ministradas(id) ON DELETE CASCADE,
+  inscricao_id BIGINT NOT NULL REFERENCES inscricoes_turma(id) ON DELETE CASCADE,
+  resposta TEXT NOT NULL CHECK (length(resposta) BETWEEN 1 AND 10000),
+  entregue_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(aula_id,inscricao_id)
+);
