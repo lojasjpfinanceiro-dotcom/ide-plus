@@ -600,7 +600,7 @@ class _PersonStageFormState extends State<PersonStageForm>{
     if(stage==null||busy)return;
     setState((){busy=true;error=null;});
     try{
-      await widget.save({'status':stage,'confirmar':true,if(stage=='BATIZADO')'data_batismo':iso(day),if(stage=='BATISMO_AGENDAR')...{'data_prevista':iso(day),'local':baptismPlace.text.trim()},if(stage=='BATISMO_REVISAR')'motivo':reason.text.trim(),if(stage=='AFASTADO')...{'data_afastamento':iso(day),'motivo':reason.text.trim()}});
+      await widget.save({'status':stage,if(stage=='BATIZADO'||stage=='BATISMO_AUTORIZAR')'confirmar':true,if(stage=='BATIZADO')'data_batismo':iso(day),if(stage=='BATISMO_AGENDAR')...{'data_prevista':iso(day),'local':baptismPlace.text.trim()},if(stage=='BATISMO_REVISAR')'motivo':reason.text.trim(),if(stage=='AFASTADO')...{'data_afastamento':iso(day),'motivo':reason.text.trim()}});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){busy=false;error=e.toString();});}}
   }

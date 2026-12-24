@@ -209,8 +209,7 @@ router.post('/:id/status', async (req, res) => {
       const b=await situacaoBatismo(client,p);
       if(b.etapa!=='AGENDADO')throw erro(400,'Conclua o discipulado, autorize e agende o batismo antes de registrar sua realização.');
       if(req.body.confirmar!==true)throw erro(400,'Confirme que o batismo foi realizado.');
-      if(quando<String(b.candidato.data_conclusao).slice(0,10))throw erro(400,'A data do batismo não pode anteceder a conclusão.');
-      const valida=(await client.query('SELECT $1::date >= $2::date AS ok',[quando,b.previsto])).rows[0].ok;
+      const valida=(await client.query('SELECT $1::date >= GREATEST($2::date,$3::date) AS ok',[quando,b.previsto,b.candidato.data_conclusao])).rows[0].ok;
       if(!valida)throw erro(400,'Ajuste o agendamento antes de registrar uma data anterior.');
     }
     await client.query(`UPDATE pessoas SET status = 'BATIZADO', data_batismo = COALESCE($1::date, CURRENT_DATE), batizado_por = $2, ${limparAfastamento} WHERE id = $3`,

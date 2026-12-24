@@ -1,6 +1,6 @@
 // Fluxo pastoral derivado de matrícula concluída, sem duplicar o cadastro.
 async function candidatoBatismo(client,p){
- const {rows}=await client.query(`SELECT i.id,i.data_conclusao,t.nome AS turma FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+ const {rows}=await client.query(`SELECT i.id,i.data_conclusao::text AS data_conclusao,t.nome AS turma FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
  WHERE i.pessoa_id=$1 AND t.denominacao_id=$2 AND t.cidade_id=$3 AND i.status='CONCLUIDO' AND i.data_conclusao IS NOT NULL
  ORDER BY i.data_conclusao DESC,i.id DESC LIMIT 1`,[p.id,p.denominacao_id,p.cidade_id]);
  return rows[0]||null;

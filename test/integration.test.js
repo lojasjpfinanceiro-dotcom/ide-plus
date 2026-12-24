@@ -109,9 +109,9 @@ test('Acompanhamento: filtros, atribuição e preservação do plano',async()=>{
   const base='/acompanhamento';
   const first=await api(base+'?filtro=PRIMEIRO_CONTATO',fixture.leader);
   assert.equal(first.status,200,JSON.stringify(first.data));
-  assert.equal(first.data.total,1);
-  assert.equal(first.data.resumo.primeiro_contato,1);
-  assert.equal(first.data.pessoas[0].sem_responsavel,true);
+  assert.equal(first.data.total,3); // Nível 4 consulta toda sua cidade, conforme regra vigente.
+  assert.equal(first.data.resumo.primeiro_contato,3);
+  assert.equal(first.data.pessoas.find(x=>String(x.id)===String(fixture.own)).sem_responsavel,true);
   const today=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
   const plan=await api(p+'/plano',fixture.pastor,'PUT',{proxima_acao:'Visita de teste',proxima_acao_data:today});
   assert.equal(plan.status,200,JSON.stringify(plan.data));
@@ -130,7 +130,8 @@ test('Acompanhamento: filtros, atribuição e preservação do plano',async()=>{
   const record=await api(p+'/registros',fixture.leader,'POST',{tipo:'CONTATO',data:today,observacao:'Contato realizado no teste',concluir_acao:true});
   assert.equal(record.status,201,JSON.stringify(record.data));
   const done=await api(base+'?filtro=PRIMEIRO_CONTATO',fixture.leader);
-  assert.equal(done.status,200,JSON.stringify(done.data));assert.equal(done.data.total,0);
+  assert.equal(done.status,200,JSON.stringify(done.data));assert.equal(done.data.total,2);
+  assert.ok(!done.data.pessoas.some(x=>String(x.id)===String(fixture.own)));
   assert.equal((await api(p,fixture.external)).status,404);
 });
 
@@ -287,7 +288,19 @@ test('Etapas: batismo autorizado, afastamento, retorno e histórico',async()=>{
   assert.equal((await api(path,fixture.coordinator,'POST',{status:'BATIZADO',data_batismo:today})).status,403);
   assert.equal((await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:'2099-01-01'})).status,400);
   assert.equal((await api(path,fixture.pastor,'POST',{status:'DISCIPULADO'})).status,200);
-  const baptism=await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:today});
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:today,confirmar:true})).status,400);
+  const turma=(await db.query("SELECT id FROM turmas WHERE denominacao_id=$1 AND cidade_id=$2 AND nome='Turma de teste'",[fixture.d,fixture.city])).rows[0];
+  assert.ok(turma);
+  const inscricao=await insert("INSERT INTO inscricoes_turma(turma_id,pessoa_id,status,data_conclusao,prova_concluida) VALUES($1,$2,'CONCLUIDO',$3,true)",[turma.id,fixture.sameCity,today]);
+  assert.ok(inscricao);
+  const candidates=await api('/pessoas?status=BATISMO_PENDENTE',fixture.pastor);
+  assert.equal(candidates.status,200);assert.ok(candidates.data.some(p=>String(p.id)===String(fixture.sameCity)&&p.preparacao_batismo==='AGUARDANDO'));
+  assert.equal((await api(path,fixture.coordinator,'POST',{status:'BATISMO_AUTORIZAR',confirmar:true})).status,403);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATISMO_AGENDAR',data_prevista:today,local:'Sede'})).status,400);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATISMO_AUTORIZAR',confirmar:true})).status,200);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATISMO_AGENDAR',data_prevista:today,local:'Sede'})).status,200);
+  assert.equal((await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:today})).status,400);
+  const baptism=await api(path,fixture.pastor,'POST',{status:'BATIZADO',data_batismo:today,confirmar:true});
   assert.equal(baptism.status,200,JSON.stringify(baptism.data));
   const leave=await api(path,fixture.pastor,'POST',{status:'AFASTADO',data_afastamento:today,motivo:'Motivo fictício'});
   assert.equal(leave.status,200,JSON.stringify(leave.data));
@@ -753,7 +766,7 @@ test('Indicadores do início são exclusivos por etapa e as listas correspondem 
  const first=await summary();
  try{
  for(let i=0;i<states.length;i++){
-  await db.query("UPDATE pessoas SET status=$2,etapa_antes_afastar=CASE WHEN $2='AFASTADO' THEN 'DISCIPULADO' ELSE NULL END WHERE id=$1",[person,states[i]]);
+  await db.query("UPDATE pessoas SET status=$2::varchar,etapa_antes_afastar=CASE WHEN $2::varchar='AFASTADO' THEN 'DISCIPULADO' ELSE NULL END WHERE id=$1",[person,states[i]]);
   const current=await summary();
   for(let j=0;j<keys.length;j++){
    assert.equal(current[keys[j]],first[keys[j]]-(j===0?1:0)+(j===i?1:0),keys[j]);
