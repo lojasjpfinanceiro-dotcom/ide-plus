@@ -3,6 +3,7 @@ const db = require('../db');
 const { autenticar, exigirNivel, pode } = require('../auth');
 const { erro, id, texto, data, escopoPessoa, pessoa, podeAcompanhar, usuarioDaCidade, transacao } = require('../acompanhamento');
 router.use(autenticar, exigirNivel(1,2,3,4));
+const {situacaoBatismo}=require('../batismo');
 const TIPOS = ['CONTATO','VISITA','AULA','OBSERVACAO'];
 const CONTATO = `GREATEST(
   (SELECT MAX(a.data) FROM pessoa_acompanhamentos a WHERE a.pessoa_id = p.id AND a.tipo IN ('CONTATO','VISITA','AULA')),
@@ -383,9 +384,10 @@ router.get('/pessoas/:id', async (req,res) => {
       ORDER BY am.data_aula DESC,am.id DESC LIMIT 100`,[p.id,u.denominacao_id,p.cidade_id]),
     db.query('SELECT etapa_anterior,data_afastamento,data_retorno FROM pessoa_afastamentos WHERE pessoa_id=$1 AND denominacao_id=$2 ORDER BY id DESC LIMIT 100',[p.id,u.denominacao_id])
   ]);
-  res.json({pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,afastamentos:afastamentos.rows,
+  const batismo=await situacaoBatismo(db,p);
+  res.json({batismo,pessoa:{...p,...detalhe.rows[0]},historico:historico.rows,campanhas:campanhas.rows,resumo:resumo.rows[0],formacao:formacao.rows,aulas:aulas.rows,afastamentos:afastamentos.rows,
     pode_registrar:podeAcompanhar(u,p),pode_encaminhar:u.nivel<=3 && pode(u,'discipulado.gerenciar'),
-    pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:pode(u,'batismo.registrar')});
+    pode_alterar_etapa:pode(u,'pessoas.editar'),pode_registrar_batismo:u.nivel<=2&&pode(u,'batismo.registrar')});
 });
 router.put('/pessoas/:id/plano', async (req,res) => {
   const u = req.usuario;

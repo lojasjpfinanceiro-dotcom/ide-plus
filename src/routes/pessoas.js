@@ -13,6 +13,7 @@ router.use(autenticar, exigirNivel(1, 2, 3, 4), (req, res, next) => {
   next();
 });
 
+const {situacaoBatismo}=require('../batismo');
 const CAMPOS = ['congregacao_id','nome','foto','cpf','telefone','nascimento','endereco','numero','bairro','observacao',
   'como_chegou_id','data_conversao','autoriza_dados','local_conversao'];
 
@@ -21,17 +22,19 @@ router.get('/', async (req, res) => {
   const escopo = escopoPessoa(u);
   const cidade = req.query.cidade_id ? id(req.query.cidade_id, 'Cidade') : null;
   const busca = req.query.busca ? `%${String(req.query.busca).trim()}%` : null;
-  const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES'].includes(req.query.status) ? req.query.status : null;
+  const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES','BATISMO_PENDENTE'].includes(req.query.status) ? req.query.status : null;
   const { rows } = await db.query(
     `SELECT p.id, p.nome, p.foto, p.telefone, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
             p.etapa_antes_afastar, p.data_afastamento,
-            g.nome AS congregacao, ci.nome AS como_chegou
+            g.nome AS congregacao, ci.nome AS como_chegou,
+            CASE WHEN p.status='DISCIPULADO' AND bc.id IS NOT NULL THEN CASE WHEN p.batismo_inscricao_id IS DISTINCT FROM bc.id OR p.batismo_autorizado_em IS NULL THEN 'AGUARDANDO' WHEN p.batismo_previsto IS NULL THEN 'AUTORIZADO' ELSE 'AGENDADO' END END AS preparacao_batismo
        FROM pessoas p
        LEFT JOIN congregacoes g ON g.id = p.congregacao_id
        LEFT JOIN config_itens ci ON ci.id = p.como_chegou_id
+       LEFT JOIN LATERAL (SELECT i.id FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id AND i.status='CONCLUIDO' AND i.data_conclusao IS NOT NULL ORDER BY i.data_conclusao DESC,i.id DESC LIMIT 1) bc ON TRUE
       WHERE ${escopo.sql}
         AND ($4::text IS NULL OR p.nome ILIKE $4 OR p.telefone ILIKE $4 OR p.cpf ILIKE $4)
-        AND ($5::text IS NULL OR p.status = $5 OR ($5='FUNIL_DISCIPULADO' AND (p.status IN ('DISCIPULADO','BATIZADO') OR p.status='AFASTADO' AND p.etapa_antes_afastar IN ('DISCIPULADO','BATIZADO'))) OR ($5='FUNIL_BATIZADO' AND (p.status='BATIZADO' OR p.status='AFASTADO' AND p.etapa_antes_afastar='BATIZADO')) OR ($5='CONVERSAO_MES' AND p.data_conversao>=date_trunc('month',CURRENT_DATE)) OR ($5='BATISMO_MES' AND p.data_batismo>=date_trunc('month',CURRENT_DATE)))
+        AND ($5::text IS NULL OR p.status = $5 OR ($5='BATISMO_PENDENTE' AND p.status='DISCIPULADO' AND bc.id IS NOT NULL) OR ($5='FUNIL_DISCIPULADO' AND (p.status IN ('DISCIPULADO','BATIZADO') OR p.status='AFASTADO' AND p.etapa_antes_afastar IN ('DISCIPULADO','BATIZADO'))) OR ($5='FUNIL_BATIZADO' AND (p.status='BATIZADO' OR p.status='AFASTADO' AND p.etapa_antes_afastar='BATIZADO')) OR ($5='CONVERSAO_MES' AND p.data_conversao>=date_trunc('month',CURRENT_DATE)) OR ($5='BATISMO_MES' AND p.data_batismo>=date_trunc('month',CURRENT_DATE)))
         AND ($6::bigint IS NULL OR p.cidade_id = $6)
       ORDER BY p.criado_em DESC LIMIT 500`, [...escopo.valores, busca, status, cidade]);
   res.json(rows);
@@ -147,6 +150,27 @@ router.post('/:id/status', async (req, res) => {
     [p.id,u.id, 'Etapa atualizada: ' + p.status + ' → ' + destino + detalhes]);
   const { status, data_batismo, data_afastamento, motivo } = req.body;
 
+  if (['BATISMO_AUTORIZAR','BATISMO_AGENDAR','BATISMO_REVISAR'].includes(status)) {
+    if(u.nivel>2||!pode(u,'batismo.registrar'))throw erro(403,'Somente o pastor autorizado pode decidir sobre o batismo.');
+    const b=await situacaoBatismo(client,p);
+    if(p.status!=='DISCIPULADO'||!b.candidato)throw erro(400,'Conclua o discipulado antes da preparação pastoral.');
+    if(status==='BATISMO_AUTORIZAR'){
+      if(req.body.confirmar!==true||b.etapa!=='AGUARDANDO')throw erro(400,'Confirme a avaliação pastoral do candidato.');
+      await client.query('UPDATE pessoas SET batismo_autorizado_em=NOW(),batismo_autorizado_por=$2,batismo_inscricao_id=$3,batismo_previsto=NULL,batismo_local=NULL WHERE id=$1',[p.id,u.id,b.candidato.id]);
+      await registrar('AUTORIZADO PARA BATISMO',' — avaliação pastoral confirmada.');
+    }else if(status==='BATISMO_AGENDAR'){
+      if(!['AUTORIZADO','AGENDADO'].includes(b.etapa))throw erro(400,'Autorize o candidato primeiro.');
+      const prevista=data(req.body.data_prevista,'Data prevista',true),local=texto(req.body.local,200,'Local do batismo',true);
+      if(prevista<hoje)throw erro(400,'Escolha uma data de hoje em diante.');
+      await client.query('UPDATE pessoas SET batismo_previsto=$2,batismo_local=$3 WHERE id=$1',[p.id,prevista,local]);
+      await registrar('BATISMO AGENDADO',' em '+prevista+' — '+local);
+    }else{
+      const razao=texto(req.body.motivo,1000,'Motivo da revisão',true);
+      await client.query('UPDATE pessoas SET batismo_autorizado_em=NULL,batismo_autorizado_por=NULL,batismo_inscricao_id=NULL,batismo_previsto=NULL,batismo_local=NULL WHERE id=$1',[p.id]);
+      await registrar('AGUARDANDO AVALIAÇÃO PASTORAL',' — '+razao);
+    }
+    return {ok:true};
+  }
   if (status === 'VOLTOU') {
     if (!pode(u, 'pessoas.editar')) throw erro(403,'Você não tem permissão para alterar pessoas.');
     if (p.status !== 'AFASTADO') throw erro(400,'Esta pessoa não está afastada.');
@@ -177,10 +201,18 @@ router.post('/:id/status', async (req, res) => {
 
   const limparAfastamento = 'etapa_antes_afastar = NULL, data_afastamento = NULL, motivo_afastamento = NULL';
   if (status === 'BATIZADO') {
-    if (!pode(u, 'batismo.registrar')) throw erro(403,'O batismo é registrado pelo Pastor Local.');
+    if (u.nivel>2||!pode(u, 'batismo.registrar')) throw erro(403,'O batismo é registrado pelo Pastor Local.');
     const quando=data(data_batismo,'Data do batismo')||hoje;
     if(quando>hoje||quando<p.data_conversao)throw erro(400,'Data do batismo fora do período válido.');
     if(p.status==='BATIZADO'&&p.data_batismo===quando)return {ok:true};
+    if(p.status!=='BATIZADO'){
+      const b=await situacaoBatismo(client,p);
+      if(b.etapa!=='AGENDADO')throw erro(400,'Conclua o discipulado, autorize e agende o batismo antes de registrar sua realização.');
+      if(req.body.confirmar!==true)throw erro(400,'Confirme que o batismo foi realizado.');
+      if(quando<String(b.candidato.data_conclusao).slice(0,10))throw erro(400,'A data do batismo não pode anteceder a conclusão.');
+      const valida=(await client.query('SELECT $1::date >= $2::date AS ok',[quando,b.previsto])).rows[0].ok;
+      if(!valida)throw erro(400,'Ajuste o agendamento antes de registrar uma data anterior.');
+    }
     await client.query(`UPDATE pessoas SET status = 'BATIZADO', data_batismo = COALESCE($1::date, CURRENT_DATE), batizado_por = $2, ${limparAfastamento} WHERE id = $3`,
       [quando, u.id, p.id]);
     await registrar(status,' em '+quando+'.');
@@ -189,7 +221,7 @@ router.post('/:id/status', async (req, res) => {
     if (!pode(u, 'pessoas.editar')) throw erro(403,'Você não tem permissão para alterar pessoas.');
     if(p.status===status)return {ok:true};
     if(p.status==='BATIZADO'&&!pode(u,'batismo.registrar'))throw erro(403,'Somente quem registra batismo pode corrigir essa etapa.');
-    await client.query(`UPDATE pessoas SET status = $1, data_batismo = NULL, batizado_por = NULL, ${limparAfastamento} WHERE id = $2`, [status, p.id]);
+    await client.query(`UPDATE pessoas SET status = $1, data_batismo = NULL, batizado_por = NULL, batismo_autorizado_em=NULL,batismo_autorizado_por=NULL,batismo_inscricao_id=NULL,batismo_previsto=NULL,batismo_local=NULL, ${limparAfastamento} WHERE id = $2`, [status, p.id]);
   }
   await registrar(status);
   return { ok: true };

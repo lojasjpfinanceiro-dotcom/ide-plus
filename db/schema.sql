@@ -791,3 +791,10 @@ ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS local_conversao VARCHAR(200);
 
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nascimento DATE;
 CREATE INDEX IF NOT EXISTS usuarios_denominacao_idx ON usuarios (denominacao_id);
+
+-- Preparação pastoral para o batismo. O estado civil/eclesiástico da pessoa continua em pessoas.status.
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_autorizado_em TIMESTAMPTZ;
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_autorizado_por BIGINT;
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_previsto DATE;
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_local VARCHAR(200);
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS batismo_inscricao_id BIGINT;

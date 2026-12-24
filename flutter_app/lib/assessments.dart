@@ -143,7 +143,7 @@ class _StudentAssessmentState extends State<StudentAssessment>{
   }
   Future<void> conclude()async{
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Concluir discipulado?'),
-      content:const Text('Confirme a conclusão desta matrícula. Os critérios serão verificados novamente pelo servidor.'),
+      content:const Text('Confirme a conclusão desta matrícula. Os critérios serão verificados novamente pelo servidor. O discípulo em discipulado ficará disponível na lista de preparação para o batismo.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Concluir'))]));
     if(!mounted||ok!=true||busy)return;
     setState((){busy=true;error=null;});
@@ -171,6 +171,7 @@ class _StudentAssessmentState extends State<StudentAssessment>{
           subtitle:Text(h['aprovado']==true?'Aprovado':'Não aprovado')),
         if(['INSCRITO','ATIVO'].contains(data['status']))SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Liberar prova digital ao aluno'),subtitle:const Text('Exige todas as lições ministradas e frequência mínima.'),value:data['avaliacao_digital_liberada']==true,onChanged:busy||loading?null:digital),
         if(data['pode_aplicar']==true)FilledButton.icon(onPressed:busy||loading?null:apply,icon:const Icon(Icons.quiz_outlined),label:const Text('Aplicar prova')),
+        if(data['status']=='CONCLUIDO')const Text('Discipulado concluído. A avaliação pastoral e o batismo são acompanhados em Pessoas → Preparação para batismo.'),
         if(data['status']=='CONCLUIDO')FilledButton.icon(onPressed:busy||loading?null:diploma,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Emitir ou reemitir certificado')),
         if(data['pode_concluir']==true)FilledButton.icon(onPressed:busy||loading?null:conclude,icon:const Icon(Icons.check_circle_outline),label:const Text('Concluir discipulado')),
         if(_rows(data['perguntas']).isEmpty&&data['aprovado']!=true)const Text('Não há questões disponíveis. Confira o banco de perguntas do currículo.'),

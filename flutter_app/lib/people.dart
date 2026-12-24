@@ -18,7 +18,10 @@ const personStatuses = {
   'AFASTADO': 'Afastados',
   'CONVERSAO_MES':'Convertidos no mês',
   'BATISMO_MES':'Batizados no mês',
+  'BATISMO_PENDENTE':'Preparação para batismo',
 };
+
+const baptismStages={'EM_FORMACAO':'Em formação','AGUARDANDO':'Aguardando avaliação pastoral','AUTORIZADO':'Autorizado para batismo','AGENDADO':'Batismo agendado','REALIZADO':'Batismo realizado','SUSPENSO':'Suspenso por afastamento'};
 
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.read, required this.save, required this.profile,
@@ -117,7 +120,7 @@ class _PeoplePageState extends State<PeoplePage> {
       ...people.map((p) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Card(child: ListTile(
         leading: PhotoAvatar(photo:p['foto']),
         title: Text(p['nome']?.toString() ?? 'Sem nome'),
-        subtitle: Text([p['congregacao'], personStatuses[p['status']] ?? p['status']].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
+        subtitle: Text([p['congregacao'], personStatuses[p['status']] ?? p['status'],baptismStages[p['preparacao_batismo']]].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
         trailing: const Icon(Icons.chevron_right),
         onTap: widget.readDetail == null ? null : () => openPerson(p),
       )))),
@@ -354,7 +357,10 @@ class _PersonDetailState extends State<PersonDetail> {
     if(status=='AFASTADO')return edit?['VOLTOU']:[];
     return [
       if(edit&&status=='CONVERTIDO')'DISCIPULADO',
-      if(baptism&&status!='BATIZADO')'BATIZADO',
+      if(baptism&&data?['batismo'] is Map&&data!['batismo']['etapa']=='AGUARDANDO')'BATISMO_AUTORIZAR',
+      if(baptism&&data?['batismo'] is Map&&['AUTORIZADO','AGENDADO'].contains(data!['batismo']['etapa']))'BATISMO_AGENDAR',
+      if(baptism&&data?['batismo'] is Map&&['AUTORIZADO','AGENDADO'].contains(data!['batismo']['etapa']))'BATISMO_REVISAR',
+      if(baptism&&data?['batismo'] is Map&&data!['batismo']['etapa']=='AGENDADO')'BATIZADO',
       if(edit)'AFASTADO',
       if(edit&&status=='DISCIPULADO')'CONVERTIDO',
       if(edit&&baptism&&status=='BATIZADO')'DISCIPULADO',
@@ -389,6 +395,14 @@ class _PersonDetailState extends State<PersonDetail> {
             Text('Conversão: ${p['data_conversao']?.toString().split('T').first ?? '—'}'),
             Text('Último contato: ${p['ultimo_contato']?.toString().split('T').first ?? '—'}'),
             if(p['data_batismo']!=null)Text('Batismo: ${p['data_batismo']}'),
+            if(data?['batismo'] is Map)...[
+              const Divider(),
+              Text('Preparação para batismo',style:Theme.of(context).textTheme.titleMedium),
+              Text(baptismStages[data!['batismo']['etapa']]??'—'),
+              if(data!['batismo']['candidato'] is Map)Text("Turma concluída: ${data!['batismo']['candidato']['turma']}"),
+              if(data!['batismo']['previsto']!=null)Text("Data prevista: ${data!['batismo']['previsto']} · ${data!['batismo']['local']??''}"),
+              if(data!['batismo']['etapa']=='AGUARDANDO')const Text('O pastor deve avaliar e autorizar o candidato.'),
+            ],
             if(p['status']=='AFASTADO')...[
               Text('Etapa anterior: ${personStatuses[p['etapa_antes_afastar']]??'—'}'),
               Text('Afastamento: ${p['data_afastamento']??'—'}'),
@@ -575,17 +589,18 @@ class PersonStageForm extends StatefulWidget{
 class _PersonStageFormState extends State<PersonStageForm>{
   String? stage,error;
   final reason=TextEditingController();
+  final baptismPlace=TextEditingController();
   DateTime day=DateTime.now();
   bool busy=false;
-  static const labels={'CONVERTIDO':'Corrigir para convertido','DISCIPULADO':'Marcar em discipulado','BATIZADO':'Registrar batismo','AFASTADO':'Registrar afastamento','VOLTOU':'Registrar retorno'};
+  static const labels={'CONVERTIDO':'Corrigir para convertido','DISCIPULADO':'Marcar em discipulado','BATIZADO':'Registrar batismo','AFASTADO':'Registrar afastamento','VOLTOU':'Registrar retorno','BATISMO_AUTORIZAR':'Autorizar após avaliação pastoral','BATISMO_AGENDAR':'Agendar ou remarcar batismo','BATISMO_REVISAR':'Retornar para avaliação pastoral'};
   @override
-  void dispose(){reason.dispose();super.dispose();}
+  void dispose(){reason.dispose();baptismPlace.dispose();super.dispose();}
   String iso(DateTime d)=>'${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   Future<void> submit()async{
     if(stage==null||busy)return;
     setState((){busy=true;error=null;});
     try{
-      await widget.save({'status':stage,if(stage=='BATIZADO')'data_batismo':iso(day),if(stage=='AFASTADO')...{'data_afastamento':iso(day),'motivo':reason.text.trim()}});
+      await widget.save({'status':stage,'confirmar':true,if(stage=='BATIZADO')'data_batismo':iso(day),if(stage=='BATISMO_AGENDAR')...{'data_prevista':iso(day),'local':baptismPlace.text.trim()},if(stage=='BATISMO_REVISAR')'motivo':reason.text.trim(),if(stage=='AFASTADO')...{'data_afastamento':iso(day),'motivo':reason.text.trim()}});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){busy=false;error=e.toString();});}}
   }
@@ -594,13 +609,17 @@ class _PersonStageFormState extends State<PersonStageForm>{
     content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(widget.person['nome']?.toString()??''),
       const SizedBox(height:12),
-      DropdownButtonFormField<String>(initialValue:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Operação'),items:[for(final s in widget.options)DropdownMenuItem(value:s,child:Text(labels[s]!))],onChanged:busy?null:(v)=>setState(()=>stage=v)),
-      if(stage=='BATIZADO'||stage=='AFASTADO')...[
+      DropdownButtonFormField<String>(initialValue:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Operação'),items:[for(final s in widget.options)DropdownMenuItem(value:s,child:Text(labels[s]!))],onChanged:busy?null:(v)=>setState((){stage=v;day=DateTime.now();})),
+      if(stage=='BATIZADO'||stage=='AFASTADO'||stage=='BATISMO_AGENDAR')...[
         const SizedBox(height:12),OutlinedButton.icon(onPressed:busy?null:()async{
-          final picked=await showDatePicker(context:context,initialDate:day,firstDate:DateTime(1900),lastDate:DateTime.now());
+          final picked=await showDatePicker(context:context,initialDate:day,firstDate:stage=='BATISMO_AGENDAR'?DateUtils.dateOnly(DateTime.now()):DateTime(1900),lastDate:stage=='BATISMO_AGENDAR'?DateTime(DateTime.now().year+5):DateTime.now());
           if(mounted&&picked!=null)setState(()=>day=picked);
         },icon:const Icon(Icons.calendar_today_outlined),label:Text('Data: ${iso(day)}')),
       ],
+      if(stage=='BATISMO_AUTORIZAR')const Text('Confirme que avaliou o candidato e autoriza sua preparação para o batismo.'),
+      if(stage=='BATIZADO')const Text('Confirme somente se o batismo já foi realizado.'),
+      if(stage=='BATISMO_AGENDAR')TextField(controller:baptismPlace,enabled:!busy,maxLength:200,decoration:const InputDecoration(labelText:'Local do batismo (obrigatório)')),
+      if(stage=='BATISMO_REVISAR')TextField(controller:reason,enabled:!busy,maxLength:1000,decoration:const InputDecoration(labelText:'Motivo da revisão (obrigatório)')),
       if(stage=='AFASTADO')TextField(controller:reason,enabled:!busy,maxLength:1000,maxLines:3,decoration:const InputDecoration(labelText:'Motivo (opcional)')),
       if(stage=='VOLTOU')Text('Retornará à etapa anterior: ${personStatuses[widget.person['etapa_antes_afastar']]??'Convertidos'}.'),
       if(stage=='CONVERTIDO'||(stage=='DISCIPULADO'&&widget.person['status']=='BATIZADO'))const Text('Esta operação corrige a etapa atual. Ao retirar a etapa de batizado, o registro de batismo atual será removido.'),
