@@ -398,7 +398,7 @@ class _ClassDetailState extends State<ClassDetail>{
   }
   Future<void> enroll()async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>EnrollmentForm(
-      read:widget.read,city:userId(widget.row['cidade_id']),request:widget.request,profile:widget.profile,save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
+      read:widget.read,city:userId(widget.row['cidade_id']),turmaId:userId(widget.row['id']),request:widget.request,profile:widget.profile,save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
     if(mounted&&saved==true)await load();
   }
   Future<void> schedule()async{
@@ -458,9 +458,9 @@ class _ClassDetailState extends State<ClassDetail>{
   );
 }
 class EnrollmentForm extends StatefulWidget{
-  const EnrollmentForm({super.key,required this.read,required this.city,required this.save,this.request,this.profile=const {}});
+  const EnrollmentForm({super.key,required this.read,required this.city,required this.save,this.turmaId,this.request,this.profile=const {}});
   final UserList read;
-  final String? city;
+  final String? city,turmaId;
   final Future<void> Function(String) save;
   final UserRequest? request;
   final Map<String,dynamic> profile;
@@ -503,8 +503,23 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
     final person=rows.where((p)=>userId(p['id'])==id).firstOrNull;
     if(person!=null){await enroll(person);}
   }
+  List<Map<String,dynamic>> matriculas(Map<String,dynamic> p) => (p['matriculas'] is List ? p['matriculas'] as List : const []).whereType<Map>().map((m)=>Map<String,dynamic>.from(m)).toList();
+  bool ativa(Map<String,dynamic> m)=>['INSCRITO','ATIVO'].contains(m['status']) && m['turma_status']!='CANCELADA';
+  bool mesmaTurma(Map<String,dynamic> p)=>widget.turmaId!=null&&matriculas(p).any((m)=>userId(m['turma_id'])==widget.turmaId);
+  String situacao(Map<String,dynamic> m)=>ativa(m)?'Matriculado': m['turma_status']=='CANCELADA'?'Turma cancelada':const {'CONCLUIDO':'Concluído','DESISTENTE':'Desistente','TRANSFERIDO':'Transferido'}[m['status']]??'Inativa';
+  Widget pessoaTile(Map<String,dynamic> p){
+    final ms=matriculas(p), ja=mesmaTurma(p), matriculado=ms.any(ativa);
+    return ListTile(contentPadding:EdgeInsets.zero,title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(p['congregacao']?.toString()??''),
+      Text(matriculado?'Matriculado':'Sem matrícula ativa',style:TextStyle(fontWeight:FontWeight.bold,color:matriculado?const Color(0xFF26733C):Theme.of(context).colorScheme.onSurfaceVariant)),
+      for(final m in ms)Text('Turma: ${m['turma']} · ${situacao(m)}'),
+      if(ja)const Text('Já possui matrícula nesta turma',style:TextStyle(fontWeight:FontWeight.bold)),
+    ]),trailing:ja?const Icon(Icons.check_circle,color:Color(0xFF26733C)):null,onTap:saving||ja?null:()=>enroll(p));
+  }
   Future<void> enroll(Map<String,dynamic> p)async{
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar matrícula'),content:Text('Matricular ${p['nome']} nesta turma?'),actions:[
+    if(mesmaTurma(p))return;
+    final ms=matriculas(p).where(ativa).map((m)=>m['turma'].toString()).join(', ');
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirmar matrícula'),content:Text('Matricular ${p['nome']} nesta turma?${ms.isEmpty?'':'\n\nJá matriculado em: $ms. Confirme se deseja outra matrícula.'}'),actions:[
       TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Matricular'))]));
     if(!mounted||ok!=true||saving)return;
     setState((){saving=true;error=null;});
@@ -521,7 +536,7 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
       if(error!=null)Text(error!),
       Flexible(child:SizedBox(height:300,child:ListView(children:[
         if(!loading&&rows.isEmpty)const Text('Nenhuma pessoa encontrada.'),
-        for(final p in rows)ListTile(title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Text(p['congregacao']?.toString()??''),onTap:saving?null:()=>enroll(p)),
+        for(final p in rows)...[pessoaTile(p),const Divider(height:12)],
       ]))),
     ])),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Fechar'))],
   ));
