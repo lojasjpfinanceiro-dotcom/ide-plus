@@ -13,14 +13,17 @@ const NOME='Discipulado — da conversão ao batismo';
 async function importarAulas(client,denominacao,cidade,usuario){
  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ide-aulas:'+denominacao+':'+cidade]);
  const existente=(await client.query('SELECT id FROM curriculos WHERE denominacao_id=$1 AND cidade_id IS NOT DISTINCT FROM $2 AND nome=$3 ORDER BY id LIMIT 1',[denominacao,cidade,NOME])).rows[0];
- if(existente)return {importadas:0,curriculo_id:existente.id};
- const c=(await client.query('INSERT INTO curriculos(denominacao_id,cidade_id,nome,descricao,criado_por) VALUES($1,$2,$3,$4,$5) RETURNING id',[denominacao,cidade,NOME,'Oito aulas bíblicas com objetivos, referências, explicações, tarefas e perguntas.',usuario])).rows[0];
- const m=(await client.query("INSERT INTO modulos(curriculo_id,ordem,nome) VALUES($1,1,'Aulas de discipulado') RETURNING id",[c.id])).rows[0];
- let n=0;
+ 
+ const c=existente||(await client.query('INSERT INTO curriculos(denominacao_id,cidade_id,nome,descricao,criado_por) VALUES($1,$2,$3,$4,$5) RETURNING id',[denominacao,cidade,NOME,'Oito aulas bíblicas com objetivos, referências, explicações, tarefas e perguntas.',usuario])).rows[0];
+ const m=(await client.query("SELECT id FROM modulos WHERE curriculo_id=$1 AND nome='Aulas de discipulado' ORDER BY id LIMIT 1",[c.id])).rows[0]||(await client.query("INSERT INTO modulos(curriculo_id,ordem,nome) VALUES($1,1,'Aulas de discipulado') RETURNING id",[c.id])).rows[0];
+ const titulos=new Set((await client.query('SELECT l.titulo FROM licoes l JOIN modulos m ON m.id=l.modulo_id WHERE m.curriculo_id=$1',[c.id])).rows.map(l=>l.titulo.trim().toLowerCase()));
+ let n=0,importadas=0;
+ let ordem=Number((await client.query('SELECT COALESCE(MAX(ordem),0) AS n FROM licoes WHERE modulo_id=$1',[m.id])).rows[0].n);
  for(const [titulo,versiculos,objetivo,resumo,tarefa,pergunta,certa,errada] of AULAS_INICIAIS){
-  const opcoes=n%2?[errada,certa]:[certa,errada];
-  await client.query('INSERT INTO licoes(denominacao_id,cidade_id,modulo_id,ordem,titulo,versiculos,objetivo,resumo,tarefa,perguntas,criado_por) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[denominacao,cidade,m.id,n+1,titulo,versiculos,objetivo,resumo,tarefa,JSON.stringify([{pergunta,opcoes,correta:opcoes.indexOf(certa)}]),usuario]);n++;
+  const opcoes=n++%2?[errada,certa]:[certa,errada];
+  if(titulos.has(titulo.trim().toLowerCase()))continue;
+  await client.query('INSERT INTO licoes(denominacao_id,cidade_id,modulo_id,ordem,titulo,versiculos,objetivo,resumo,tarefa,perguntas,criado_por) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[denominacao,cidade,m.id,++ordem,titulo,versiculos,objetivo,resumo,tarefa,JSON.stringify([{pergunta,opcoes,correta:opcoes.indexOf(certa)}]),usuario]);importadas++;
  }
- return {importadas:n,curriculo_id:c.id};
+ return {importadas,curriculo_id:c.id};
 }
 module.exports={importarAulas,NOME};
