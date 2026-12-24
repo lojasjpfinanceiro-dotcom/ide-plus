@@ -254,7 +254,7 @@ class _PersonFormState extends State<PersonForm> {
     }
   }
   Widget field(String key, String label, {bool required = false}) => Padding(padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(controller: fields[key], enabled: !saving, decoration: InputDecoration(labelText: label),
+    child: TextFormField(controller: fields[key], enabled: !saving, scrollPadding: const EdgeInsets.only(bottom: 48, top: 24), decoration: InputDecoration(labelText: label),
       keyboardType:key=='cpf'||key=='telefone'?TextInputType.phone:TextInputType.text,
       validator:(v){
         final t=(v??'').trim();
@@ -271,7 +271,9 @@ class _PersonFormState extends State<PersonForm> {
   @override
   Widget build(BuildContext context) => PopScope(canPop: !saving && !photoBusy, child: AlertDialog(
     title: Text(widget.initial == null ? 'Cadastrar convertido' : 'Alterar cadastro'),
-    content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+    insetPadding: EdgeInsets.symmetric(horizontal: 16, vertical: MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 24),
+    scrollable: true,
+    content: SizedBox(width: 520, child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (loading) const LinearProgressIndicator(),
       const Align(alignment:Alignment.centerLeft,child:Text('Cidade onde vai congregar',style:TextStyle(fontWeight:FontWeight.bold))),
       CityFields(cities:cities,value:city,onChanged:widget.initial==null&&!saving&&!loading?selectCity:null),
@@ -292,7 +294,7 @@ class _PersonFormState extends State<PersonForm> {
       CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),
         title: const Text('A pessoa autorizou o uso dos seus dados pela igreja')),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-    ])))),
+    ]))),
     actions: [TextButton(onPressed: saving || photoBusy ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
       FilledButton(onPressed: loading || saving || photoBusy || city == null ? null : submit, child: Text(saving ? 'Salvando…' : widget.initial == null ? 'Cadastrar' : 'Salvar alterações'))],
   ));
