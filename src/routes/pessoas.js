@@ -231,16 +231,45 @@ router.post('/:id/status', async (req, res) => {
   res.json(resultado);
 });
 
+// Prévia e exclusão usam o mesmo escopo e a mesma contagem de vínculos.
+async function previaExclusao(client,p){
+  const {rows}=await client.query(`SELECT
+    (SELECT COUNT(*)::int FROM inscricoes_turma WHERE pessoa_id=$1) AS matriculas,
+    (SELECT COUNT(*)::int FROM presenca_aulas a JOIN inscricoes_turma i ON i.id=a.inscricao_id WHERE i.pessoa_id=$1) AS frequencias,
+    (SELECT COUNT(*)::int FROM respostas_prova a JOIN inscricoes_turma i ON i.id=a.inscricao_id WHERE i.pessoa_id=$1) AS avaliacoes,
+    (SELECT COUNT(*)::int FROM diplomas d WHERE d.pessoa_id=$1 OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.id=d.inscricao_id AND i.pessoa_id=$1)) AS certificados,
+    (SELECT COUNT(*)::int FROM discipulados WHERE pessoa_id=$1) AS discipulados,
+    (SELECT COUNT(*)::int FROM discipulado_aulas a JOIN discipulados d ON d.id=a.discipulado_id WHERE d.pessoa_id=$1) AS aulas_individuais,
+    (SELECT COUNT(*)::int FROM visitas WHERE pessoa_id=$1) AS visitas,
+    (SELECT COUNT(*)::int FROM pessoa_acompanhamentos WHERE pessoa_id=$1) AS acompanhamentos,
+    (SELECT COUNT(*)::int FROM campanha_pessoas WHERE pessoa_id=$1) AS campanhas,
+    (SELECT COUNT(*)::int FROM pessoa_afastamentos WHERE pessoa_id=$1) AS afastamentos,
+    (SELECT COUNT(DISTINCT usuario_aluno_id)::int FROM inscricoes_turma WHERE pessoa_id=$1) AS acessos_aluno`,[p.id]);
+  const contagem={...rows[0],batismo:p.data_batismo||p.status==='BATIZADO'||p.batismo_autorizado_em||p.batismo_previsto?1:0,plano:p.proxima_acao_data||p.proxima_acao||p.responsavel_id?1:0};
+  const turmas=(await client.query(`SELECT t.nome,i.status FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=$1 ORDER BY t.nome,i.id`,[p.id])).rows;
+  return {nome:p.nome,status:p.status,contagem,turmas,tem_movimento:p.status!=='CONVERTIDO'||Object.values(contagem).some(n=>n>0)};
+}
+router.get('/:id/exclusao',async(req,res)=>{
+  if(!pode(req.usuario,'pessoas.excluir'))throw erro(403,'Você não tem permissão para excluir pessoas.');
+  const p=await pessoa(req.usuario,req.params.id);
+  res.json(await previaExclusao(db,p));
+});
 router.delete('/:id', async (req, res) => {
-  if (!pode(req.usuario, 'pessoas.excluir')) return res.status(403).json({ erro: 'Você não tem permissão para excluir pessoas.' });
+  if (!pode(req.usuario, 'pessoas.excluir')) throw erro(403,'Você não tem permissão para excluir pessoas.');
   await transacao(async client=>{
     const p=await pessoa(req.usuario,req.params.id,client);
-    const linked=(await client.query(`SELECT EXISTS(SELECT 1 FROM inscricoes_turma WHERE pessoa_id=$1)
-      OR EXISTS(SELECT 1 FROM discipulados WHERE pessoa_id=$1)
-      OR EXISTS(SELECT 1 FROM visitas WHERE pessoa_id=$1)
-      OR EXISTS(SELECT 1 FROM pessoa_acompanhamentos WHERE pessoa_id=$1)
-      OR EXISTS(SELECT 1 FROM campanha_pessoas WHERE pessoa_id=$1) AS usado`,[p.id])).rows[0].usado;
-    if(linked||p.status!=='CONVERTIDO'||p.data_batismo)throw erro(409,'Cadastro com histórico. Utilize a alteração de etapa ou solicite uma revisão administrativa.');
+    // Bloqueia alterações nas matrículas enquanto a exclusão é confirmada.
+    await client.query('SELECT id FROM inscricoes_turma WHERE pessoa_id=$1 ORDER BY id FOR UPDATE',[p.id]);
+    const atual=await previaExclusao(client,p);
+    if(req.body?.confirmar!==true)throw erro(400,'Confirme a exclusão do cadastro.');
+    if(atual.tem_movimento){
+      if(req.body?.excluir_movimentacao!==true)throw erro(409,'Esta pessoa possui movimentação. Confirme a exclusão de todos os vínculos.');
+      const anterior=req.body?.contagem;
+      if(!anterior||Object.entries(atual.contagem).some(([k,v])=>anterior[k]!==v)||req.body?.status!==atual.status)throw erro(409,'A movimentação mudou. Abra novamente a prévia de exclusão.');
+      if(atual.contagem.batismo&&!pode(req.usuario,'batismo.registrar'))throw erro(403,'Sem permissão para excluir histórico de batismo.');
+    }
+    // As FKs ON DELETE CASCADE removem somente os registros da pessoa, inclusive
+    // matrículas, presenças, respostas e certificados. Turmas e usuários permanecem.
     await client.query('DELETE FROM pessoas WHERE id=$1',[p.id]);
   });
   res.json({ ok: true });
