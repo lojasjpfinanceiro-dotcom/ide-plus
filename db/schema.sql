@@ -872,3 +872,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS ide_congregacao_pendente_nome ON ide_congregac
 
 -- E-mail de contato da pessoa, opcional até habilitar acesso de aluno.
 ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS email VARCHAR(180);
+
+CREATE TABLE IF NOT EXISTS convites_acesso (
+ id BIGSERIAL PRIMARY KEY,
+ usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ criado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+ email VARCHAR(180) NOT NULL,
+ codigo_hash CHAR(64) NOT NULL UNIQUE,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ expira_em TIMESTAMPTZ NOT NULL,
+ aceito_em TIMESTAMPTZ,
+ cancelado_em TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS convites_acesso_pendente_idx ON convites_acesso(usuario_id) WHERE aceito_em IS NULL AND cancelado_em IS NULL;
