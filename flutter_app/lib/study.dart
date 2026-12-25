@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'geo_fields.dart';
 import 'quick_create.dart';
 import 'people.dart';
@@ -460,7 +461,8 @@ class _ClassDetailState extends State<ClassDetail>{
   Future<void> enableAccess(Map<String,dynamic> row)async{
     var person=Map<String,dynamic>.from(row);
     var edited=false;
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)'},requiredKeys:const {'senha'},extra:StatefulBuilder(builder:(ctx,refresh)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Map<String,dynamic>? invitation;
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Convidar aluno',initial:const {},labels:const {},requiredKeys:const {},extra:StatefulBuilder(builder:(ctx,refresh)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(person['nome']?.toString()??'Aluno',style:const TextStyle(fontWeight:FontWeight.bold)),
       Text('E-mail: ${person['email']??'Não informado'}'),
       Text('CPF: ${person['cpf']??'Não informado'}'),
@@ -479,7 +481,11 @@ class _ClassDetailState extends State<ClassDetail>{
           }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));}
         }),
       const SizedBox(height:12),
-    ])),save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    ])),save:(b)async{invitation=await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    if(mounted&&saved==true&&invitation?['codigo']!=null){
+      final code=invitation!['codigo'].toString();
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Convite do aluno'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Envie este código somente ao aluno. Válido por 48 horas. Na tela inicial, escolha Recebi um convite de aluno.'),SelectableText(code)]),actions:[TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:code));if(ctx.mounted)Navigator.pop(ctx);},child:const Text('Copiar código')),TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+    }
     if(mounted&&edited&&saved!=true)await load();
     if(mounted&&saved==true)await load();
   }
@@ -597,7 +603,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(students.isEmpty)const Text('Nenhum aluno matriculado.'),
           for(final s in students)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.person_outline),title:Text(s['nome']?.toString()??'Aluno'),
             subtitle:Text('${s['status']??''} · Presenças: ${s['presencas_confirmadas']??0}/${s['total_aulas_ministradas']??0}${s['nota_prova']!=null?' · Nota: ${s['nota_prova']}':''}'),
-            trailing:Wrap(spacing:0,children:[if(s['acesso_vinculado']==true)IconButton(tooltip:'Enviar comunicado',onPressed:()=>communicate('ALUNO',s['id'],s['nome'].toString()),icon:const Icon(Icons.mail_outline)),IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))]),onTap:userLevel(widget.profile['nivel'])<=3&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
+            trailing:Wrap(spacing:0,children:[if(s['acesso_vinculado']==true)IconButton(tooltip:'Enviar comunicado',onPressed:()=>communicate('ALUNO',s['id'],s['nome'].toString()),icon:const Icon(Icons.mail_outline)),IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))]),onTap:userLevel(widget.profile['nivel'])<=4&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:12),leading:const Icon(Icons.event_note_outlined),
