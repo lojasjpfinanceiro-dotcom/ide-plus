@@ -91,6 +91,14 @@ class _StudentAreaState extends State<StudentArea>{
             Text("Nota: ${r['nota_prova']??'Não disponível'}"),
             OutlinedButton.icon(onPressed:()=>assessment(r),icon:const Icon(Icons.quiz_outlined),label:const Text('Minha avaliação digital')),
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
+            for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&x['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])&&['ONLINE','HIBRIDA'].contains(x['tipo_aula'])&&safeMaterialUrl(x['link_live']?.toString()??'')!=null))
+              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(a['titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),
+                Text("${studyDate(a['data_aula'])} · ${a['hora_inicio']??'Horário a confirmar'} · ${a['tipo_aula']=='HIBRIDA'?'Híbrida':'On-line'}"),
+                if(a['local']!=null&&a['local'].toString().isNotEmpty)Text("Local: ${a['local']}"),
+                FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>open(safeMaterialUrl(a['link_live'].toString())!),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
+                const Text('A entrada na reunião não confirma a presença. O professor registra a chamada.'),
+              ]))),
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
                 ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?(a['entregue_em']!=null?'Atividade enviada — aguardando professor':['ONLINE','HIBRIDA'].contains(a['tipo_aula'])?'Toque para realizar atividade':'A confirmar'):a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
