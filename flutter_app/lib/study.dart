@@ -192,12 +192,13 @@ class _StudyPageState extends State<StudyPage>{
   }
 }
 class StudyFields extends StatefulWidget{
-  const StudyFields({super.key,required this.title,required this.initial,required this.labels,required this.requiredKeys,required this.save,this.numbers=const {},this.extra});
+  const StudyFields({super.key,required this.title,required this.initial,required this.labels,required this.requiredKeys,required this.save,this.numbers=const {},this.extra,this.submitLabel='Salvar'});
   final String title;
   final Map<String,dynamic> initial;
   final Map<String,String> labels;
   final Set<String> requiredKeys,numbers;
   final Widget? extra;
+  final String submitLabel;
   final Future<void> Function(Map<String,dynamic>) save;
   @override
   State<StudyFields> createState()=>_StudyFieldsState();
@@ -235,7 +236,7 @@ class _StudyFieldsState extends State<StudyFields>{
       if(error!=null)Text(error!),
       if(saving)const LinearProgressIndicator(),
     ])))),
-    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:submit,child:const Text('Salvar'))],
+    actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:submit,child:Text(widget.submitLabel))],
   ));
 }
 class CurriculumDetail extends StatefulWidget{
@@ -462,7 +463,7 @@ class _ClassDetailState extends State<ClassDetail>{
     var person=Map<String,dynamic>.from(row);
     var edited=false;
     Map<String,dynamic>? invitation;
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Convidar aluno',initial:const {},labels:const {},requiredKeys:const {},extra:StatefulBuilder(builder:(ctx,refresh)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Convidar aluno',submitLabel:'Gerar convite',initial:const {},labels:const {},requiredKeys:const {},extra:StatefulBuilder(builder:(ctx,refresh)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(person['nome']?.toString()??'Aluno',style:const TextStyle(fontWeight:FontWeight.bold)),
       Text('E-mail: ${person['email']??'Não informado'}'),
       Text('CPF: ${person['cpf']??'Não informado'}'),
@@ -481,6 +482,7 @@ class _ClassDetailState extends State<ClassDetail>{
           }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));}
         }),
       const SizedBox(height:12),
+      const Text('O aluno poderá entrar com CPF ou e-mail cadastrado. Gere o convite e encaminhe o código para ele criar a própria senha.'),
     ])),save:(b)async{invitation=await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
     if(mounted&&saved==true&&invitation?['codigo']!=null){
       final code=invitation!['codigo'].toString();
