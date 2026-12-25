@@ -419,7 +419,7 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
   const { rows } = await db.query(
-    `SELECT it.id, p.nome, p.cpf, p.telefone, p.foto, it.status, (it.usuario_aluno_id IS NOT NULL) AS acesso_vinculado, it.presenca_total_aulas, it.nota_prova,
+    `SELECT it.id, p.id AS pessoa_id, p.email, p.nome, p.cpf, p.telefone, p.foto, it.status, (it.usuario_aluno_id IS NOT NULL) AS acesso_vinculado, it.presenca_total_aulas, it.nota_prova,
             it.tentativas_prova, it.prova_concluida, it.data_conclusao,
             (SELECT COUNT(*) FROM presenca_aulas pa 
              JOIN aulas_ministradas am ON am.id = pa.aula_id 
