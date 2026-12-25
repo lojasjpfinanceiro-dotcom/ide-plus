@@ -191,11 +191,12 @@ class _StudyPageState extends State<StudyPage>{
   }
 }
 class StudyFields extends StatefulWidget{
-  const StudyFields({super.key,required this.title,required this.initial,required this.labels,required this.requiredKeys,required this.save,this.numbers=const {}});
+  const StudyFields({super.key,required this.title,required this.initial,required this.labels,required this.requiredKeys,required this.save,this.numbers=const {},this.extra});
   final String title;
   final Map<String,dynamic> initial;
   final Map<String,String> labels;
   final Set<String> requiredKeys,numbers;
+  final Widget? extra;
   final Future<void> Function(Map<String,dynamic>) save;
   @override
   State<StudyFields> createState()=>_StudyFieldsState();
@@ -221,6 +222,7 @@ class _StudyFieldsState extends State<StudyFields>{
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
     title:Text(widget.title),
     content:SizedBox(width:500,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      if(widget.extra!=null)widget.extra!,
       for(final e in widget.labels.entries)Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(
         controller:fields[e.key],enabled:!saving,obscureText:e.key=='senha',decoration:InputDecoration(labelText:e.value),
         keyboardType:widget.numbers.contains(e.key)?TextInputType.number:TextInputType.multiline,maxLines:widget.numbers.contains(e.key)||e.key=='nome'||e.key=='titulo'||e.key=='senha'||e.key=='email'?1:3,
@@ -456,7 +458,29 @@ class _ClassDetailState extends State<ClassDetail>{
     if(mounted&&n!=null)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Comunicado enviado a $n aluno(s).')));
   }
   Future<void> enableAccess(Map<String,dynamic> row)async{
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)'},requiredKeys:const {'senha'},save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    var person=Map<String,dynamic>.from(row);
+    var edited=false;
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)'},requiredKeys:const {'senha'},extra:StatefulBuilder(builder:(ctx,refresh)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(person['nome']?.toString()??'Aluno',style:const TextStyle(fontWeight:FontWeight.bold)),
+      Text('E-mail: ${person['email']??'Não informado'}'),
+      Text('CPF: ${person['cpf']??'Não informado'}'),
+      if(canQuick(widget.profile,'pessoas.editar',maxLevel:4)&&person['pessoa_id']!=null)
+        OutlinedButton.icon(icon:const Icon(Icons.edit_outlined),label:const Text('Alterar cadastro do aluno'),onPressed:()async{
+          final id=person['pessoa_id'].toString();
+          try{
+            final record=await widget.request('/pessoas/$id','GET',null);
+            if(!ctx.mounted)return;
+            final changed=await showDialog<bool>(context:ctx,barrierDismissible:false,builder:(_)=>PersonForm(read:widget.read,profile:widget.profile,initial:record,request:widget.request,save:(data)async{await widget.request('/pessoas/$id','PUT',data);}));
+            if(changed==true){
+              edited=true;
+              final updated=await widget.request('/pessoas/$id','GET',null);
+              if(ctx.mounted)refresh(()=>person={...person,...updated,'pessoa_id':id});
+            }
+          }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));}
+        }),
+      const SizedBox(height:12),
+    ])),save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    if(mounted&&edited&&saved!=true)await load();
     if(mounted&&saved==true)await load();
   }
   Future<void> assessment(Map<String,dynamic> row)async{
