@@ -40,7 +40,12 @@ router.get('/turmas', async (req, res) => {
   if (u.nivel > 4) return res.status(403).json({ erro: 'Acesso restrito.' });
   
   const query = u.nivel === 4
-    ? `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos
+    ? `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id)::int AS aulas_total,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND a.professora_confirmou)::int AS aulas_confirmadas,
+         (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND NOT a.professora_confirmou AND a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date)::int AS aulas_atrasadas,
+         (SELECT json_build_object('id',a.id,'titulo',l.titulo,'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
          FROM turmas t
          JOIN usuarios u ON u.id = t.professor_id
          JOIN curriculos cu ON cu.id = t.curriculo_id
@@ -48,7 +53,12 @@ router.get('/turmas', async (req, res) => {
         WHERE t.denominacao_id = $1 AND t.cidade_id = $2 AND (t.professor_id = $3 OR t.co_professor_id = $3)
         GROUP BY t.id, u.nome, cu.nome
         ORDER BY t.data_inicio DESC`
-    : `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos
+    : `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id)::int AS aulas_total,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND a.professora_confirmou)::int AS aulas_confirmadas,
+         (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos,
+         (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND NOT a.professora_confirmou AND a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date)::int AS aulas_atrasadas,
+         (SELECT json_build_object('id',a.id,'titulo',l.titulo,'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
          FROM turmas t
          JOIN usuarios u ON u.id = t.professor_id
          JOIN curriculos cu ON cu.id = t.curriculo_id
