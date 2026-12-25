@@ -805,6 +805,12 @@ class _LessonScheduleState extends State<LessonSchedule>{
   Future<void> save()async{
     final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
     if(l==null||saving)return;
+    if(type!='PRESENCIAL'){
+      final uri=Uri.tryParse(link.text.trim());
+      if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty){setState(()=>error='Informe um link HTTPS válido para a reunião.');return;}
+      if(startTime==null||endTime==null){setState(()=>error='Informe o horário de início e fim da aula.');return;}
+    }
+    if(type=='HIBRIDA'&&local.text.trim().isEmpty){setState(()=>error='Informe o local presencial da aula híbrida.');return;}
     if((startTime==null)!=(endTime==null)||startTime!=null&&clock(endTime!).compareTo(clock(startTime!))<=0){setState(()=>error='Informe os dois horários em ordem.');return;}
     setState((){saving=true;error=null;});
     try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':type,'local':local.text.trim(),'hora_inicio':startTime==null?null:clock(startTime!),'hora_fim':endTime==null?null:clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim()});
@@ -821,7 +827,15 @@ class _LessonScheduleState extends State<LessonSchedule>{
       DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:const [DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),DropdownMenuItem(value:'ONLINE',child:Text('Online')),DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
       const SizedBox(height:12),
       TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
-      if(type!='PRESENCIAL')TextField(controller:link,enabled:!saving,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Link HTTPS da aula')),
+      if(type!='PRESENCIAL')...[
+        const SizedBox(height:8),
+        const Text('Crie uma reunião no Google Meet, copie o link e cole abaixo. O aluno poderá entrar diretamente pelo IDE+.'),
+        OutlinedButton.icon(onPressed:saving?null:()async{
+          try{if(!await launchUrl(Uri.parse('https://meet.google.com/'),mode:LaunchMode.externalApplication,webOnlyWindowName:'_blank'))throw Exception('Não foi possível abrir o Google Meet.');}
+          catch(e){if(mounted)setState(()=>error=e.toString());}
+        },icon:const Icon(Icons.video_call),label:const Text('Criar reunião no Google Meet')),
+        TextField(controller:link,enabled:!saving,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Link HTTPS da aula')),
+      ],
       Wrap(spacing:8,children:[
         OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:startTime??const TimeOfDay(hour:19,minute:0));if(mounted&&t!=null){setState(()=>startTime=t);}},child:Text('Início: ${startTime==null?'Selecionar':clock(startTime!)}')),
         OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:endTime??const TimeOfDay(hour:20,minute:0));if(mounted&&t!=null){setState(()=>endTime=t);}},child:Text('Fim: ${endTime==null?'Selecionar':clock(endTime!)}')),
