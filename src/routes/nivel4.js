@@ -198,25 +198,30 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     if(!p)throw erro(404,'Pessoa não encontrada.');
     const cpf=limparCpf(p.cpf), email=String(p.email||'').trim().toLowerCase();
     if(!cpf||!cpfValido(cpf))throw erro(400,'Informe CPF válido no cadastro do aluno.');
-    if(email.length>180||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'Informe e-mail válido no cadastro do aluno.');
-    const contas=(await client.query(`SELECT id,nivel,denominacao_id,cidade_id,ativo,email,cpf FROM usuarios WHERE regexp_replace(COALESCE(cpf,''),'[^0-9]','','g')=$1 OR lower(trim(email))=$2 ORDER BY id FOR UPDATE`,[cpf,email])).rows;
+    const emailValido=email.length<=180&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)&&!email.endsWith('.invalid');
+    const telefone=String(p.telefone||'').replace(/\D/g,'').replace(/^55(?=\d{11}$)/,'');
+    const celularValido=/^[1-9][1-9]9\d{8}$/.test(telefone);
+    if(!emailValido&&!celularValido)throw erro(400,'Informe celular válido com DDD ou e-mail válido no cadastro do aluno.');
+    const emailConta=emailValido?email:`aluno-${cpf}@acesso.ide.invalid`;
+    const contas=(await client.query(`SELECT id,nivel,denominacao_id,cidade_id,ativo,email,cpf FROM usuarios WHERE regexp_replace(COALESCE(cpf,''),'[^0-9]','','g')=$1 OR lower(trim(email))=$2 ORDER BY id FOR UPDATE`,[cpf,emailConta])).rows;
     if(contas.length>1)throw erro(409,'CPF e e-mail pertencem a contas diferentes. Procure a administração.');
     let conta=contas[0];
     if(conta&&limparCpf(conta.cpf)!==cpf)throw erro(409,'E-mail vinculado a outro CPF. Corrija o cadastro do aluno.');
     if(conta){
-      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||String(conta.email).trim().toLowerCase()!==email)throw erro(409,'Conta incompatível. Procure a administração.');
+      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||(emailValido&&String(conta.email).trim().toLowerCase()!==email&&String(conta.email)!==`aluno-${cpf}@acesso.ide.invalid`))throw erro(409,'Conta incompatível. Procure a administração.');
       if((await client.query('SELECT 1 FROM inscricoes_turma WHERE usuario_aluno_id=$1 AND pessoa_id<>$2 LIMIT 1',[conta.id,p.id])).rowCount)throw erro(409,'Conta vinculada a outra pessoa.');
+      if(emailValido&&!conta.ativo&&String(conta.email)===`aluno-${cpf}@acesso.ide.invalid`){await client.query('UPDATE usuarios SET email=$2 WHERE id=$1',[conta.id,email]);conta.email=email;}
     }else{
       conta=(await client.query(`INSERT INTO usuarios(denominacao_id,nivel,nome,cpf,email,senha_hash,trocar_senha,cidade_id,telefone,criado_por,ativo)
-        VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8,FALSE) RETURNING id,ativo`,[u.denominacao_id,p.nome,cpf,email,await bcrypt.hash(crypto.randomBytes(32).toString('hex'),12),t.cidade_id,p.telefone,u.id])).rows[0];
+        VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8,FALSE) RETURNING id,ativo,email`,[u.denominacao_id,p.nome,cpf,emailConta,await bcrypt.hash(crypto.randomBytes(32).toString('hex'),12),t.cidade_id,p.telefone,u.id])).rows[0];
     }
     if(i.usuario_aluno_id&&String(i.usuario_aluno_id)!==String(conta.id))throw erro(409,'Matrícula vinculada a outra conta.');
     await client.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[conta.id,i.id]);
     if(conta.ativo)return {ok:true,ativo:true};
     const codigo=crypto.randomBytes(32).toString('hex');
     await client.query('UPDATE convites_acesso SET cancelado_em=NOW() WHERE usuario_id=$1 AND aceito_em IS NULL AND cancelado_em IS NULL',[conta.id]);
-    await client.query("INSERT INTO convites_acesso(usuario_id,criado_por,email,codigo_hash,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '48 hours')",[conta.id,u.id,email,crypto.createHash('sha256').update(codigo).digest('hex')]);
-    return {ok:true,codigo,email};
+    await client.query("INSERT INTO convites_acesso(usuario_id,criado_por,email,codigo_hash,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '48 hours')",[conta.id,u.id,String(conta.email).trim().toLowerCase(),crypto.createHash('sha256').update(codigo).digest('hex')]);
+    return {ok:true,codigo,email:emailValido?email:null,telefone:celularValido?'55'+telefone:null};
   }).catch(e=>{if(e.code==='23505')throw erro(409,'CPF ou e-mail já cadastrado.');throw e;});
   res.set('Cache-Control','no-store').status(201).json(result);
 });
