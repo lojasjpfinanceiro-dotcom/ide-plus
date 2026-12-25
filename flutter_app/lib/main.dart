@@ -463,10 +463,6 @@ class _SessionPageState extends State<SessionPage> {
             icon: const Icon(Icons.person_add_alt_1),
             label: const Text('Sou Pastor Presidente — Quero aderir', textAlign: TextAlign.center),
           ),
-          TextButton(
-            onPressed: busy ? null : () => showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>StudentInviteAcceptance(onActivated:enterActivatedStudent,request:(path,method,body)=>api.request(path,method:method,body:body))),
-            child: const Text('Recebi um convite de aluno'),
-          ),
           const SizedBox(height: 16),
           TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():'')),child:const Text('Esqueci a senha do fornecedor')),
           const Text('Demais usuários: solicite redefinição a quem cadastrou você.',textAlign:TextAlign.center),
