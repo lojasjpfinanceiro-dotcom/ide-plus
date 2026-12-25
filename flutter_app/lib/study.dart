@@ -528,7 +528,7 @@ class _ClassDetailState extends State<ClassDetail>{
       final code=invitation!['codigo'].toString();
       final phone=(invitation!['telefone']??'').toString();
       final email=(invitation!['email']??'').toString();
-      final message='Olá, ${person['nome']??'aluno'}! Você recebeu um convite para acessar o IDE+.\nAcesse https://ide-plus.onrender.com e escolha Recebi um convite de aluno.\nCódigo de acesso: $code\nVálido por 48 horas. Crie sua própria senha. Não compartilhe este código.';
+      final message='Olá, ${person['nome']??'aluno'}! Você recebeu um convite para acessar o IDE+.\nAtive seu acesso diretamente: https://ide-plus.onrender.com/?convite=$code\nCódigo de acesso: $code\nVálido por 48 horas. Crie sua própria senha. Não compartilhe este código.';
       await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
         title:const Text('Convite gerado com sucesso!'),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
