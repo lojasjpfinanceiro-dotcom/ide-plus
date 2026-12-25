@@ -192,14 +192,14 @@ router.use((err, req, res, next) => {
    const ok=await require('../acompanhamento').transacao(async c=>{
      const r=(await c.query('SELECT * FROM convites_acesso WHERE codigo_hash=$1 AND aceito_em IS NULL AND cancelado_em IS NULL AND expira_em>NOW() FOR UPDATE',[hash])).rows[0];
      if(!r)return false;
-     const u=(await c.query('SELECT id FROM usuarios WHERE id=$1 AND nivel=5 AND NOT ativo AND LOWER(email)=$2 FOR UPDATE',[r.usuario_id,r.email])).rows[0];
+     const u=(await c.query('SELECT id,sessao_versao FROM usuarios WHERE id=$1 AND nivel=5 AND NOT ativo AND LOWER(email)=$2 FOR UPDATE',[r.usuario_id,r.email])).rows[0];
      if(!u)return false;
      await c.query('UPDATE usuarios SET senha_hash=$2,ativo=TRUE,trocar_senha=FALSE WHERE id=$1',[u.id,await bcrypt.hash(senha,12)]);
      await c.query('UPDATE convites_acesso SET aceito_em=NOW() WHERE id=$1',[r.id]);
-     return true;
+     return u;
    });
    if(!ok)return res.status(400).json({erro:'Convite inválido ou expirado.'});
-   res.json({ok:true});
+   res.set('Cache-Control','no-store').json({ok:true,token:gerarToken(ok),trocar_senha:false});
  });
 
 module.exports = router;
