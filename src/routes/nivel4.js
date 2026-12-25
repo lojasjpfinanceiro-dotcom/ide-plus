@@ -186,13 +186,14 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     if(!i)throw erro(404,'Matrícula não encontrada.');
     const t=await carregarTurma(u,i.turma_id,client);
     if(!t)throw erro(404,'Matrícula não encontrada.');
-    const p=(await client.query('SELECT id,nome,cpf,telefone FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[i.pessoa_id,u.denominacao_id,t.cidade_id])).rows[0];
+    const p=(await client.query('SELECT id,nome,cpf,telefone,email FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[i.pessoa_id,u.denominacao_id,t.cidade_id])).rows[0];
     if(!p)throw erro(404,'Pessoa não encontrada.');
     if(i.usuario_aluno_id)throw erro(409,'Esta matrícula já tem acesso vinculado.');
     const cpf=limparCpf(p.cpf);
     if(!cpf||!cpfValido(cpf))throw erro(400,'Atualize o CPF válido no cadastro da pessoa antes de habilitar o acesso.');
-    const email=String(req.body.email||'').trim().toLowerCase()||null;
-    if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'E-mail inválido.');
+    const email=String(p.email||'').trim().toLowerCase();
+    if(!email)throw erro(400,'Informe o e-mail no cadastro da pessoa antes de habilitar o acesso.');
+    if(email.length>180||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'E-mail inválido.');
     let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
     if(conta){
       if(conta.nivel!==5||!conta.ativo||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id))throw erro(409,'CPF já vinculado a uma conta incompatível. Procure a administração.');

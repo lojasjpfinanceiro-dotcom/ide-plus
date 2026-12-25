@@ -456,7 +456,7 @@ class _ClassDetailState extends State<ClassDetail>{
     if(mounted&&n!=null)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Comunicado enviado a $n aluno(s).')));
   }
   Future<void> enableAccess(Map<String,dynamic> row)async{
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)','email':'E-mail opcional'},requiredKeys:const {'senha'},save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(title:'Habilitar acesso do aluno',initial:const {},labels:const {'senha':'Senha provisória (mínimo 8 caracteres)'},requiredKeys:const {'senha'},save:(b)async{await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
     if(mounted&&saved==true)await load();
   }
   Future<void> assessment(Map<String,dynamic> row)async{

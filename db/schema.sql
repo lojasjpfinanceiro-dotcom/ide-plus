@@ -869,3 +869,6 @@ CREATE TABLE IF NOT EXISTS ide_congregacao_solicitacoes (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ide_congregacao_pendente_nome ON ide_congregacao_solicitacoes
  (denominacao_id,cidade_id,lower(btrim(nome))) WHERE estado='PENDENTE';
+
+-- E-mail de contato da pessoa, opcional até habilitar acesso de aluno.
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS email VARCHAR(180);

@@ -14,7 +14,7 @@ router.use(autenticar, exigirNivel(1, 2, 3, 4), (req, res, next) => {
 });
 
 const {situacaoBatismo}=require('../batismo');
-const CAMPOS = ['congregacao_id','nome','foto','cpf','telefone','nascimento','endereco','numero','bairro','observacao',
+const CAMPOS = ['congregacao_id','nome','foto','cpf','telefone','email','nascimento','endereco','numero','bairro','observacao',
   'como_chegou_id','data_conversao','autoriza_dados','local_conversao'];
 
 router.get('/', async (req, res) => {
@@ -24,7 +24,7 @@ router.get('/', async (req, res) => {
   const busca = req.query.busca ? `%${String(req.query.busca).trim()}%` : null;
   const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES','BATISMO_PENDENTE'].includes(req.query.status) ? req.query.status : null;
   const { rows } = await db.query(
-    `SELECT p.id, p.nome, p.foto, p.telefone, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
+    `SELECT p.id, p.nome, p.foto, p.telefone, p.email, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
             p.etapa_antes_afastar, p.data_afastamento,
             g.nome AS congregacao, ci.nome AS como_chegou,
             COALESCE((SELECT json_agg(json_build_object('turma_id',t.id::text,'turma',t.nome,'status',i.status,'turma_status',t.status) ORDER BY t.nome,i.id) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id),'[]'::json) AS matriculas,
@@ -34,7 +34,7 @@ router.get('/', async (req, res) => {
        LEFT JOIN config_itens ci ON ci.id = p.como_chegou_id
        LEFT JOIN LATERAL (SELECT i.id FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id AND i.status='CONCLUIDO' AND i.data_conclusao IS NOT NULL ORDER BY i.data_conclusao DESC,i.id DESC LIMIT 1) bc ON TRUE
       WHERE ${escopo.sql}
-        AND ($4::text IS NULL OR p.nome ILIKE $4 OR p.telefone ILIKE $4 OR p.cpf ILIKE $4)
+        AND ($4::text IS NULL OR p.nome ILIKE $4 OR p.telefone ILIKE $4 OR p.cpf ILIKE $4 OR p.email ILIKE $4)
         AND ($5::text IS NULL OR p.status = $5 OR ($5='BATISMO_PENDENTE' AND p.status='DISCIPULADO' AND bc.id IS NOT NULL) OR ($5='FUNIL_DISCIPULADO' AND (p.status IN ('DISCIPULADO','BATIZADO') OR p.status='AFASTADO' AND p.etapa_antes_afastar IN ('DISCIPULADO','BATIZADO'))) OR ($5='FUNIL_BATIZADO' AND (p.status='BATIZADO' OR p.status='AFASTADO' AND p.etapa_antes_afastar='BATIZADO')) OR ($5='CONVERSAO_MES' AND p.data_conversao>=date_trunc('month',CURRENT_DATE)) OR ($5='BATISMO_MES' AND p.data_batismo>=date_trunc('month',CURRENT_DATE)))
         AND ($6::bigint IS NULL OR p.cidade_id = $6)
       ORDER BY p.criado_em DESC LIMIT 500`, [...escopo.valores, busca, status, cidade]);
@@ -82,6 +82,8 @@ async function limpar(req, b, cidadeId, atual=null, client=db) {
   for(const [campo,max] of Object.entries({nome:160,telefone:30,endereco:200,numero:20,bairro:100,observacao:4000,local_conversao:200})){
     v[campo]=texto(v[campo],max,campo,['nome','endereco','numero'].includes(campo));
   }
+  v.email=texto(v.email,180,'E-mail')?.toLowerCase() || null;
+  if(v.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email))throw erro(400,'E-mail inválido.');
   if(v.cpf){v.cpf=String(v.cpf).replace(/\D/g,'');if(!/^\d{11}$/.test(v.cpf))throw erro(400,'CPF precisa ter 11 dígitos.');}
   v.data_conversao=data(v.data_conversao,'Data da conversão',true);
   v.nascimento=data(v.nascimento,'Nascimento');
