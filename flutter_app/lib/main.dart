@@ -798,13 +798,15 @@ class StudentInviteAcceptance extends StatefulWidget {
 class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
   late final code=TextEditingController(text:widget.initialCode);
   final password=TextEditingController(), confirmation=TextEditingController();
-  bool saving=false;
+  bool saving=false, showPassword=false, showConfirmation=false;
   String? error;
   @override
   void dispose(){code.dispose();password.dispose();confirmation.dispose();super.dispose();}
   Future<void> accept()async{
     if(saving)return;
-    if(password.text.length<8||password.text!=confirmation.text){setState(()=>error='Confira a senha de pelo menos 8 caracteres e a confirmação.');return;}
+    if(password.text.length<8){setState(()=>error='A senha precisa ter pelo menos 8 caracteres.');return;}
+    if(password.text!=confirmation.text){setState(()=>error='As duas senhas estão diferentes. Confira e tente novamente.');return;}
+    if(utf8.encode(password.text).length>72){setState(()=>error='A senha excede o limite permitido.');return;}
     setState((){saving=true;error=null;});
     try{
       await widget.request('/auth/convites/aceitar','POST',{'codigo':code.text.trim(),'senha':password.text});
@@ -814,8 +816,11 @@ class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(title:const Text('Aceitar convite de aluno'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
     if(widget.initialCode.isEmpty)TextField(controller:code,enabled:!saving,decoration:const InputDecoration(labelText:'Código do convite')) else const Padding(padding:EdgeInsets.only(bottom:16),child:Text('Seu convite já está preenchido. Crie e confirme sua senha para ativar o acesso.')),
-    TextField(controller:password,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Crie sua senha')),
-    TextField(controller:confirmation,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Confirme sua senha')),
-    if(error!=null)Text(error!),
+    TextField(controller:password,enabled:!saving,obscureText:!showPassword,autocorrect:false,enableSuggestions:false,onChanged:(_)=>setState(()=>error=null),decoration:InputDecoration(labelText:'Crie sua senha',helperText:'Mínimo de 8 caracteres',suffixIcon:IconButton(tooltip:showPassword?'Ocultar senha':'Mostrar senha',onPressed:()=>setState(()=>showPassword=!showPassword),icon:Icon(showPassword?Icons.visibility_off:Icons.visibility)))),
+    const SizedBox(height:16),
+    TextField(controller:confirmation,enabled:!saving,obscureText:!showConfirmation,autocorrect:false,enableSuggestions:false,onChanged:(_)=>setState(()=>error=null),decoration:InputDecoration(labelText:'Confirme sua senha',suffixIcon:IconButton(tooltip:showConfirmation?'Ocultar senha':'Mostrar senha',onPressed:()=>setState(()=>showConfirmation=!showConfirmation),icon:Icon(showConfirmation?Icons.visibility_off:Icons.visibility)))),
+    const SizedBox(height:12),
+    if(confirmation.text.isNotEmpty&&password.text==confirmation.text&&password.text.length>=8)const Text('As senhas coincidem.',style:TextStyle(color:Colors.green)),
+    if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
   ])),actions:[TextButton(onPressed:saving?null:()=>widget.onDone!=null?widget.onDone!():Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:accept,child:const Text('Ativar acesso'))]));
 }
