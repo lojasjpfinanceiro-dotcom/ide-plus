@@ -454,12 +454,8 @@ class _SessionPageState extends State<SessionPage> {
             label: const Text('Sou Pastor Presidente — Quero aderir', textAlign: TextAlign.center),
           ),
           TextButton(
-            onPressed: busy ? null : () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-              title: const Text('Recebi um convite de acesso'),
-              content: const Text('Se já recebeu seu CPF ou e-mail e senha provisória do responsável pelo cadastro, use o botão Entrar. Se ainda não recebeu os dados, procure seu responsável.'),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendi'))],
-            )),
-            child: const Text('Recebi um convite de acesso'),
+            onPressed: busy ? null : () => showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>StudentInviteAcceptance(request:(path,method,body)=>api.request(path,method:method,body:body))),
+            child: const Text('Recebi um convite de aluno'),
           ),
           const SizedBox(height: 16),
           TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():'')),child:const Text('Esqueci a senha do fornecedor')),
@@ -787,4 +783,34 @@ class PresidentialWelcome extends StatelessWidget {
       ),
     ))),
   );
+}
+
+class StudentInviteAcceptance extends StatefulWidget {
+  const StudentInviteAcceptance({super.key,required this.request});
+  final Future<Map<String,dynamic>> Function(String,String,Map<String,dynamic>?) request;
+  @override
+  State<StudentInviteAcceptance> createState()=>_StudentInviteAcceptanceState();
+}
+class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
+  final code=TextEditingController(), password=TextEditingController(), confirmation=TextEditingController();
+  bool saving=false;
+  String? error;
+  @override
+  void dispose(){code.dispose();password.dispose();confirmation.dispose();super.dispose();}
+  Future<void> accept()async{
+    if(saving)return;
+    if(password.text.length<8||password.text!=confirmation.text){setState(()=>error='Confira a senha de pelo menos 8 caracteres e a confirmação.');return;}
+    setState((){saving=true;error=null;});
+    try{
+      await widget.request('/auth/convites/aceitar','POST',{'codigo':code.text.trim(),'senha':password.text});
+      if(mounted){setState(()=>saving=false);Navigator.pop(context);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso ativado. Entre com seu CPF ou e-mail e a nova senha.')));}
+    }catch(e){if(mounted)setState((){saving=false;error=e.toString();});}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(title:const Text('Aceitar convite de aluno'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    TextField(controller:code,enabled:!saving,decoration:const InputDecoration(labelText:'Código do convite')),
+    TextField(controller:password,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Crie sua senha')),
+    TextField(controller:confirmation,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Confirme sua senha')),
+    if(error!=null)Text(error!),
+  ])),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:accept,child:const Text('Ativar acesso'))]));
 }
