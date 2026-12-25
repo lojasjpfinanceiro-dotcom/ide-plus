@@ -189,9 +189,12 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     const cpf=limparCpf(p.cpf), email=String(p.email||'').trim().toLowerCase();
     if(!cpf||!cpfValido(cpf))throw erro(400,'Informe CPF válido no cadastro do aluno.');
     if(email.length>180||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'Informe e-mail válido no cadastro do aluno.');
-    let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo,email FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
+    const contas=(await client.query(`SELECT id,nivel,denominacao_id,cidade_id,ativo,email,cpf FROM usuarios WHERE regexp_replace(COALESCE(cpf,''),'[^0-9]','','g')=$1 OR lower(trim(email))=$2 ORDER BY id FOR UPDATE`,[cpf,email])).rows;
+    if(contas.length>1)throw erro(409,'CPF e e-mail pertencem a contas diferentes. Procure a administração.');
+    let conta=contas[0];
+    if(conta&&limparCpf(conta.cpf)!==cpf)throw erro(409,'E-mail vinculado a outro CPF. Corrija o cadastro do aluno.');
     if(conta){
-      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||String(conta.email).toLowerCase()!==email)throw erro(409,'Conta incompatível. Procure a administração.');
+      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||String(conta.email).trim().toLowerCase()!==email)throw erro(409,'Conta incompatível. Procure a administração.');
       if((await client.query('SELECT 1 FROM inscricoes_turma WHERE usuario_aluno_id=$1 AND pessoa_id<>$2 LIMIT 1',[conta.id,p.id])).rowCount)throw erro(409,'Conta vinculada a outra pessoa.');
     }else{
       conta=(await client.query(`INSERT INTO usuarios(denominacao_id,nivel,nome,cpf,email,senha_hash,trocar_senha,cidade_id,telefone,criado_por,ativo)
