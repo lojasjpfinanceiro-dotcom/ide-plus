@@ -173,14 +173,12 @@ router.get('/aluno/me/avisos',async(req,res)=>{
   res.json({avisos:rows});
 });
 
-// Coordenação habilita acesso exclusivamente para a pessoa da matrícula.
+// Convite exclusivo de aluno, limitado à turma sob responsabilidade do usuário.
 router.post('/alunos/:alunoId/acesso',async(req,res)=>{
   const u=req.usuario;
-  if(u.nivel>3||!pode(u,'usuarios.gerenciar')||!pode(u,'discipulado.turmas'))throw erro(403,'Somente a coordenação pode habilitar acesso.');
+  if(u.nivel!==4 && !(u.nivel<=3 && pode(u,'usuarios.gerenciar') && pode(u,'discipulado.turmas')))throw erro(403,'Sem permissão para convidar alunos.');
   const {limparCpf,cpfValido}=require('../cpf');
-  const bcrypt=require('bcryptjs');
-  const senha=String(req.body.senha||'');
-  if(senha.length<8||Buffer.byteLength(senha)>72)throw erro(400,'Informe senha provisória de 8 a 72 bytes.');
+  const bcrypt=require('bcryptjs'), crypto=require('node:crypto');
   const result=await transacao(async client=>{
     const i=(await client.query('SELECT * FROM inscricoes_turma WHERE id=$1 FOR UPDATE',[id(req.params.alunoId)])).rows[0];
     if(!i)throw erro(404,'Matrícula não encontrada.');
@@ -188,25 +186,26 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     if(!t)throw erro(404,'Matrícula não encontrada.');
     const p=(await client.query('SELECT id,nome,cpf,telefone,email FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[i.pessoa_id,u.denominacao_id,t.cidade_id])).rows[0];
     if(!p)throw erro(404,'Pessoa não encontrada.');
-    if(i.usuario_aluno_id)throw erro(409,'Esta matrícula já tem acesso vinculado.');
-    const cpf=limparCpf(p.cpf);
-    if(!cpf||!cpfValido(cpf))throw erro(400,'Atualize o CPF válido no cadastro da pessoa antes de habilitar o acesso.');
-    const email=String(p.email||'').trim().toLowerCase();
-    if(!email)throw erro(400,'Informe o e-mail no cadastro da pessoa antes de habilitar o acesso.');
-    if(email.length>180||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'E-mail inválido.');
-    let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
+    const cpf=limparCpf(p.cpf), email=String(p.email||'').trim().toLowerCase();
+    if(!cpf||!cpfValido(cpf))throw erro(400,'Informe CPF válido no cadastro do aluno.');
+    if(email.length>180||!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email))throw erro(400,'Informe e-mail válido no cadastro do aluno.');
+    let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo,email FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
     if(conta){
-      if(conta.nivel!==5||!conta.ativo||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id))throw erro(409,'CPF já vinculado a uma conta incompatível. Procure a administração.');
+      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||String(conta.email).toLowerCase()!==email)throw erro(409,'Conta incompatível. Procure a administração.');
       if((await client.query('SELECT 1 FROM inscricoes_turma WHERE usuario_aluno_id=$1 AND pessoa_id<>$2 LIMIT 1',[conta.id,p.id])).rowCount)throw erro(409,'Conta vinculada a outra pessoa.');
-      // Não substitui senha ou e-mail de uma conta existente.
     }else{
-      conta=(await client.query(`INSERT INTO usuarios(denominacao_id,nivel,nome,cpf,email,senha_hash,trocar_senha,cidade_id,telefone,criado_por)
-        VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8) RETURNING id`,[u.denominacao_id,p.nome,cpf,email,await bcrypt.hash(senha,10),t.cidade_id,p.telefone,u.id])).rows[0];
+      conta=(await client.query(`INSERT INTO usuarios(denominacao_id,nivel,nome,cpf,email,senha_hash,trocar_senha,cidade_id,telefone,criado_por,ativo)
+        VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8,FALSE) RETURNING id,ativo`,[u.denominacao_id,p.nome,cpf,email,await bcrypt.hash(crypto.randomBytes(32).toString('hex'),12),t.cidade_id,p.telefone,u.id])).rows[0];
     }
+    if(i.usuario_aluno_id&&String(i.usuario_aluno_id)!==String(conta.id))throw erro(409,'Matrícula vinculada a outra conta.');
     await client.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[conta.id,i.id]);
-    return {ok:true};
+    if(conta.ativo)return {ok:true,ativo:true};
+    const codigo=crypto.randomBytes(32).toString('hex');
+    await client.query('UPDATE convites_acesso SET cancelado_em=NOW() WHERE usuario_id=$1 AND aceito_em IS NULL AND cancelado_em IS NULL',[conta.id]);
+    await client.query("INSERT INTO convites_acesso(usuario_id,criado_por,email,codigo_hash,expira_em) VALUES($1,$2,$3,$4,NOW()+INTERVAL '48 hours')",[conta.id,u.id,email,crypto.createHash('sha256').update(codigo).digest('hex')]);
+    return {ok:true,codigo,email};
   }).catch(e=>{if(e.code==='23505')throw erro(409,'CPF ou e-mail já cadastrado.');throw e;});
-  res.status(201).json(result);
+  res.set('Cache-Control','no-store').status(201).json(result);
 });
 router.get('/aluno/me/certificado/:id',async(req,res)=>{
   const u=req.usuario;
@@ -419,7 +418,7 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
   const { rows } = await db.query(
-    `SELECT it.id, p.id AS pessoa_id, p.email, p.nome, p.cpf, p.telefone, p.foto, it.status, (it.usuario_aluno_id IS NOT NULL) AS acesso_vinculado, it.presenca_total_aulas, it.nota_prova,
+    `SELECT it.id, p.id AS pessoa_id, p.email, p.nome, p.cpf, p.telefone, p.foto, it.status, EXISTS(SELECT 1 FROM usuarios ua WHERE ua.id=it.usuario_aluno_id AND ua.ativo) AS acesso_vinculado, it.presenca_total_aulas, it.nota_prova,
             it.tentativas_prova, it.prova_concluida, it.data_conclusao,
             (SELECT COUNT(*) FROM presenca_aulas pa 
              JOIN aulas_ministradas am ON am.id = pa.aula_id 
