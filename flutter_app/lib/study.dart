@@ -489,7 +489,7 @@ class _ClassDetailState extends State<ClassDetail>{
       final code=invitation!['codigo'].toString();
       final rawPhone=(person['telefone']??'').toString();
       var phone=rawPhone.replaceAll(RegExp(r'[^0-9]'),'');
-      if(!rawPhone.trim().startsWith('+')&&(phone.length==10||phone.length==11))phone='55'+phone;
+      if(!rawPhone.trim().startsWith('+')&&(phone.length==10||phone.length==11))phone='55$phone';
       if(phone.length<10||phone.length>15||phone.startsWith('0'))phone='';
       final message='Olá, ${person['nome']??'aluno'}! Você recebeu um convite para acessar o IDE+.\nAcesse https://ide-plus.onrender.com e escolha Recebi um convite de aluno.\nCódigo de acesso: $code\nVálido por 48 horas. Crie sua própria senha. Não compartilhe este código.';
       await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
