@@ -65,7 +65,7 @@ class _UsersPageState extends State<UsersPage> {
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
         Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
-        if(canManage && !geral) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:const Text('Novo usuário')),
+        if(canManage && !geral) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
       ]),
       if(level == 1) ...[
         const SizedBox(height:12),
