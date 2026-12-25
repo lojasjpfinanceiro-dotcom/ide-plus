@@ -102,6 +102,29 @@ router.get('/professor/painel',async(req,res)=>{
 });
 
 // Área pessoal: nunca aceita um identificador de aluno informado pelo cliente.
+router.post('/aluno/me/aulas/:aulaId/participar',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel!==5)throw erro(403,'Acesso exclusivo do aluno.');
+  const aulaId=id(req.params.aulaId), matriculaId=id(req.body.matricula_id);
+  await transacao(async client=>{
+    const aula=(await client.query(`SELECT a.id,i.id AS inscricao_id FROM aulas_ministradas a
+      JOIN turmas t ON t.id=a.turma_id JOIN inscricoes_turma i ON i.turma_id=t.id
+      JOIN pessoas p ON p.id=i.pessoa_id
+      WHERE a.id=$1 AND i.id=$2 AND i.usuario_aluno_id=$3 AND t.denominacao_id=$4
+      AND p.denominacao_id=$4 AND t.cidade_id=$5 AND p.cidade_id=t.cidade_id
+      AND i.status IN ('INSCRITO','ATIVO') AND t.status='ATIVA'
+      AND a.tipo_aula='HIBRIDA' AND NOT a.professora_confirmou
+      AND a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date
+      AND NULLIF(TRIM(a.link_live),'') IS NOT NULL
+      AND (a.hora_inicio IS NULL OR a.hora_inicio <= (NOW() AT TIME ZONE 'America/Recife')::time)
+      AND (a.hora_fim IS NULL OR a.hora_fim >= (NOW() AT TIME ZONE 'America/Recife')::time)
+      FOR UPDATE OF i,a`,[aulaId,matriculaId,u.id,u.denominacao_id,u.cidade_id])).rows[0];
+    if(!aula)throw erro(409,'Aula híbrida indisponível neste horário.');
+    await client.query(`INSERT INTO presenca_aulas(aula_id,inscricao_id,presente)
+      VALUES ($1,$2,TRUE) ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET presente=TRUE`,[aula.id,aula.inscricao_id]);
+  });
+  res.json({ok:true});
+});
 router.post('/aluno/me/aulas/:aulaId/entrega',async(req,res)=>{
   const u=req.usuario;
   if(u.nivel!==5)throw erro(403,'Acesso exclusivo do aluno.');

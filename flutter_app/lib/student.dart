@@ -48,6 +48,19 @@ class _StudentAreaState extends State<StudentArea>{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> participar(Map<String,dynamic> aula)async{
+    final url=safeMaterialUrl(aula['link_live']?.toString()??'');
+    if(url==null)return;
+    if(aula['tipo_aula']=='HIBRIDA'){
+      try{
+        await widget.request('/nivel4/aluno/me/aulas/${aula['id']}/participar','POST',{'matricula_id':aula['matricula_id']});
+        if(!mounted)return;
+        setState(()=>aula['presente']=true);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Presença registrada automaticamente.')));
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;}
+    }
+    await open(url);
+  }
   Future<void> notices()async{
     final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request));
     if(!mounted||selected==null)return;
@@ -96,8 +109,8 @@ class _StudentAreaState extends State<StudentArea>{
                 Text(a['titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),
                 Text("${studyDate(a['data_aula'])} · ${a['hora_inicio']??'Horário a confirmar'} · ${a['tipo_aula']=='HIBRIDA'?'Híbrida':'On-line'}"),
                 if(a['local']!=null&&a['local'].toString().isNotEmpty)Text("Local: ${a['local']}"),
-                FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>open(safeMaterialUrl(a['link_live'].toString())!),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
-                const Text('A entrada na reunião não confirma a presença. O professor registra a chamada.'),
+                FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>participar(a),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
+                Text(a['tipo_aula']=='HIBRIDA'?(a['presente']==true?'Presença registrada.':'Ao entrar, sua presença será registrada automaticamente.'):'O professor registra a chamada.'),
               ]))),
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
