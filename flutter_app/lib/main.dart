@@ -181,6 +181,7 @@ class _SessionPageState extends State<SessionPage> {
     unawaited(service.start());
   }
   bool pushBusy=false;
+  String? inviteCode=kIsWeb?Uri.base.queryParameters['convite']:null;
   final login = TextEditingController();
   final password = TextEditingController();
   final newPassword = TextEditingController();
@@ -722,6 +723,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   Widget build(BuildContext context) {
+    if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
     if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
@@ -786,13 +788,16 @@ class PresidentialWelcome extends StatelessWidget {
 }
 
 class StudentInviteAcceptance extends StatefulWidget {
-  const StudentInviteAcceptance({super.key,required this.request});
+  const StudentInviteAcceptance({super.key,required this.request,this.initialCode='',this.onDone});
+  final String initialCode;
+  final VoidCallback? onDone;
   final Future<Map<String,dynamic>> Function(String,String,Map<String,dynamic>?) request;
   @override
   State<StudentInviteAcceptance> createState()=>_StudentInviteAcceptanceState();
 }
 class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
-  final code=TextEditingController(), password=TextEditingController(), confirmation=TextEditingController();
+  late final code=TextEditingController(text:widget.initialCode);
+  final password=TextEditingController(), confirmation=TextEditingController();
   bool saving=false;
   String? error;
   @override
@@ -803,14 +808,14 @@ class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
     setState((){saving=true;error=null;});
     try{
       await widget.request('/auth/convites/aceitar','POST',{'codigo':code.text.trim(),'senha':password.text});
-      if(mounted){setState(()=>saving=false);Navigator.pop(context);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso ativado. Entre com seu CPF ou e-mail e a nova senha.')));}
+      if(mounted){setState(()=>saving=false);if(widget.onDone!=null){widget.onDone!();}else{Navigator.pop(context);}ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso ativado. Entre com seu CPF ou e-mail e a nova senha.')));}
     }catch(e){if(mounted)setState((){saving=false;error=e.toString();});}
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(title:const Text('Aceitar convite de aluno'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-    TextField(controller:code,enabled:!saving,decoration:const InputDecoration(labelText:'Código do convite')),
+    if(widget.initialCode.isEmpty)TextField(controller:code,enabled:!saving,decoration:const InputDecoration(labelText:'Código do convite')) else const Padding(padding:EdgeInsets.only(bottom:16),child:Text('Seu convite já está preenchido. Crie e confirme sua senha para ativar o acesso.')),
     TextField(controller:password,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Crie sua senha')),
     TextField(controller:confirmation,enabled:!saving,obscureText:true,decoration:const InputDecoration(labelText:'Confirme sua senha')),
     if(error!=null)Text(error!),
-  ])),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:accept,child:const Text('Ativar acesso'))]));
+  ])),actions:[TextButton(onPressed:saving?null:()=>widget.onDone!=null?widget.onDone!():Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:accept,child:const Text('Ativar acesso'))]));
 }
