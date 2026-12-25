@@ -188,7 +188,7 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     if(!p)throw erro(404,'Pessoa não encontrada.');
     const cpf=limparCpf(p.cpf), email=String(p.email||'').trim().toLowerCase();
     if(!cpf||!cpfValido(cpf))throw erro(400,'Informe CPF válido no cadastro do aluno.');
-    if(email.length>180||!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email))throw erro(400,'Informe e-mail válido no cadastro do aluno.');
+    if(email.length>180||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw erro(400,'Informe e-mail válido no cadastro do aluno.');
     let conta=(await client.query('SELECT id,nivel,denominacao_id,cidade_id,ativo,email FROM usuarios WHERE cpf=$1 FOR UPDATE',[cpf])).rows[0];
     if(conta){
       if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||String(conta.email).toLowerCase()!==email)throw erro(409,'Conta incompatível. Procure a administração.');
