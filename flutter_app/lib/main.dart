@@ -272,6 +272,15 @@ class _SessionPageState extends State<SessionPage> {
     super.dispose();
   }
 
+  Future<void> enterActivatedStudent(String token) async {
+    if(!mounted)return;
+    ++sessionGeneration;
+    api.token=token;
+    password.clear();
+    setState((){inviteCode=null;forcePassword=false;error=null;});
+    await loadProfile();
+  }
+
   Future<void> signIn() async {
     if (busy || !(form.currentState?.validate() ?? false)) return;
     final generation = ++sessionGeneration;
@@ -455,7 +464,7 @@ class _SessionPageState extends State<SessionPage> {
             label: const Text('Sou Pastor Presidente — Quero aderir', textAlign: TextAlign.center),
           ),
           TextButton(
-            onPressed: busy ? null : () => showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>StudentInviteAcceptance(request:(path,method,body)=>api.request(path,method:method,body:body))),
+            onPressed: busy ? null : () => showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>StudentInviteAcceptance(onActivated:enterActivatedStudent,request:(path,method,body)=>api.request(path,method:method,body:body))),
             child: const Text('Recebi um convite de aluno'),
           ),
           const SizedBox(height: 16),
@@ -723,7 +732,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   Widget build(BuildContext context) {
-    if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
+    if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
     if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),if(DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:StudentArea(request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
@@ -788,7 +797,8 @@ class PresidentialWelcome extends StatelessWidget {
 }
 
 class StudentInviteAcceptance extends StatefulWidget {
-  const StudentInviteAcceptance({super.key,required this.request,this.initialCode='',this.onDone});
+  const StudentInviteAcceptance({super.key,required this.request,this.initialCode='',this.onDone,this.onActivated});
+  final Future<void> Function(String)? onActivated;
   final String initialCode;
   final VoidCallback? onDone;
   final Future<Map<String,dynamic>> Function(String,String,Map<String,dynamic>?) request;
@@ -809,7 +819,15 @@ class _StudentInviteAcceptanceState extends State<StudentInviteAcceptance>{
     if(utf8.encode(password.text).length>72){setState(()=>error='A senha excede o limite permitido.');return;}
     setState((){saving=true;error=null;});
     try{
-      await widget.request('/auth/convites/aceitar','POST',{'codigo':code.text.trim(),'senha':password.text});
+      final result=await widget.request('/auth/convites/aceitar','POST',{'codigo':code.text.trim(),'senha':password.text});
+      final token=result['token'];
+      if(mounted&&token is String&&token.isNotEmpty&&widget.onActivated!=null){
+        final activate=widget.onActivated!;
+        setState(()=>saving=false);
+        if(widget.onDone==null)Navigator.pop(context);
+        await activate(token);
+        return;
+      }
       if(mounted){setState(()=>saving=false);if(widget.onDone!=null){widget.onDone!();}else{Navigator.pop(context);}ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Acesso ativado. Entre com seu CPF ou e-mail e a nova senha.')));}
     }catch(e){if(mounted)setState((){saving=false;error=e.toString();});}
   }
