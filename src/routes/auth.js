@@ -182,4 +182,24 @@ router.use((err, req, res, next) => {
   next(err);
 });
 
+
+ // Aceite de convite por código secreto de uso único, enviado ao e-mail cadastrado.
+ router.post('/convites/aceitar',async(req,res)=>{
+   const codigo=String(req.body.codigo||'').trim();
+   const senha=req.body.senha;
+   if(!/^[a-f0-9]{64}$/.test(codigo)||typeof senha!=='string'||senha.length<8||Buffer.byteLength(senha)>72)return res.status(400).json({erro:'Confira o código e a senha de 8 a 72 bytes.'});
+   const hash=require('node:crypto').createHash('sha256').update(codigo).digest('hex');
+   const ok=await require('../acompanhamento').transacao(async c=>{
+     const r=(await c.query('SELECT * FROM convites_acesso WHERE codigo_hash=$1 AND aceito_em IS NULL AND cancelado_em IS NULL AND expira_em>NOW() FOR UPDATE',[hash])).rows[0];
+     if(!r)return false;
+     const u=(await c.query('SELECT id FROM usuarios WHERE id=$1 AND nivel IN (4,5) AND NOT ativo AND LOWER(email)=$2 FOR UPDATE',[r.usuario_id,r.email])).rows[0];
+     if(!u)return false;
+     await c.query('UPDATE usuarios SET senha_hash=$2,ativo=TRUE,trocar_senha=FALSE WHERE id=$1',[u.id,await bcrypt.hash(senha,12)]);
+     await c.query('UPDATE convites_acesso SET aceito_em=NOW() WHERE id=$1',[r.id]);
+     return true;
+   });
+   if(!ok)return res.status(400).json({erro:'Convite inválido ou expirado.'});
+   res.json({ok:true});
+ });
+
 module.exports = router;
