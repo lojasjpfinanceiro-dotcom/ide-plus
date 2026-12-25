@@ -522,14 +522,12 @@ class _ClassDetailState extends State<ClassDetail>{
           }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));}
         }),
       const SizedBox(height:12),
-      const Text('O aluno poderá entrar com CPF ou e-mail cadastrado. Gere o convite e encaminhe o código para ele criar a própria senha.'),
+      const Text('Informe celular válido com DDD ou e-mail. O aluno poderá entrar com CPF ou e-mail cadastrado e criar sua própria senha pelo convite.'),
     ])),save:(b)async{invitation=await widget.request('/nivel4/alunos/${row['id']}/acesso','POST',b);}));
     if(mounted&&saved==true&&invitation?['codigo']!=null){
       final code=invitation!['codigo'].toString();
-      final rawPhone=(person['telefone']??'').toString();
-      var phone=rawPhone.replaceAll(RegExp(r'[^0-9]'),'');
-      if(!rawPhone.trim().startsWith('+')&&(phone.length==10||phone.length==11))phone='55$phone';
-      if(phone.length<10||phone.length>15||phone.startsWith('0'))phone='';
+      final phone=(invitation!['telefone']??'').toString();
+      final email=(invitation!['email']??'').toString();
       final message='Olá, ${person['nome']??'aluno'}! Você recebeu um convite para acessar o IDE+.\nAcesse https://ide-plus.onrender.com e escolha Recebi um convite de aluno.\nCódigo de acesso: $code\nVálido por 48 horas. Crie sua própria senha. Não compartilhe este código.';
       await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
         title:const Text('Convite gerado com sucesso!'),
@@ -538,14 +536,20 @@ class _ClassDetailState extends State<ClassDetail>{
           const SizedBox(height:12),
           SelectableText(code,style:const TextStyle(fontWeight:FontWeight.bold)),
           const SizedBox(height:16),
-          FilledButton.icon(icon:const Icon(Icons.chat),label:const Text('Enviar pelo WhatsApp'),onPressed:()async{
+          if(phone.isNotEmpty)FilledButton.icon(icon:const Icon(Icons.chat),label:const Text('Enviar pelo WhatsApp'),onPressed:()async{
             final uri=Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}');
             try{
               final opened=await launchUrl(uri,mode:LaunchMode.externalApplication,webOnlyWindowName:'_blank');
               if(!opened&&ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Não foi possível abrir o WhatsApp. Copie o código.')));
             }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Não foi possível abrir o WhatsApp. Copie o código.')));}
           }),
-          if(phone.isEmpty)const Text('Sem telefone válido: escolha o destinatário no WhatsApp.'),
+          if(email.isNotEmpty)FilledButton.icon(icon:const Icon(Icons.email_outlined),label:const Text('Enviar por e-mail'),onPressed:()async{
+            final uri=Uri.parse('mailto:$email?subject=${Uri.encodeComponent('Convite IDE+')}&body=${Uri.encodeComponent(message)}');
+            try{
+              final opened=await launchUrl(uri);
+              if(!opened&&ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Não foi possível abrir o e-mail. Copie o código.')));
+            }catch(e){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Não foi possível abrir o e-mail. Copie o código.')));}
+          }),
           OutlinedButton.icon(icon:const Icon(Icons.copy),label:const Text('Copiar código'),onPressed:()async{
             await Clipboard.setData(ClipboardData(text:code));
             if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Código copiado.')));
