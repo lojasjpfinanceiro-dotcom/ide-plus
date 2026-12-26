@@ -639,7 +639,7 @@ class _SessionPageState extends State<SessionPage> {
     try{
       final rows=await control.readList('/auth/niveis/usuarios');
       if(!mounted||api.token!=before)return;
-      final selected=await showDialog<String>(context:context,builder:(_)=>LocalManagerPicker(rows:rows,initialLevel:level,currentUser:delegated?profile?['id']?.toString():null));
+      final selected=await showDialog<String>(context:context,builder:(_)=>LocalManagerPicker(rows:rows,initialLevel:level,currentUser:delegated ? (profile?['id']?.toString()) : null));
       if(!mounted||api.token!=before||selected==null)return;
       attemptedSwitch=true;
       final result=await control.request('/auth/delegar',method:'POST',body:{'usuario_id':selected,if(priorId!=null)'delegacao_anterior':priorId});
@@ -817,11 +817,13 @@ class _SessionPageState extends State<SessionPage> {
     if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
     if (profile == null) return loginScreen();
     if (forcePassword) return passwordScreen();
-    if(level==5)return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[
+    if(level==5){
+      return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[
       if(!delegated)IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),
       if(!delegated&&DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),
       IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:delegated?'Voltar à presidência':'Sair'),
     ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
+    }
     return dashboard();
   }
 }
