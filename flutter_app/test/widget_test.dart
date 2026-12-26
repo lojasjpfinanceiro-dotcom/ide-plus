@@ -59,6 +59,13 @@ void main() {
     api.client.close();
   },skip:const String.fromEnvironment('IDE_API_URL').isEmpty);
 
+  test('Rejeita dados com identidade efetiva de outro perfil',()async{
+    final api=IdeApi(client:MockClient((request)async=>http.Response('{"turmas":[]}',200,headers:{'x-ide-usuario':'99'})));
+    api.token='sessao-professor';
+    api.bindIdentity('40');
+    await expectLater(api.request('/nivel4/turmas'),throwsA(isA<ApiFailure>()));
+    api.client.close();
+  },skip:const String.fromEnvironment('IDE_API_URL').isEmpty);
   test('Resposta de sessão anterior não é usada depois de sair', () async {
     final started=Completer<void>();
     final pending=Completer<http.Response>();

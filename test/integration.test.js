@@ -18,7 +18,7 @@ async function api(path,user,method='GET',body){
 }
 async function apiToken(path,token,method='GET',body){
   const r=await fetch(base+'/api'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  return {status:r.status,data:await r.json()};
+  return {status:r.status,data:await r.json(),effective:r.headers.get('x-ide-usuario')};
 }
 before(async()=>{
   await db.query(fs.readFileSync('db/schema.sql','utf8'));
@@ -213,9 +213,17 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const aluno=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,5,$2,'Aluno prova','aluno-prova@fixture.invalid',$3)",[fixture.d,fixture.city,hash]);
   await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[aluno,enrolled.data.id]);
   await db.query("UPDATE turmas SET status='ATIVA' WHERE id=$1",[t.data.id]);
+  const duplicateTeacher=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) SELECT denominacao_id,nivel,cidade_id,nome,'professor-homonimo@fixture.invalid',senha_hash FROM usuarios WHERE id=$1",[teacher]);
   const options=await api('/auth/niveis/usuarios',p);
   assert.equal(options.status,200);assert.ok([local,fixture.coordinator,teacher,aluno].every(id=>options.data.some(u=>String(u.id)===String(id))));
   assert.ok(!options.data.some(u=>String(u.id)===String(other)));
+  const linked=options.data.find(u=>String(u.id)===String(teacher));
+  const homonym=options.data.find(u=>String(u.id)===String(duplicateTeacher));
+  assert.equal(linked.nome,homonym.nome);assert.equal(linked.registros,1);assert.equal(linked.matriculas_ativas,1);
+  assert.equal(homonym.registros,0);
+  assert.ok(linked.nomes_turmas.includes('Turma de teste'));
+  assert.equal(options.data.find(u=>String(u.id)===String(aluno)).registros,1);
+  await db.query('DELETE FROM usuarios WHERE id=$1',[duplicateTeacher]);
   assert.equal((await api('/auth/niveis/usuarios',teacher)).status,403);
   const foreignScope=(await db.query('SELECT denominacao_id,cidade_id FROM usuarios WHERE id=$1',[other])).rows[0];
   const foreignTeacher=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,4,$2,'Professor externo','professor-externo@fixture.invalid',$3)",[foreignScope.denominacao_id,foreignScope.cidade_id,hash]);
@@ -228,16 +236,36 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
     assert.equal(profile.status,200,JSON.stringify(profile.data));
     assert.equal(String(profile.data.id),String(target));
     assert.equal(String(profile.data.delegacao.presidente_id),String(p));
+    assert.equal(profile.effective,String(target));
+    const directProfile=(await api('/auth/me',target)).data;
+    for(const key of ['id','nivel','nome','denominacao_id','cidade_id','cargo_id','permissoes'])assert.deepEqual(profile.data[key],directProfile[key],key);
     return {token:delegated.data.token,id:profile.data.delegacao.id,level:profile.data.nivel};
   };
+  const equalData=async(target,mode,paths)=>{
+    for(const path of paths){
+      const real=await api(path,target);
+      const acting=await apiToken(path,mode.token);
+      assert.equal(real.status,200,path);
+      assert.equal(acting.status,200,path);
+      assert.equal(acting.effective,String(target),path);
+      assert.deepEqual(acting.data,real.data,path);
+    }
+  };
+  const pastoralPaths=['/painel/resumo?compacto=1','/pessoas','/discipulado/curriculos','/nivel4/turmas','/nivel4/professor/painel'];
   const localMode=await selectAs(local);assert.equal(localMode.level,2);
+  await equalData(local,localMode,[...pastoralPaths,'/config/limpeza/solicitacoes','/config/limpeza/pendencias']);
   assert.equal((await apiToken('/pessoas/'+fixture.another,localMode.token)).status,404);
   const coordinatorMode=await selectAs(fixture.coordinator,localMode.id);assert.equal(coordinatorMode.level,3);
+  await equalData(fixture.coordinator,coordinatorMode,pastoralPaths);
   assert.equal((await apiToken('/auth/me',localMode.token)).status,403);
   const teacherMode=await selectAs(teacher,coordinatorMode.id);assert.equal(teacherMode.level,4);
   assert.equal((await apiToken('/auth/niveis/usuarios',teacherMode.token)).status,403);
   const schedule=await apiToken(tp+'/aulas',teacherMode.token,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today,tipo_aula:'HIBRIDA',link_live:'https://meet.google.com/teste',fonte_conteudo:'TEXTO',conteudo_aula:'Texto original do professor'});
   assert.equal(schedule.status,201,JSON.stringify(schedule.data));
+  await equalData(teacher,teacherMode,pastoralPaths);
+  const actualTeacher=await apiToken(tp+'/aulas',teacherMode.token);
+  assert.ok(actualTeacher.data.aulas.some(a=>String(a.id)===String(schedule.data.id)));
+  await equalData(teacher,teacherMode,[tp+'/aulas',tp+'/alunos']);
   const ap='/nivel4/aulas/'+schedule.data.id;
   assert.equal((await api(ap+'/chamada',other,'POST',{presencas:[{inscricao_id:enrolled.data.id,presente:true}]})).status,404);
   assert.equal(schedule.data.fonte_conteudo,'TEXTO');
@@ -258,6 +286,9 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await apiToken('/auth/me',alunoMode.token,'PUT',{telefone:'999'})).status,403);
   const join='/nivel4/aluno/me/aulas/'+schedule.data.id+'/participar';
   assert.equal((await apiToken(join,alunoMode.token,'POST',{matricula_id:enrolled.data.id})).status,200);
+  await equalData(aluno,alunoMode,['/nivel4/aluno/me','/nivel4/aluno/me/avisos','/nivel4/comunicados']);
+  const actualStudent=(await apiToken('/nivel4/aluno/me',alunoMode.token)).data;
+  assert.equal(actualStudent.aulas.find(a=>String(a.id)===String(schedule.data.id)).presente,true);
   const audit=await db.query('SELECT presidente_id,gestor_id,rota FROM ide_delegacao_auditoria WHERE delegacao_id=ANY($1::uuid[]) ORDER BY id',[[teacherMode.id,alunoMode.id]]);
   assert.ok(audit.rows.some(x=>String(x.presidente_id)===String(p)&&String(x.gestor_id)===String(teacher)&&x.rota.endsWith('/aulas')));
   assert.ok(audit.rows.some(x=>String(x.presidente_id)===String(p)&&String(x.gestor_id)===String(aluno)&&x.rota.endsWith('/participar')));

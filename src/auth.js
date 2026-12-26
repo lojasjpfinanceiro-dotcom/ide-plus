@@ -24,6 +24,11 @@ const SQL_DO_CARGO = `(COALESCE(cg.ativo, FALSE) AND COALESCE(aj.ativo, TRUE) AN
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 const consultaAuth = (text,values) => db.query({text,values,query_timeout:12000});
 
+// A mesma projeção de identidade é usada no login direto e no acesso delegado.
+const identidadeSQL=`SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha, u.sessao_versao,
+            d.status AS denominacao_status
+       FROM usuarios u LEFT JOIN denominacoes d ON d.id=u.denominacao_id`;
+
 function gerarToken(usuario) {
   return jwt.sign({ id: usuario.id, sv: usuario.sessao_versao || 0 }, SEGREDO(), { expiresIn: '12h' });
 }
@@ -37,10 +42,7 @@ async function autenticar(req, res, next) {
   catch { return res.status(401).json({ erro: 'Sessão expirada. Entre novamente.' }); }
 
   const { rows } = await consultaAuth(
-    `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.denominacao_id, u.cidade_id, u.cargo_id, u.ativo, u.trocar_senha, u.sessao_versao,
-            d.status AS denominacao_status
-       FROM usuarios u LEFT JOIN denominacoes d ON d.id = u.denominacao_id
-      WHERE u.id = $1`, [dados.id]);
+    identidadeSQL+' WHERE u.id=$1', [dados.id]);
   let u = rows[0];
   if (!u || !u.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
   if ((u.nivel===0||u.nivel===1) && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
@@ -55,15 +57,12 @@ async function autenticar(req, res, next) {
       return res.status(403).json({erro:'Delegação não autorizada.'});
     const ator = u;
     const alvo = (await consultaAuth(
-      `SELECT g.id,g.nivel,g.nome,g.email,g.telefone,g.denominacao_id,g.cidade_id,g.cargo_id,g.ativo,g.trocar_senha,g.sessao_versao,
-        $2::text AS denominacao_status
-       
-       FROM ide_delegacoes s JOIN usuarios g ON g.id=s.gestor_id
-       JOIN cidades c ON c.id=g.cidade_id AND c.denominacao_id=g.denominacao_id
-       WHERE s.id=$1 AND s.presidente_id=$3 AND s.denominacao_id=$4 AND s.encerrado_em IS NULL AND s.expira_em>NOW()
-       AND g.denominacao_id=$4 AND g.cidade_id=s.cidade_id AND g.nivel=s.nivel_alvo AND g.nivel BETWEEN 2 AND 5
-       AND g.ativo AND NOT g.trocar_senha AND (g.nivel<>2 OR g.criado_por=$3 OR c.responsavel_id=g.id)`,
-      [dados.delegacao,ator.denominacao_status,ator.id,ator.denominacao_id])).rows[0];
+      identidadeSQL+` JOIN ide_delegacoes s ON s.gestor_id=u.id
+       JOIN cidades c ON c.id=u.cidade_id AND c.denominacao_id=u.denominacao_id
+       WHERE s.id=$1 AND s.presidente_id=$2 AND s.denominacao_id=$3 AND s.encerrado_em IS NULL AND s.expira_em>NOW()
+       AND u.denominacao_id=$3 AND u.cidade_id=s.cidade_id AND u.nivel=s.nivel_alvo AND u.nivel BETWEEN 2 AND 5
+       AND d.status='ATIVO' AND u.ativo AND NOT u.trocar_senha AND (u.nivel<>2 OR u.criado_por=$2 OR c.responsavel_id=u.id)`,
+      [dados.delegacao,ator.id,ator.denominacao_id])).rows[0];
     if(!alvo) return res.status(403).json({erro:'Modo de atuação expirado ou indisponível. Volte à presidência.'});
     if ((caminho==='/api/auth/me' && req.method!=='GET') || caminho.startsWith('/api/nivel4/push/') || (caminho.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/encerrar-delegacao'].includes(caminho)))
       return res.status(403).json({erro:'Esta ação não está disponível no modo de atuação.'});
@@ -76,6 +75,11 @@ async function autenticar(req, res, next) {
     u={...alvo,delegacao:{id:dados.delegacao,presidente_id:ator.id,presidente_nome:ator.nome}};
   }
 
+  // Identidade efetiva confirmada pelo servidor: o cliente não deve aceitar
+  // dados pertencentes a outro perfil, incluindo respostas de uma sessão anterior.
+  res.set('X-IDE-Usuario',String(u.id));
+  res.set('X-IDE-Nivel',String(u.nivel));
+  res.set('Cache-Control','no-store');
   // Senha provisória: antes de qualquer coisa, a pessoa precisa criar a própria senha
   if (u.trocar_senha && !/^\/api\/auth\/me\/?$/.test(req.originalUrl.split('?')[0])) {
     return res.status(403).json({ erro: 'Crie a sua senha para continuar.', trocar_senha: true });

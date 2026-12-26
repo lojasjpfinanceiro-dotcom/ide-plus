@@ -203,10 +203,12 @@ class _StudyPageState extends State<StudyPage>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
       const Text('Da conversão ao batismo • ensino e acompanhamento'),
+      Text("${widget.profile['nome']??''} · conta #${widget.profile['id']??'—'} · ${widget.profile['cidade']??''}",style:theme.textTheme.bodySmall),
       const SizedBox(height:16),
       if(section!=0) Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>section=0),icon:const Icon(Icons.arrow_back),label:const Text('Voltar à jornada'))),
       const SizedBox(height:12),
       if(loading)const LinearProgressIndicator(),
+      if(!loading&&error==null&&classes.isEmpty&&section==0)const Padding(padding:EdgeInsets.only(bottom:8),child:Text('A consulta não encontrou turmas vinculadas a esta conta. Confira a identificação acima.',style:TextStyle(color:Color(0xFF9A4C08),fontWeight:FontWeight.w600))),
       if(error!=null)...[Text(error!,style:TextStyle(color:theme.colorScheme.error)),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
       if(!loading&&error==null)...[
         if(section==0)...[

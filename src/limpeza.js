@@ -105,8 +105,8 @@ async function executar(u,b){
  await c.query('COMMIT');signal(u);return {ok:true,modalidade:m,contagem:atual};
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
-function acessoSolicitacoes(u){
- if(![1,2].includes(u.nivel)||u.delegacao||u.trocar_senha||!u.denominacao_id)throw erro(403,'Acesso indisponível.');
+function acessoSolicitacoes(u,leitura=false){
+ if(![1,2].includes(u.nivel)||(!leitura&&u.delegacao)||u.trocar_senha||!u.denominacao_id)throw erro(403,'Acesso indisponível.');
 }
 async function solicitarCidade(u,motivo){
  acessoSolicitacoes(u);if(u.nivel!==2)throw erro(403,'Exclusivo do pastor local.');
@@ -126,7 +126,7 @@ async function solicitarCidade(u,motivo){
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 async function listarSolicitacoes(u){
- acessoSolicitacoes(u);
+ acessoSolicitacoes(u,true);
  const {rows}=await db.query(`SELECT s.id,s.motivo,s.contagem,s.criado_em,s.decidido_em,s.estado,c.nome AS cidade,g.nome AS pastor,
  s.visualizado_em,s.ciente_em,s.desistido_em,s.executado_em, CASE WHEN s.desistido_em IS NOT NULL THEN 'CANCELADA' WHEN s.executado_em IS NOT NULL THEN 'EXECUTADA' WHEN s.estado='AUTORIZADA' AND a.solicitacao_id=s.id AND a.usado_em IS NOT NULL THEN 'EXECUTADA'
  WHEN s.estado='AUTORIZADA' AND (a.solicitacao_id IS DISTINCT FROM s.id OR a.expira_em<=NOW()) THEN 'EXPIRADA'
@@ -186,7 +186,7 @@ async function marcarSolicitacao(u,id,acao){
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 async function contarPendencias(u){
- acessoSolicitacoes(u);
+ acessoSolicitacoes(u,true);
  const {rows}=await db.query(`SELECT count(*)::int AS n FROM ide_limpeza_solicitacoes s
  JOIN cidades c ON c.id=s.cidade_id AND c.denominacao_id=s.denominacao_id AND c.responsavel_id=s.pastor_id
  JOIN usuarios g ON g.id=s.pastor_id AND g.denominacao_id=s.denominacao_id AND g.ativo AND g.nivel=2
@@ -195,7 +195,7 @@ async function contarPendencias(u){
  return {pendentes:rows[0].n};
 }
 async function acompanhar(u,cursor,res){
- acessoSolicitacoes(u);
+ acessoSolicitacoes(u,true);
  const key=String(u.denominacao_id);
  let wake, timer, closed=false, dirty=false;
  const notify=()=>{dirty=true;if(wake)wake();};

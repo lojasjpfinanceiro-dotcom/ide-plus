@@ -115,7 +115,33 @@ router.get('/gestores-locais',autenticar,async(req,res)=>{
 });
 router.get('/niveis/usuarios',autenticar,async(req,res)=>{
   if(req.usuario.nivel!==1||req.usuario.delegacao||req.usuario.trocar_senha)return res.status(403).json({erro:'Exclusivo da presidência.'});
-  res.json((await consultaLogin(niveisSQL+' ORDER BY g.nivel,c.nome,g.nome,g.id',[req.usuario.denominacao_id,req.usuario.id])).rows);
+  // Mostra a conta exata e os vínculos existentes antes da alteração de nível.
+  // O escopo de turmas replica /nivel4/turmas: cidade para 2/3, titular/auxiliar para 4.
+  const {rows}=await consultaLogin(`WITH alvos AS (${niveisSQL})
+    SELECT a.*,RIGHT(NULLIF(u.cpf,''),4) AS cpf_final,
+      CASE WHEN u.email IS NULL THEN NULL ELSE LEFT(split_part(u.email,'@',1),3)||'…@'||split_part(u.email,'@',2) END AS email_identificacao,
+      CASE WHEN a.nivel=5 THEN COALESCE(al.registros,0) ELSE COALESCE(tr.registros,0) END AS registros,
+      CASE WHEN a.nivel=5 THEN COALESCE(al.registros,0) ELSE COALESCE(tr.matriculas,0) END AS matriculas_ativas,
+      COALESCE(tr.aulas,0) AS aulas_agendadas,
+      CASE WHEN a.nivel=5 THEN al.nomes ELSE tr.nomes END AS nomes_turmas
+    FROM alvos a JOIN usuarios u ON u.id=a.id
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int registros,
+        COALESCE(SUM((SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status IN ('ATIVO','INSCRITO'))),0)::int matriculas,
+        COALESCE(SUM((SELECT COUNT(*) FROM aulas_ministradas am WHERE am.turma_id=t.id)),0)::int aulas,
+        (array_agg(t.nome ORDER BY t.nome,t.id))[1:3] nomes
+      FROM turmas t
+      WHERE t.denominacao_id=$1 AND t.cidade_id=a.cidade_id AND t.status NOT IN ('CONCLUIDA','CANCELADA')
+        AND (a.nivel IN (2,3) OR a.nivel=4 AND (t.professor_id=a.id OR t.co_professor_id=a.id))
+    ) tr ON a.nivel BETWEEN 2 AND 4
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int registros,(array_agg(t.nome ORDER BY t.nome,t.id))[1:3] nomes
+      FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
+      WHERE i.usuario_aluno_id=a.id AND t.denominacao_id=$1 AND t.cidade_id=a.cidade_id
+        AND p.denominacao_id=$1 AND p.cidade_id=t.cidade_id AND i.status IN ('INSCRITO','ATIVO')
+    ) al ON a.nivel=5
+    ORDER BY a.nivel,a.cidade,a.nome,a.id`,[req.usuario.denominacao_id,req.usuario.id]);
+  res.json(rows);
 });
 router.post('/delegar',autenticar,async(req,res)=>{
   const u=req.usuario;

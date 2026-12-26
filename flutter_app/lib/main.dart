@@ -44,7 +44,11 @@ class ApiFailure implements Exception {
 class IdeApi {
   IdeApi({http.Client? client}) : client = client ?? http.Client();
   final http.Client client;
-  String? token;
+  String? _token;
+  String? _effectiveUserId;
+  String? get token=>_token;
+  set token(String? value){if(_token!=value){_effectiveUserId=null;}_token=value;}
+  void bindIdentity(dynamic id){_effectiveUserId=id?.toString();}
   Future<bool>? _loginWarmup;
   DateTime? _loginReadyAt,_loginCheckAt;
 
@@ -162,6 +166,13 @@ class IdeApi {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ApiFailure(decoded is Map ? (decoded['erro']?.toString() ?? 'Falha na solicitação.') : 'Falha na solicitação.', response.statusCode);
       }
+      final actual=response.headers['x-ide-usuario'];
+      if(actual!=null&&_effectiveUserId!=null&&actual!=_effectiveUserId){
+        throw const ApiFailure('Resposta de outro perfil rejeitada. Atualize a sessão.',409);
+      }
+      if(path=='/auth/me'&&method=='GET'&&decoded is Map&&actual!=null&&decoded['id'].toString()!=actual){
+        throw const ApiFailure('Identidade divergente na sessão.',409);
+      }
       return decoded;
     } on TimeoutException {
       if(path=='/auth/login'||path=='/auth/pronto'||path=='/auth/me'&&method=='GET'){
@@ -241,14 +252,14 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> waitApprovalRetry(){final wait=Completer<void>();approvalRetryWait=wait;approvalRetry=Timer(const Duration(seconds:3),(){approvalRetry=null;approvalRetryWait=null;if(!wait.isCompleted)wait.complete();});return wait.future;}
   final approvalUpdates=ValueNotifier<List<Map<String,dynamic>>>([]);
   Future<void> refreshApprovals()async{
-    if(!mounted||profile==null||delegated||forcePassword||![1,2].contains(level))return;
+    if(!mounted||profile==null||forcePassword||![1,2].contains(level))return;
     final session=api.token;
     try{final r=await api.request('/config/limpeza/pendencias');final n=await congregationPending();if(mounted&&api.token==session)setState(()=>approvalCount=(int.tryParse(r['pendentes'].toString())??0)+n);}catch(_){}
   }
   Future<int> congregationPending()async{try{final r=await api.request('/estrutura/solicitacoes-congregacoes/pendencias');return int.tryParse(r['pendentes'].toString())??0;}catch(_){return 0;}}
   void startApprovalPolling(){
     final generation=++approvalGeneration;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
-    if(profile==null||delegated||forcePassword||![1,2].contains(level))return;
+    if(profile==null||forcePassword||![1,2].contains(level))return;
     unawaited(watchApprovals(generation,api.token));
   }
   Future<void> watchApprovals(int generation,String? session)async{
@@ -369,6 +380,7 @@ class _SessionPageState extends State<SessionPage> {
         data=await api.request('/auth/me');
       }
       if (!mounted || api.token != session) return;
+      api.bindIdentity(data['id']);
       setState(() {
         profile = data;
         forcePassword = data['trocar_senha'] == true;
@@ -648,12 +660,30 @@ class _SessionPageState extends State<SessionPage> {
       if(token is! String||token.isEmpty)throw const ApiFailure('Sessão de atuação não retornada.');
       candidate=IdeApi(client:api.client)..token=token;
       final local=await candidate.request('/auth/me');
+      candidate.bindIdentity(local['id']);
       if(!mounted||api.token!=before)return;
       if(local['delegacao']==null||local['id'].toString()!=selected||![2,3,4,5].contains(userLevel(local['nivel'])))throw const ApiFailure('Contexto de atuação inválido.');
+      final selectedRow=rows.firstWhere((r)=>r['id'].toString()==selected);
+      if(userLevel(selectedRow['nivel'])!=userLevel(local['nivel'])||selectedRow['cidade_id']!=null&&selectedRow['cidade_id'].toString()!=local['cidade_id'].toString()){
+        throw const ApiFailure('O vínculo do perfil foi alterado. Selecione novamente.');
+      }
+      // Se a seleção indica vínculos reais, confirme que a sessão desse mesmo
+      // usuário consegue acessar os registros antes de abrir a tela.
+      final expected=int.tryParse(selectedRow['registros']?.toString()??'')??0;
+      if(expected>0){
+        final student=userLevel(local['nivel'])==5;
+        final path=student?'/nivel4/aluno/me':'/nivel4/turmas';
+        final key=student?'matriculas':'turmas';
+        var actual=studyRows((await candidate.request(path))[key]);
+        if(actual.isEmpty){actual=studyRows((await candidate.request(path))[key]);}
+        if(actual.isEmpty)throw const ApiFailure('Os vínculos reais do perfil não foram carregados. Confira novamente antes de atuar.');
+      }
+      if(!mounted||api.token!=before)return;
       stopOffline();
       ++sessionGeneration;
       presidentToken=original;
       api.token=token;
+      api.bindIdentity(local['id']);
       setState((){profile=local;forcePassword=false;error=null;resetContextViews();});
       startApprovalPolling();
       unawaited(loadSummary());
@@ -670,7 +700,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget? delegatedBanner()=>!delegated?null:SafeArea(child:Material(color:const Color(0xFFFFE0B2),child:Padding(
     padding:const EdgeInsets.fromLTRB(12,8,12,6),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Nível $level · ${actingRole(level)}',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF7A4300))),
-      Text('${profile?['nome']??''} · ${profile?['cidade']??''} · Presidência em atuação',maxLines:2,overflow:TextOverflow.ellipsis),
+      Text('${profile?['nome']??''} · conta #${profile?['id']??''} · ${profile?['cidade']??''} · Presidência em atuação',maxLines:2,overflow:TextOverflow.ellipsis),
       Wrap(alignment:WrapAlignment.end,spacing:8,children:[
         OutlinedButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Trocar nível')),
         TextButton.icon(onPressed:switchingContext?null:returnToPresident,icon:const Icon(Icons.home_outlined),label:const Text('Presidente (1)')),
@@ -732,7 +762,7 @@ class _SessionPageState extends State<SessionPage> {
     if(level>=1&&level<=4)menuSection('Administração'),
     if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('cadastros-auxiliares'),leading: const Icon(Icons.list_alt_outlined), title: newsTitle('Cadastros auxiliares','cadastros-auxiliares'), selected: settingsMode&&auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=true; }); }),
-    if (level >= 1 && level <= 4 && !delegated) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
+    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('configuracoes'),leading: const Icon(Icons.settings_outlined), title: newsTitle('Configurações','configuracoes'), selected: settingsMode&&!auxiliaryMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { resetContextViews(); settingsMode=true; auxiliaryMode=false; }); }),
   ])));
 
@@ -751,7 +781,7 @@ class _SessionPageState extends State<SessionPage> {
       appBar: AppBar(toolbarHeight:52,titleSpacing:8,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:Colors.white),title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Usuários e equipes' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início',maxLines:1,overflow:TextOverflow.ellipsis), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if(offlinePeople!=null)IconButton(tooltip:offlinePeople!.online?'Cadastros pendentes: ${offlinePeople!.pending}':'Sem conexão · ${offlinePeople!.pending} cadastros pendentes',onPressed:()=>offlinePeople?.sync(),icon:Badge(isLabelVisible:offlinePeople!.pending>0,label:Text('${offlinePeople!.pending}'),child:Icon(offlinePeople!.online?Icons.cloud_upload_outlined:Icons.cloud_off_outlined))),
         if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
-        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:Badge(isLabelVisible:!delegated&&approvalCount>0,label:Text('$approvalCount'),child:Icon(approvalCount>0&&!delegated?Icons.notifications_active:Icons.notifications_none))),
+        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:Badge(isLabelVisible:approvalCount>0,label:Text('$approvalCount'),child:Icon(approvalCount>0?Icons.notifications_active:Icons.notifications_none))),
         if(peopleMode||usersMode||rolesMode||structureMode||studyMode||campaignsMode||reportsMode||settingsMode||profileMode||followMode||vendorMode||agendaMode)IconButton(tooltip:'Início',onPressed:openHome,icon:const Icon(Icons.home_outlined)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
@@ -775,7 +805,7 @@ class _SessionPageState extends State<SessionPage> {
                 profileShortcut(size:44),const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text('Olá, ${profile?['nome'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy),maxLines:2,overflow:TextOverflow.ellipsis),
-                  Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+                  Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]} · conta #${profile?['id']??''}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
                   Text([profile?['denominacao'],profile?['cidade']].where((x)=>x!=null&&x.toString().isNotEmpty).join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
                 ])),
               ]),
@@ -824,7 +854,7 @@ class _SessionPageState extends State<SessionPage> {
       IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:delegated?'Voltar à presidência':'Sair'),
     ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     }
-    return dashboard();
+    return KeyedSubtree(key:ValueKey('perfil-$sessionGeneration-${profile?['id']}-${profile?['cidade_id']}'),child:dashboard());
   }
 }
 
@@ -843,7 +873,7 @@ class _LocalManagerPickerState extends State<LocalManagerPicker>{
   static const colors={2:Color(0xFF175DA8),3:Color(0xFF087C83),4:Color(0xFF6542A6),5:Color(0xFF176B42)};
   @override
   Widget build(BuildContext context){
-    final list=widget.rows.where((r)=>userLevel(r['nivel'])==selectedLevel&&[r['nome'],r['cidade'],r['estado']].any((v)=>v.toString().toLowerCase().contains(query))).toList();
+    final list=widget.rows.where((r)=>userLevel(r['nivel'])==selectedLevel&&[r['nome'],r['cidade'],r['estado'],r['id'],r['cpf_final'],r['email_identificacao'],r['nomes_turmas']].any((v)=>v.toString().toLowerCase().contains(query))).toList();
     return AlertDialog(title:const Text('Alternar níveis do IDE+'),content:SizedBox(width:480,height:(MediaQuery.sizeOf(context).height*.55).clamp(200.0,500.0).toDouble(),child:ListView(children:[
       const Text('Escolha um perfil ativo da sua denominação. Sua sessão de presidente será preservada.'),
       const SizedBox(height:8),
@@ -857,13 +887,18 @@ class _LocalManagerPickerState extends State<LocalManagerPicker>{
         ),
       ]),
       const SizedBox(height:8),
-      TextField(decoration:const InputDecoration(labelText:'Buscar nome ou cidade',prefixIcon:Icon(Icons.search)),onChanged:(v)=>setState(()=>query=v.trim().toLowerCase())),
+      TextField(decoration:const InputDecoration(labelText:'Buscar nome, cidade ou conta',prefixIcon:Icon(Icons.search)),onChanged:(v)=>setState(()=>query=v.trim().toLowerCase())),
       const SizedBox(height:8),
       if(list.isEmpty)Padding(padding:const EdgeInsets.all(8),child:Text('Nenhum usuário ativo no nível $selectedLevel. Cadastre e ative a conta antes de testar.')),
       for(final r in list) ...[
         ListTile(
           leading:CircleAvatar(backgroundColor:colors[selectedLevel],foregroundColor:Colors.white,child:Text('$selectedLevel')),
-          title:Text(r['nome'].toString()),subtitle:Text("${r['cidade']} · ${r['estado']}"),
+          title:Text(r['nome'].toString()),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+            Text("${r['cidade']} · ${r['estado']} · conta #${r['id']}"),
+            if(r['cpf_final']!=null||r['email_identificacao']!=null)Text([if(r['cpf_final']!=null)'CPF final ${r['cpf_final']}',if(r['email_identificacao']!=null)r['email_identificacao']].join(' · ')),
+            if(r['registros']!=null)Text(selectedLevel==5?'${r['registros']} matrícula(s) ativa(s)':'${r['registros']} turma(s) · ${r['matriculas_ativas']??0} matrícula(s) · ${r['aulas_agendadas']??0} aula(s)',style:TextStyle(color:colors[selectedLevel],fontWeight:FontWeight.w600)),
+            if(r['nomes_turmas'] is List&&(r['nomes_turmas'] as List).isNotEmpty)Text((r['nomes_turmas'] as List).join(', '),maxLines:2,overflow:TextOverflow.ellipsis),
+          ]),
           enabled:r['id'].toString()!=widget.currentUser,
           trailing:r['id'].toString()==widget.currentUser?const Icon(Icons.check_circle,color:Colors.green):const Icon(Icons.chevron_right),
           onTap:r['id'].toString()==widget.currentUser?null:()=>Navigator.pop(context,r['id'].toString()),

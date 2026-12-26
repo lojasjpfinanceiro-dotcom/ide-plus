@@ -24,8 +24,8 @@ void main(){
         case '/api/auth/niveis/usuarios':
           expect(token,'Bearer presidente');
           result=[
-            {'id':'40','nivel':4,'nome':'Professor teste','cidade':'Recife','estado':'PE'},
-            {'id':'50','nivel':5,'nome':'Aluno teste','cidade':'Recife','estado':'PE'},
+            {'id':'40','nivel':4,'nome':'Professor teste','cidade':'Recife','estado':'PE','registros':1,'matriculas_ativas':5,'aulas_agendadas':2,'nomes_turmas':['Turma A']},
+            {'id':'50','nivel':5,'nome':'Aluno teste','cidade':'Recife','estado':'PE','registros':1,'nomes_turmas':['Turma A']},
           ];
         case '/api/auth/delegar':
           expect(token,'Bearer presidente');
@@ -45,9 +45,12 @@ void main(){
             if(level!=1)'delegacao':{'id':level==4?'d4':'d5','presidente_id':'10'}};
         case '/api/painel/resumo':
           result={'funil':{'convertidos':1,'discipulados':0,'batizados':0,'afastados':0}};
+        case '/api/nivel4/turmas':
+          expect(token,'Bearer professor');
+          result={'turmas':[{'id':'1','nome':'Turma A'}]};
         case '/api/nivel4/aluno/me':
           expect(token,'Bearer aluno');
-          result={'matriculas':[],'aulas':[],'materiais':[]};
+          result={'matriculas':[{'id':'1','turma':'Turma A','status':'ATIVO','curriculo':'Teste','professor':'Professor teste','presencas':0,'aulas_confirmadas':0}],'aulas':[],'materiais':[]};
         case '/api/nivel4/comunicados':result={'nao_lidos':0};
         case '/api/auth/encerrar-delegacao':
           expect(token,'Bearer aluno');
@@ -68,6 +71,7 @@ void main(){
     await tester.tap(find.text('4 · Professor'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Professor teste'));
+    expect(find.text('1 turma(s) · 5 matrícula(s) · 2 aula(s)'),findsOneWidget);
     await tester.tap(find.text('Professor teste'));
     await tester.pumpAndSettle();
     expect(find.text('Nível 4 · Professor'),findsOneWidget);
