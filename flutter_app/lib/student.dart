@@ -48,18 +48,32 @@ class _StudentAreaState extends State<StudentArea>{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  String dataBr(dynamic value){
+    final raw=value?.toString()??'';
+    final m=RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw);
+    return m==null?studyDate(value):'${m[3]}/${m[2]}/${m[1]}';
+  }
+  String horaBr(dynamic value){
+    final raw=value?.toString()??'';
+    return raw.length>=5?raw.substring(0,5):'Horário a confirmar';
+  }
   Future<void> participar(Map<String,dynamic> aula)async{
     final url=safeMaterialUrl(aula['link_live']?.toString()??'');
-    if(url==null)return;
-    if(aula['tipo_aula']=='HIBRIDA'){
-      try{
-        await widget.request('/nivel4/aluno/me/aulas/${aula['id']}/participar','POST',{'matricula_id':aula['matricula_id']});
-        if(!mounted)return;
-        setState(()=>aula['presente']=true);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Presença registrada automaticamente.')));
-      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;}
-    }
-    await open(url);
+    if(url==null||aula['status_live']!='EM_ANDAMENTO')return;
+    try{
+      if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir a videochamada.');
+      if(!mounted||aula['tipo_aula']!='HIBRIDA'||aula['presente']==true)return;
+      final entrou=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Confirme sua participação'),
+        content:const Text('Confirme somente depois de entrar efetivamente na videochamada.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Ainda não entrei')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Entrei na aula'))]));
+      if(entrou!=true||!mounted)return;
+      await widget.request('/nivel4/aluno/me/aulas/${aula['id']}/participar','POST',{'matricula_id':aula['matricula_id']});
+      if(!mounted)return;
+      setState(()=>aula['presente']=true);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Presença registrada.')));
+      await load();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
   Future<void> notices()async{
     final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request));
@@ -104,17 +118,18 @@ class _StudentAreaState extends State<StudentArea>{
             Text("Nota: ${r['nota_prova']??'Não disponível'}"),
             OutlinedButton.icon(onPressed:()=>assessment(r),icon:const Icon(Icons.quiz_outlined),label:const Text('Minha avaliação digital')),
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
-            for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&x['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])&&['ONLINE','HIBRIDA'].contains(x['tipo_aula'])&&safeMaterialUrl(x['link_live']?.toString()??'')!=null))
+            for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&['INSCRITO','ATIVO'].contains(r['status'])&&['ONLINE','HIBRIDA'].contains(x['tipo_aula'])&&safeMaterialUrl(x['link_live']?.toString()??'')!=null))
               Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 Text(a['titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),
-                Text("${studyDate(a['data_aula'])} · ${a['hora_inicio']??'Horário a confirmar'} · ${a['tipo_aula']=='HIBRIDA'?'Híbrida':'On-line'}"),
+                Text("${dataBr(a['data_aula'])} · ${horaBr(a['hora_inicio'])} · ${a['tipo_aula']=='HIBRIDA'?'Híbrida':'On-line'}"),
                 if(a['local']!=null&&a['local'].toString().isNotEmpty)Text("Local: ${a['local']}"),
-                FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>participar(a),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
-                Text(a['tipo_aula']=='HIBRIDA'?(a['presente']==true?'Presença registrada.':'Ao entrar, sua presença será registrada automaticamente.'):'O professor registra a chamada.'),
+                if(a['status_live']=='EM_ANDAMENTO')FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>participar(a),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
+                Text(switch(a['status_live']){'EM_ANDAMENTO'=>'Aula em andamento','AGENDADA'=>'Aula agendada','ENCERRADA'=>'Aula encerrada',_=>'Aula indisponível'},style:TextStyle(fontWeight:FontWeight.bold,color:a['status_live']=='EM_ANDAMENTO'?Colors.green.shade800:a['status_live']=='AGENDADA'?Colors.blue.shade800:Colors.grey.shade700)),
+                if(a['presente']==true)Text('✓ Presença registrada',style:TextStyle(color:Colors.green.shade800)) else if(a['status_live']=='EM_ANDAMENTO')Text(a['tipo_aula']=='HIBRIDA'?'Confirme sua participação após ingressar na chamada.':'O professor registra a chamada.'),
               ]))),
             ExpansionTile(title:const Text('Aulas e frequência'),children:[
               for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
-                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${studyDate(a['data_aula'])} · ${a['professora_confirmou']!=true?(a['entregue_em']!=null?'Atividade enviada — aguardando professor':['ONLINE','HIBRIDA'].contains(a['tipo_aula'])?'Toque para realizar atividade':'A confirmar'):a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
+                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${dataBr(a['data_aula'])} · ${a['presente']==true?'Presente':a['professora_confirmou']!=true?(a['entregue_em']!=null?'Atividade enviada — aguardando professor':['ONLINE','HIBRIDA'].contains(a['tipo_aula'])?'Toque para realizar atividade':'A confirmar'):a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
             ]),
             ExpansionTile(initiallyExpanded:true,title:const Text('Minhas lições e materiais'),children:[
               for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
