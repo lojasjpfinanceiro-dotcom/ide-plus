@@ -11,6 +11,10 @@ IdeApi fixtureApi(int level,List<String> calls){
     calls.add(path);
     Object result;
     switch(path){
+      case '/api/auth/pronto':
+        expect(req.method,'GET');
+        expect(req.body,isEmpty);
+        result={'ok':true};
       case '/api/auth/login':
         expect(req.method,'POST');
         final body=jsonDecode(req.body) as Map;
@@ -60,6 +64,8 @@ void main(){
         await tester.tap(find.text('Entrar'));
         await tester.pumpAndSettle();
         expect(find.text('Olá, Usuário de validação'),findsOneWidget);
+        expect(calls.where((p)=>p=='/api/auth/login').length,1);
+        expect(calls.indexOf('/api/auth/pronto'),lessThan(calls.indexOf('/api/auth/login')));
         expect(calls,contains(role==0?'/api/fornecedor/resumo':'/api/painel/resumo'));
         expect(tester.takeException(),isNull);
         if(width<900&&role>0){
