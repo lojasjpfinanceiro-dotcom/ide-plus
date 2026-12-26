@@ -215,6 +215,12 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await api(ap+'/conteudo',teacher,'PUT',{fonte_conteudo:'TEXTO',conteudo_aula:''})).status,400);
   const learner=await api('/nivel4/aluno/me',aluno);
   assert.equal(learner.status,200);assert.equal(learner.data.aulas.find(a=>String(a.id)===String(schedule.data.id)).conteudo_aula,'Livro, páginas 1–3');
+  const arquivo=await insert("INSERT INTO arquivos(denominacao_id,nome,tipo,tamanho,dados,criado_por) VALUES($1,'Teste PDF','application/pdf',5,$2,$3)",[fixture.d,Buffer.from('%PDF-'),teacher]);
+  const outroArquivo=await insert("INSERT INTO arquivos(denominacao_id,nome,tipo,tamanho,dados,criado_por) VALUES($1,'PDF sem vínculo','application/pdf',5,$2,$3)",[fixture.d,Buffer.from('%PDF-'),teacher]);
+  await db.query('UPDATE licoes SET slides_arquivo_id=$1 WHERE id=$2',[arquivo,lid.data.id]);
+  assert.equal((await api('/discipulado/arquivos/'+arquivo+'/link',aluno)).status,200);
+  assert.equal((await api('/discipulado/arquivos/'+outroArquivo+'/link',aluno)).status,404);
+  assert.equal((await api('/nivel4/turmas/'+t.data.id+'/alunos',aluno)).status,403);
   const join='/nivel4/aluno/me/aulas/'+schedule.data.id+'/participar';
   assert.equal((await api(join,aluno,'POST',{matricula_id:enrolled.data.id})).status,200);
   assert.equal((await api(join,aluno,'POST',{matricula_id:enrolled.data.id})).status,200);

@@ -23,11 +23,13 @@ void main(){
   });
   testWidgets('Aluno vê conteúdo e frequência na mesma aula', (tester) async {
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:StudentArea(embedded:true,request:(path,method,body)async{
-      if(path=='/nivel4/aluno/me')return {
+      if(path=='/nivel4/aluno/me'){
+        return {
         'matriculas':[{'id':1,'turma':'Turma teste','curriculo':'Discipulado','status':'ATIVO','professor':'Professor teste','presencas':0,'aulas_confirmadas':0}],
         'aulas':[{'id':2,'matricula_id':1,'licao_id':3,'titulo':'Oração','tipo_aula':'HIBRIDA','data_aula':'2026-12-26','hora_inicio':'09:00','status_live':'EM_ANDAMENTO','link_live':'https://meet.google.com/teste','fonte_conteudo':'TEXTO','conteudo_aula':'Texto original da aula','presente':true}],
         'materiais':[],
-      };
+        };
+      }
       return {'nao_lidos':0};
     }))));
     await tester.pumpAndSettle();
