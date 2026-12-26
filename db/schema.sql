@@ -890,3 +890,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS convites_acesso_pendente_idx ON convites_acess
 ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS fonte_conteudo VARCHAR(20) NOT NULL DEFAULT 'BIBLIOTECA';
 ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS conteudo_aula TEXT;
 ALTER TABLE presenca_aulas ADD COLUMN IF NOT EXISTS presenca_automatica BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Atuação do presidente nos perfis de 2 a 5. Sessões antigas mantêm nível 2.
+ALTER TABLE ide_delegacoes ADD COLUMN IF NOT EXISTS nivel_alvo SMALLINT NOT NULL DEFAULT 2 CHECK (nivel_alvo BETWEEN 2 AND 5);

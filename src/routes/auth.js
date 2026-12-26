@@ -105,22 +105,37 @@ router.post('/fornecedor/redefinir',async(req,res)=>{
 
 const jwtDelegacao=require('jsonwebtoken');
 const {randomUUID}=require('node:crypto');
-const gestoresSQL=`SELECT g.id,g.nome,g.cidade_id,c.nome AS cidade,c.estado
+const niveisSQL=`SELECT g.id,g.nivel,g.nome,g.cidade_id,c.nome AS cidade,c.estado
   FROM usuarios g JOIN cidades c ON c.id=g.cidade_id AND c.denominacao_id=g.denominacao_id
-  WHERE g.denominacao_id=$1 AND g.nivel=2 AND g.ativo AND NOT g.trocar_senha
-  AND (g.criado_por=$2 OR c.responsavel_id=g.id)`;
+  WHERE g.denominacao_id=$1 AND g.nivel BETWEEN 2 AND 5 AND g.ativo AND NOT g.trocar_senha
+  AND (g.nivel<>2 OR g.criado_por=$2 OR c.responsavel_id=g.id)`;
 router.get('/gestores-locais',autenticar,async(req,res)=>{
-  if(req.usuario.nivel!==1)return res.status(403).json({erro:'Exclusivo da presidência.'});
-  res.json((await consultaLogin(gestoresSQL+' ORDER BY c.nome,g.nome',[req.usuario.denominacao_id,req.usuario.id])).rows);
+  if(req.usuario.nivel!==1||req.usuario.delegacao)return res.status(403).json({erro:'Exclusivo da presidência.'});
+  res.json((await consultaLogin(niveisSQL+' AND g.nivel=2 ORDER BY c.nome,g.nome',[req.usuario.denominacao_id,req.usuario.id])).rows);
+});
+router.get('/niveis/usuarios',autenticar,async(req,res)=>{
+  if(req.usuario.nivel!==1||req.usuario.delegacao||req.usuario.trocar_senha)return res.status(403).json({erro:'Exclusivo da presidência.'});
+  res.json((await consultaLogin(niveisSQL+' ORDER BY g.nivel,c.nome,g.nome,g.id',[req.usuario.denominacao_id,req.usuario.id])).rows);
 });
 router.post('/delegar',autenticar,async(req,res)=>{
   const u=req.usuario;
-  if(u.nivel!==1||!process.env.JWT_SECRET)return res.status(403).json({erro:'Delegação não autorizada.'});
-  if(!/^[1-9]\d*$/.test(String(req.body.gestor_id)))return res.status(400).json({erro:'Selecione o gestor.'});
-  const g=(await consultaLogin(gestoresSQL+' AND g.id=$3',[u.denominacao_id,u.id,req.body.gestor_id])).rows[0];
-  if(!g)return res.status(404).json({erro:'Gestor indisponível.'});
+  if(u.nivel!==1||u.delegacao||u.trocar_senha||!process.env.JWT_SECRET)return res.status(403).json({erro:'Delegação não autorizada.'});
+  const target=req.body.usuario_id??req.body.gestor_id;
+  if(!/^[1-9]\d*$/.test(String(target)))return res.status(400).json({erro:'Selecione o usuário.'});
+  const anterior=req.body.delegacao_anterior;
+  if(anterior!=null&&!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(String(anterior)))return res.status(400).json({erro:'Sessão anterior inválida.'});
+  const {transacao,erro}=require('../acompanhamento');
   const id=randomUUID();
-  await consultaLogin("INSERT INTO ide_delegacoes(id,presidente_id,gestor_id,denominacao_id,cidade_id,expira_em) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '1 hour')",[id,u.id,g.id,u.denominacao_id,g.cidade_id]);
+  await transacao(async client=>{
+    const g=(await client.query(niveisSQL+' AND g.id=$3'+(req.body.usuario_id==null?' AND g.nivel=2':''),[u.denominacao_id,u.id,target])).rows[0];
+    if(!g)throw erro(404,'Usuário indisponível neste nível.');
+    // Encerra somente a sessão explicitamente substituída, da mesma presidência.
+    if(anterior!=null){
+      const ended=await client.query('UPDATE ide_delegacoes SET encerrado_em=COALESCE(encerrado_em,NOW()) WHERE id=$1 AND presidente_id=$2 AND denominacao_id=$3',[anterior,u.id,u.denominacao_id]);
+      if(!ended.rowCount)throw erro(404,'Sessão anterior não encontrada.');
+    }
+    await client.query("INSERT INTO ide_delegacoes(id,presidente_id,gestor_id,denominacao_id,cidade_id,nivel_alvo,expira_em) VALUES($1,$2,$3,$4,$5,$6,NOW()+INTERVAL '1 hour')",[id,u.id,g.id,u.denominacao_id,g.cidade_id,g.nivel]);
+  });
   res.json({token:jwtDelegacao.sign({id:u.id,sv:u.sessao_versao||0,delegacao:id},process.env.JWT_SECRET,{expiresIn:'1h'})});
 });
 router.post('/encerrar-delegacao',autenticar,async(req,res)=>{

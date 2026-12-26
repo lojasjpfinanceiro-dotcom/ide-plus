@@ -16,6 +16,10 @@ async function api(path,user,method='GET',body){
   const r=await fetch(base+'/api'+path,{method,headers:{...(user?{Authorization:'Bearer '+gerarToken({id:user})}:{}),'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
   return {status:r.status,data:await r.json()};
 }
+async function apiToken(path,token,method='GET',body){
+  const r=await fetch(base+'/api'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return {status:r.status,data:await r.json()};
+}
 before(async()=>{
   await db.query(fs.readFileSync('db/schema.sql','utf8'));
   for(const code of new Set(Object.values(BASE_POR_NIVEL).flat())){
@@ -209,7 +213,30 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const aluno=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,5,$2,'Aluno prova','aluno-prova@fixture.invalid',$3)",[fixture.d,fixture.city,hash]);
   await db.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[aluno,enrolled.data.id]);
   await db.query("UPDATE turmas SET status='ATIVA' WHERE id=$1",[t.data.id]);
-  const schedule=await api(tp+'/aulas',teacher,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today,tipo_aula:'HIBRIDA',link_live:'https://meet.google.com/teste',fonte_conteudo:'TEXTO',conteudo_aula:'Texto original do professor'});
+  const options=await api('/auth/niveis/usuarios',p);
+  assert.equal(options.status,200);assert.ok([local,fixture.coordinator,teacher,aluno].every(id=>options.data.some(u=>String(u.id)===String(id))));
+  assert.ok(!options.data.some(u=>String(u.id)===String(other)));
+  assert.equal((await api('/auth/niveis/usuarios',teacher)).status,403);
+  const foreignScope=(await db.query('SELECT denominacao_id,cidade_id FROM usuarios WHERE id=$1',[other])).rows[0];
+  const foreignTeacher=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,4,$2,'Professor externo','professor-externo@fixture.invalid',$3)",[foreignScope.denominacao_id,foreignScope.cidade_id,hash]);
+  assert.equal((await api('/auth/delegar',p,'POST',{usuario_id:foreignTeacher})).status,404);
+  await db.query('DELETE FROM usuarios WHERE id=$1',[foreignTeacher]);
+  const selectAs=async(target,previous=null)=>{
+    const delegated=await api('/auth/delegar',p,'POST',{usuario_id:target,...(previous?{delegacao_anterior:previous}:{})});
+    assert.equal(delegated.status,200,JSON.stringify(delegated.data));
+    const profile=await apiToken('/auth/me',delegated.data.token);
+    assert.equal(profile.status,200,JSON.stringify(profile.data));
+    assert.equal(String(profile.data.id),String(target));
+    assert.equal(String(profile.data.delegacao.presidente_id),String(p));
+    return {token:delegated.data.token,id:profile.data.delegacao.id,level:profile.data.nivel};
+  };
+  const localMode=await selectAs(local);assert.equal(localMode.level,2);
+  assert.equal((await apiToken('/pessoas/'+fixture.another,localMode.token)).status,404);
+  const coordinatorMode=await selectAs(fixture.coordinator,localMode.id);assert.equal(coordinatorMode.level,3);
+  assert.equal((await apiToken('/auth/me',localMode.token)).status,403);
+  const teacherMode=await selectAs(teacher,coordinatorMode.id);assert.equal(teacherMode.level,4);
+  assert.equal((await apiToken('/auth/niveis/usuarios',teacherMode.token)).status,403);
+  const schedule=await apiToken(tp+'/aulas',teacherMode.token,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today,tipo_aula:'HIBRIDA',link_live:'https://meet.google.com/teste',fonte_conteudo:'TEXTO',conteudo_aula:'Texto original do professor'});
   assert.equal(schedule.status,201,JSON.stringify(schedule.data));
   const ap='/nivel4/aulas/'+schedule.data.id;
   assert.equal((await api(ap+'/chamada',other,'POST',{presencas:[{inscricao_id:enrolled.data.id,presente:true}]})).status,404);
@@ -225,8 +252,18 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await api('/discipulado/arquivos/'+arquivo+'/link',aluno)).status,200);
   assert.equal((await api('/discipulado/arquivos/'+outroArquivo+'/link',aluno)).status,404);
   assert.equal((await api('/nivel4/turmas/'+t.data.id+'/alunos',aluno)).status,403);
+  const alunoMode=await selectAs(aluno,teacherMode.id);assert.equal(alunoMode.level,5);
+  assert.equal((await apiToken('/auth/me',teacherMode.token)).status,403);
+  assert.equal((await apiToken(tp+'/alunos',alunoMode.token)).status,403);
+  assert.equal((await apiToken('/auth/me',alunoMode.token,'PUT',{telefone:'999'})).status,403);
   const join='/nivel4/aluno/me/aulas/'+schedule.data.id+'/participar';
-  assert.equal((await api(join,aluno,'POST',{matricula_id:enrolled.data.id})).status,200);
+  assert.equal((await apiToken(join,alunoMode.token,'POST',{matricula_id:enrolled.data.id})).status,200);
+  const audit=await db.query('SELECT presidente_id,gestor_id,rota FROM ide_delegacao_auditoria WHERE delegacao_id=ANY($1::uuid[]) ORDER BY id',[[teacherMode.id,alunoMode.id]]);
+  assert.ok(audit.rows.some(x=>String(x.presidente_id)===String(p)&&String(x.gestor_id)===String(teacher)&&x.rota.endsWith('/aulas')));
+  assert.ok(audit.rows.some(x=>String(x.presidente_id)===String(p)&&String(x.gestor_id)===String(aluno)&&x.rota.endsWith('/participar')));
+  assert.equal((await apiToken('/auth/encerrar-delegacao',alunoMode.token,'POST')).status,200);
+  assert.equal((await apiToken('/auth/me',alunoMode.token)).status,403);
+  assert.equal((await api('/auth/me',p)).data.nivel,1);
   assert.equal((await api(join,aluno,'POST',{matricula_id:enrolled.data.id})).status,200);
   const marked=await api(ap+'/presencas',teacher);
   assert.equal(marked.data.alunos[0].presenca_automatica,true);

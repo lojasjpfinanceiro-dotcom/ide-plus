@@ -43,7 +43,7 @@ async function autenticar(req, res, next) {
       WHERE u.id = $1`, [dados.id]);
   let u = rows[0];
   if (!u || !u.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
-  if (u.nivel===0 && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
+  if ((u.nivel===0||u.nivel===1) && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
   if (u.nivel > 0 && u.denominacao_status !== 'ATIVO') {
     return res.status(403).json({ erro: 'Acesso suspenso. Fale com o administrador do IDE+.' });
   }
@@ -57,14 +57,16 @@ async function autenticar(req, res, next) {
     const alvo = (await consultaAuth(
       `SELECT g.id,g.nivel,g.nome,g.email,g.telefone,g.denominacao_id,g.cidade_id,g.cargo_id,g.ativo,g.trocar_senha,g.sessao_versao,
         $2::text AS denominacao_status
+       
        FROM ide_delegacoes s JOIN usuarios g ON g.id=s.gestor_id
+       JOIN cidades c ON c.id=g.cidade_id AND c.denominacao_id=g.denominacao_id
        WHERE s.id=$1 AND s.presidente_id=$3 AND s.denominacao_id=$4 AND s.encerrado_em IS NULL AND s.expira_em>NOW()
-       AND g.denominacao_id=$4 AND g.cidade_id=s.cidade_id AND g.nivel=2 AND g.ativo AND NOT g.trocar_senha
-       AND (g.criado_por=$3 OR EXISTS(SELECT 1 FROM cidades c WHERE c.id=g.cidade_id AND c.denominacao_id=$4 AND c.responsavel_id=g.id))`,
+       AND g.denominacao_id=$4 AND g.cidade_id=s.cidade_id AND g.nivel=s.nivel_alvo AND g.nivel BETWEEN 2 AND 5
+       AND g.ativo AND NOT g.trocar_senha AND (g.nivel<>2 OR g.criado_por=$3 OR c.responsavel_id=g.id)`,
       [dados.delegacao,ator.denominacao_status,ator.id,ator.denominacao_id])).rows[0];
-    if(!alvo) return res.status(403).json({erro:'Modo gestor expirado ou indisponível. Volte à presidência.'});
+    if(!alvo) return res.status(403).json({erro:'Modo de atuação expirado ou indisponível. Volte à presidência.'});
     if ((caminho==='/api/auth/me' && req.method!=='GET') || caminho.startsWith('/api/nivel4/push/') || (caminho.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/encerrar-delegacao'].includes(caminho)))
-      return res.status(403).json({erro:'Esta ação não está disponível no modo gestor.'});
+      return res.status(403).json({erro:'Esta ação não está disponível no modo de atuação.'});
     if(!['GET','HEAD','OPTIONS'].includes(req.method) && caminho!=='/api/auth/encerrar-delegacao'){
       const registro=(await consultaAuth(
         'INSERT INTO ide_delegacao_auditoria(delegacao_id,presidente_id,gestor_id,cidade_id,metodo,rota) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
@@ -112,7 +114,8 @@ async function autenticar(req, res, next) {
     const push=caminho==='/api/nivel4/push/dispositivo'&&['PUT','DELETE'].includes(req.method);
     const aula=/^\/api\/nivel4\/aluno\/me\/aulas\/[1-9]\d*\/(participar|entrega)\/?$/.test(caminho)&&req.method==='POST';
     const material=/^\/api\/discipulado\/arquivos\/[1-9]\d*\/link\/?$/.test(caminho)&&req.method==='GET';
-    if(!pessoal&&!leitura&&!avaliacao&&!comunicados&&!push&&!aula&&!material)return res.status(403).json({erro:'Acesso exclusivo à área do aluno.'});
+    const encerrar=!!u.delegacao&&caminho==='/api/auth/encerrar-delegacao'&&req.method==='POST';
+    if(!pessoal&&!leitura&&!avaliacao&&!comunicados&&!push&&!aula&&!material&&!encerrar)return res.status(403).json({erro:'Acesso exclusivo à área do aluno.'});
     u.permissoes=[];
     req.usuario=u;
     return next();
