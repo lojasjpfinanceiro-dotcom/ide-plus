@@ -159,7 +159,7 @@ router.get('/aluno/me',async(req,res)=>{
       JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
       WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
     db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
-      a.professora_confirmou,pa.presente,l.tarefa,a.tipo_aula,a.link_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      a.professora_confirmou,pa.presente,l.tarefa,a.tipo_aula,a.link_live,a.hora_fim, CASE WHEN a.professora_confirmou OR a.data_aula < (NOW() AT TIME ZONE 'America/Recife')::date OR (a.data_aula = (NOW() AT TIME ZONE 'America/Recife')::date AND a.hora_fim IS NOT NULL AND a.hora_fim < (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'ENCERRADA' WHEN a.data_aula > (NOW() AT TIME ZONE 'America/Recife')::date OR (a.hora_inicio IS NOT NULL AND a.hora_inicio > (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'AGENDADA' WHEN t.status <> 'ATIVA' THEN 'INDISPONIVEL' ELSE 'EM_ANDAMENTO' END AS status_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
       JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
       JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
       LEFT JOIN entregas_aula e ON e.aula_id=a.id AND e.inscricao_id=i.id
