@@ -11,6 +11,23 @@ async function consultaLogin(sql, params) {
 }
 
 
+// Prontidão pública: nenhuma informação de usuário ou tentativa de senha.
+// Reaproveita a consulta quando vários clientes estão iniciando a sessão.
+let prontidaoEm=0,prontidaoEmCurso=null;
+router.get('/pronto',async(req,res)=>{
+  try{
+    if(Date.now()-prontidaoEm>5000){
+      if(!prontidaoEmCurso){
+        prontidaoEmCurso=consultaLogin('SELECT 1',[]).then(()=>{prontidaoEm=Date.now();}).finally(()=>{prontidaoEmCurso=null;});
+      }
+      await prontidaoEmCurso;
+    }
+    res.set('Cache-Control','no-store').json({ok:true});
+  }catch(_){
+    res.status(503).json({ok:false,erro:'Servidor temporariamente indisponível.'});
+  }
+});
+
 // Login: CPF (quem está no Brasil) ou e-mail (Pastor Presidente e quem mora fora do país)
 router.post('/login', async (req, res) => {
   const ident = String(req.body.login || req.body.email || '').trim();

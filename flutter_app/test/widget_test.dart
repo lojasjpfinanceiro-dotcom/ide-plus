@@ -26,6 +26,39 @@ void main() {
     expect(result['funil']['convertidos'], 3);
     api.client.close();
   }, skip: const String.fromEnvironment('IDE_API_URL').isEmpty);
+  test('Primeiro login aguarda prontidão, tenta conexão de novo sem repetir senha', () async {
+    final paths=<String>[];
+    var readyCalls=0;
+    final api=IdeApi(client:MockClient((request)async{
+      paths.add(request.url.path);
+      if(request.url.path=='/api/auth/pronto'){
+        expect(request.method,'GET');
+        expect(request.body,isEmpty);
+        readyCalls++;
+        return http.Response(readyCalls==1?'{"ok":false}':'{"ok":true}',readyCalls==1?503:200);
+      }
+      expect(request.url.path,'/api/auth/login');
+      expect(request.method,'POST');
+      return http.Response('{"token":"fixture","trocar_senha":false}',200);
+    }));
+    final result=await api.authenticate('aluno@fixture.invalid','senha-fixture');
+    expect(result['token'],'fixture');
+    expect(paths,['/api/auth/pronto','/api/auth/pronto','/api/auth/login']);
+    api.client.close();
+  },skip:const String.fromEnvironment('IDE_API_URL').isEmpty);
+
+  test('Senha incorreta não é reenviada automaticamente',()async{
+    var attempts=0;
+    final api=IdeApi(client:MockClient((request)async{
+      if(request.url.path=='/api/auth/pronto'){return http.Response('{"ok":true}',200);}
+      attempts++;
+      return http.Response('{"erro":"Senha incorreta"}',401);
+    }));
+    await expectLater(api.authenticate('aluno@fixture.invalid','senha-fixture'),throwsA(isA<ApiFailure>()));
+    expect(attempts,1);
+    api.client.close();
+  },skip:const String.fromEnvironment('IDE_API_URL').isEmpty);
+
   test('Resposta de sessão anterior não é usada depois de sair', () async {
     final started=Completer<void>();
     final pending=Completer<http.Response>();

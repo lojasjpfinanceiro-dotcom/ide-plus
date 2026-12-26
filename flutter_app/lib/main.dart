@@ -45,6 +45,44 @@ class IdeApi {
   IdeApi({http.Client? client}) : client = client ?? http.Client();
   final http.Client client;
   String? token;
+  Future<bool>? _loginWarmup;
+  DateTime? _loginReadyAt,_loginCheckAt;
+
+  // Aquece a conexão HTTP e o PostgreSQL enquanto o usuário preenche o login.
+  // Nunca envia credenciais nesta etapa, e evita requisições simultâneas.
+  Future<bool> prepareLogin({bool force=false}){
+    final now=DateTime.now();
+    if(_loginReadyAt!=null&&now.difference(_loginReadyAt!)<const Duration(seconds:15)){
+      return Future.value(true);
+    }
+    if(_loginWarmup!=null){return _loginWarmup!;}
+    if(!force&&_loginCheckAt!=null&&now.difference(_loginCheckAt!)<const Duration(seconds:3)){
+      return Future.value(false);
+    }
+    _loginCheckAt=now;
+    final pending=(()async{
+      try{
+        final result=await request('/auth/pronto');
+        if(result['ok']!=true){return false;}
+        _loginReadyAt=DateTime.now();
+        return true;
+      }catch(_){return false;}
+    })();
+    _loginWarmup=pending;
+    return pending.whenComplete((){if(identical(_loginWarmup,pending)){_loginWarmup=null;}});
+  }
+
+  Future<Map<String,dynamic>> authenticate(String login,String password,{void Function(String)? onStage})async{
+    onStage?.call('Conectando ao servidor…');
+    if(!await prepareLogin()&&!await prepareLogin(force:true)){
+      throw const ApiFailure('O servidor ainda não conseguiu se conectar ao banco. Tente novamente em instantes.',503);
+    }
+    onStage?.call('Validando seu acesso…');
+    // Uma única tentativa com as credenciais. Repetir um POST poderia
+    // contar uma senha incorreta duas vezes e bloquear a conta.
+    return request('/auth/login',method:'POST',body:{'login':login.trim(),'senha':password});
+  }
+
   Uri endpoint(String path) {
     const configured = String.fromEnvironment('IDE_API_URL');
     final base = configured.isNotEmpty
@@ -111,8 +149,9 @@ class IdeApi {
       req.body = jsonEncode(body);
     }
     try {
-      final response = await (() async => http.Response.fromStream(await client.send(req)))()
-          .timeout(const Duration(seconds: 25));
+      final timeout=path=='/auth/pronto'||path=='/auth/login'||path=='/auth/me'&&method=='GET'
+          ?const Duration(seconds:60):const Duration(seconds:25);
+      final response = await (() async => http.Response.fromStream(await client.send(req)))().timeout(timeout);
       if (token != session) throw const ApiFailure('A sessão mudou. Entre novamente.');
       dynamic decoded;
       try {
@@ -125,6 +164,9 @@ class IdeApi {
       }
       return decoded;
     } on TimeoutException {
+      if(path=='/auth/login'||path=='/auth/pronto'||path=='/auth/me'&&method=='GET'){
+        throw const ApiFailure('O servidor ainda está demorando para responder. Aguarde um instante e tente novamente.',503);
+      }
       throw const ApiFailure('O servidor demorou mais de 25 segundos. Tente novamente.');
     } on http.ClientException {
       throw const ApiFailure('Não foi possível conectar ao servidor. Confira a internet e o endereço.');
@@ -251,6 +293,8 @@ class _SessionPageState extends State<SessionPage> {
   int sessionGeneration = 0;
   bool busy = false, loadingSummary = false, visible = false, forcePassword = false;
   String? error, summaryError;
+  String? loginStage;
+  void prewarmLogin(){unawaited(api.prepareLogin().then<void>((_){}));}
   String initialFollowFilter='PENDENTES',initialAgendaType='TODOS';
   bool initialAgendaToday=false;
   int avisosNavigation=0;
@@ -258,6 +302,12 @@ class _SessionPageState extends State<SessionPage> {
   bool peopleMode = false, usersMode = false, rolesMode = false, structureMode = false, studyMode = false, campaignsMode = false, reportsMode = false, settingsMode = false, profileMode = false, followMode = false, vendorMode = false, agendaMode = false;
   bool get canCreatePeople => level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.cadastrar'));
   int get level => int.tryParse('${profile?['nivel']}') ?? -1;
+
+  @override
+  void initState(){
+    super.initState();
+    if(kReleaseMode){prewarmLogin();}
+  }
 
   @override
   void dispose() {
@@ -286,7 +336,9 @@ class _SessionPageState extends State<SessionPage> {
     final generation = ++sessionGeneration;
     setState(() { busy = true; error = null; });
     try {
-      final data = await api.request('/auth/login', method: 'POST', body: {'login': login.text.trim(), 'senha': password.text});
+      final data = await api.authenticate(login.text,password.text,onStage:(stage){
+        if(mounted&&generation==sessionGeneration){setState(()=>loginStage=stage);}
+      });
       final token = data['token'];
       if (token is! String || token.isEmpty) throw const ApiFailure('O servidor não retornou uma sessão válida.');
       if (!mounted || generation != sessionGeneration) return;
@@ -299,7 +351,7 @@ class _SessionPageState extends State<SessionPage> {
     } catch (_) {
       if (mounted && generation == sessionGeneration) setState(() { error = 'Falha inesperada ao entrar.'; });
     } finally {
-      if (mounted && generation == sessionGeneration) setState(() { busy = false; });
+      if (mounted && generation == sessionGeneration) setState(() { busy = false;loginStage=null; });
     }
   }
 
@@ -308,7 +360,14 @@ class _SessionPageState extends State<SessionPage> {
     final session = api.token;
     setState(() { busy = true; error = null; });
     try {
-      final data = await api.request('/auth/me');
+      Map<String,dynamic> data;
+      try{
+        data=await api.request('/auth/me');
+      }on ApiFailure catch(e){
+        if(!mounted||api.token!=session||![null,502,503,504].contains(e.status)){rethrow;}
+        // GET do perfil é seguro para repetir; não reenvia a senha.
+        data=await api.request('/auth/me');
+      }
       if (!mounted || api.token != session) return;
       setState(() {
         profile = data;
@@ -442,15 +501,16 @@ class _SessionPageState extends State<SessionPage> {
       child: Form(key: form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         brand(), const SizedBox(height: 32),
         if (api.token == null) ...[
-          TextFormField(controller: login, enabled: !busy, decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
+          TextFormField(controller: login, enabled: !busy,onTap:prewarmLogin,onChanged:(_)=>prewarmLogin(), decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
             autocorrect: false, autofillHints: const [AutofillHints.username],
             textInputAction: TextInputAction.next, validator: (v) => (v ?? '').trim().isEmpty ? 'Informe seu CPF ou e-mail.' : null),
           const SizedBox(height: 16),
-          TextFormField(controller: password, enabled: !busy, obscureText: !visible, autofillHints: const [AutofillHints.password],
+          TextFormField(controller: password, enabled: !busy,onTap:prewarmLogin,onChanged:(_)=>prewarmLogin(), obscureText: !visible, autofillHints: const [AutofillHints.password],
             onFieldSubmitted: (_) => signIn(),
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
+          if(busy&&loginStage!=null)Padding(padding:const EdgeInsets.only(top:8,bottom:10),child:Text(loginStage!,textAlign:TextAlign.center,style:const TextStyle(color:navy,fontWeight:FontWeight.w600))),
           message(error), action('Entrar', signIn),
           const SizedBox(height: 20),
           const Divider(),

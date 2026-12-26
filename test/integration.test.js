@@ -55,6 +55,10 @@ before(async()=>{
   base='http://127.0.0.1:'+server.address().port;
 });
 after(async()=>{if(server)await new Promise(resolve=>server.close(resolve));await db.end();});
+test('Prontidão do login não exige credenciais nem revela usuário',async()=>{
+  const ready=await Promise.all([api('/auth/pronto',null),api('/auth/pronto',null)]);
+  for(const response of ready){assert.equal(response.status,200);assert.deepEqual(response.data,{ok:true});}
+});
 test('Login e perfil real; usuário sem cidade não obtém escopo geral',async()=>{
   const r=await api('/auth/login',null,'POST',{login:'presidente@fixture.invalid',senha:'senha-fixture'});
   assert.equal(r.status,200,JSON.stringify(r.data));assert.ok(r.data.token);
