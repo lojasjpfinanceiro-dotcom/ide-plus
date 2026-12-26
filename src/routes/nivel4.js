@@ -120,8 +120,8 @@ router.post('/aluno/me/aulas/:aulaId/participar',async(req,res)=>{
       AND (a.hora_fim IS NULL OR a.hora_fim >= (NOW() AT TIME ZONE 'America/Recife')::time)
       FOR UPDATE OF i,a`,[aulaId,matriculaId,u.id,u.denominacao_id,u.cidade_id])).rows[0];
     if(!aula)throw erro(409,'Aula híbrida indisponível neste horário.');
-    await client.query(`INSERT INTO presenca_aulas(aula_id,inscricao_id,presente)
-      VALUES ($1,$2,TRUE) ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET presente=TRUE`,[aula.id,aula.inscricao_id]);
+    await client.query(`INSERT INTO presenca_aulas(aula_id,inscricao_id,presente,presenca_automatica)
+      VALUES ($1,$2,TRUE,TRUE) ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET presente=TRUE,presenca_automatica=TRUE`,[aula.id,aula.inscricao_id]);
   });
   res.json({ok:true});
 });
@@ -159,12 +159,12 @@ router.get('/aluno/me',async(req,res)=>{
       JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
       WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
     db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
-      a.professora_confirmou,pa.presente,l.tarefa,a.tipo_aula,a.link_live,a.hora_fim, CASE WHEN a.professora_confirmou OR a.data_aula < (NOW() AT TIME ZONE 'America/Recife')::date OR (a.data_aula = (NOW() AT TIME ZONE 'America/Recife')::date AND a.hora_fim IS NOT NULL AND a.hora_fim < (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'ENCERRADA' WHEN a.data_aula > (NOW() AT TIME ZONE 'America/Recife')::date OR (a.hora_inicio IS NOT NULL AND a.hora_inicio > (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'AGENDADA' WHEN t.status <> 'ATIVA' THEN 'INDISPONIVEL' ELSE 'EM_ANDAMENTO' END AS status_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+      a.professora_confirmou,pa.presente,l.tarefa,a.licao_id,a.fonte_conteudo,a.conteudo_aula,a.tipo_aula,a.link_live,a.hora_fim, CASE WHEN a.professora_confirmou OR a.data_aula < (NOW() AT TIME ZONE 'America/Recife')::date OR (a.data_aula = (NOW() AT TIME ZONE 'America/Recife')::date AND a.hora_fim IS NOT NULL AND a.hora_fim < (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'ENCERRADA' WHEN a.data_aula > (NOW() AT TIME ZONE 'America/Recife')::date OR (a.hora_inicio IS NOT NULL AND a.hora_inicio > (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'AGENDADA' WHEN t.status <> 'ATIVA' THEN 'INDISPONIVEL' ELSE 'EM_ANDAMENTO' END AS status_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
       JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
       JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
       LEFT JOIN entregas_aula e ON e.aula_id=a.id AND e.inscricao_id=i.id
       WHERE ${scope} ORDER BY a.data_aula DESC,a.id DESC LIMIT 200`,params),
-    db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.objetivo,l.versiculos,l.tarefa,l.slides_url,l.video_url
+    db.query(`SELECT i.id AS matricula_id,l.id,l.titulo,l.resumo,l.objetivo,l.versiculos,l.tarefa,l.slides_url,l.video_url,l.slides_arquivo_id
       FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
       JOIN modulos m ON m.curriculo_id=t.curriculo_id JOIN licoes l ON l.modulo_id=m.id
       WHERE ${scope} AND i.status IN ('INSCRITO','ATIVO','CONCLUIDO') AND l.ativo AND l.denominacao_id=t.denominacao_id
@@ -532,7 +532,7 @@ router.get('/turmas/:id/aulas', async (req, res) => {
   
   const { rows } = await db.query(
     `SELECT am.id, am.data_aula, am.hora_inicio, am.hora_fim, am.tipo_aula, am.local, am.link_live,
-            am.confirmada, am.professora_confirmou, l.titulo AS licao_titulo, l.objetivo, 
+            am.confirmada, am.professora_confirmou, am.licao_id, am.fonte_conteudo, am.conteudo_aula, l.titulo AS licao_titulo, l.objetivo, 
             m.nome AS modulo_nome, m.ordem AS modulo_ordem, l.ordem AS licao_ordem,
             COUNT(pa.id)::int AS presencas, COUNT(CASE WHEN pa.presente THEN 1 END)::int AS presentes
        FROM aulas_ministradas am
@@ -548,6 +548,14 @@ router.get('/turmas/:id/aulas', async (req, res) => {
   res.json({ aulas: rows });
 });
 
+// Conteúdo próprio da aula, sem modificar a lição compartilhada.
+function dadosConteudoAula(body) {
+  const fonte = body.fonte_conteudo ?? 'BIBLIOTECA';
+  if (!['BIBLIOTECA','LIVRO','TEXTO'].includes(fonte)) throw erro(400,'Escolha a fonte do conteúdo.');
+  if (fonte==='BIBLIOTECA') return [fonte,null];
+  if (typeof body.conteudo_aula!=='string' || !body.conteudo_aula.trim() || body.conteudo_aula.trim().length>10000) throw erro(400,'Informe o conteúdo ou referência do livro (até 10.000 caracteres).');
+  return [fonte,body.conteudo_aula.trim()];
+}
 // Criar aula
 router.post('/turmas/:id/aulas', async (req, res) => {
   const u = req.usuario;
@@ -556,6 +564,7 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para agendar aulas.');
   const { licao_id, modulo_id, data_aula, hora_inicio, hora_fim, tipo_aula, local, link_live } = req.body;
+  const [fonte,conteudo]=dadosConteudoAula(req.body);
   
   if (!licao_id || !modulo_id || !data_aula) 
     return res.status(400).json({ erro: 'Informe lição, módulo e data.' });
@@ -572,15 +581,29 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   if(!(await db.query('SELECT 1 FROM licoes l JOIN modulos m ON m.id=l.modulo_id WHERE l.id=$1 AND m.id=$2 AND m.curriculo_id=$3',[id(licao_id),id(modulo_id),turma.curriculo_id])).rowCount)throw erro(400,'Lição não pertence ao currículo da turma.');
   const { rows } = await db.query(
     `INSERT INTO aulas_ministradas (turma_id, licao_id, modulo_id, data_aula, hora_inicio, hora_fim, 
-                                    tipo_aula, local, link_live, criado_por)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+                                    tipo_aula, local, link_live, criado_por, fonte_conteudo, conteudo_aula)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [turma.id, licao_id, modulo_id, dia,hi,hf,
-     tipo_aula || 'PRESENCIAL', texto(local,200,'Local'),link,u.id]
+     tipo_aula || 'PRESENCIAL', texto(local,200,'Local'),link,u.id,fonte,conteudo]
   );
   
   res.status(201).json(rows[0]);
 });
 
+// Alterar somente o planejamento da aula, preservando frequência e biblioteca.
+router.put('/aulas/:id/conteudo', async (req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>4||u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para preparar aulas.');
+  const [fonte,conteudo]=dadosConteudoAula(req.body);
+  await transacao(async client=>{
+    const aula=(await client.query('SELECT * FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
+    const turma=aula&&await carregarTurma(u,aula.turma_id,client);
+    if(!turma)throw erro(404,'Aula não encontrada.');
+    if(!['ATIVA','PLANEJAMENTO'].includes(turma.status))throw erro(409,'Turma encerrada.');
+    await client.query('UPDATE aulas_ministradas SET fonte_conteudo=$1,conteudo_aula=$2 WHERE id=$3',[fonte,conteudo,aula.id]);
+  });
+  res.json({ok:true});
+});
 // Confirmar aula (professor marca como concluída)
 router.post('/aulas/:id/confirmar', async (req, res) => {
   const u = req.usuario;
@@ -892,7 +915,7 @@ router.get('/turmas/:id/relatorio/desempenho', async (req, res) => {
 router.get('/aulas/:id/presencas', async (req,res) => {
   const aula = (await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[id(req.params.id)])).rows[0];
   if (!aula || !(await carregarTurma(req.usuario,aula.turma_id))) throw erro(404,'Aula não encontrada.');
-  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida,e.resposta AS entrega_resposta,e.entregue_em
+  const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.presenca_automatica,FALSE) AS presenca_automatica,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida,e.resposta AS entrega_resposta,e.entregue_em
     FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
     LEFT JOIN presenca_aulas pa ON pa.inscricao_id=it.id AND pa.aula_id=$1
     LEFT JOIN entregas_aula e ON e.inscricao_id=it.id AND e.aula_id=$1
@@ -910,12 +933,15 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   if (!Array.isArray(presencas) || !presencas.length || presencas.length>500) throw erro(400,'Chamada inválida.');
   if(presencas.some(x=>!x||typeof x!=='object'))throw erro(400,'Chamada inválida.');
   const ids=presencas.map(x=>id(x.inscricao_id,'Aluno'));
-  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean'||(x.tarefa_concluida!==undefined&&typeof x.tarefa_concluida!=='boolean'))) throw erro(400,'Chamada inválida.');
+  if (new Set(ids).size!==ids.length || presencas.some(x=>typeof x.presente!=='boolean'||(x.tarefa_concluida!==undefined&&typeof x.tarefa_concluida!=='boolean')||(x.presenca_alterada!==undefined&&typeof x.presenca_alterada!=='boolean'))) throw erro(400,'Chamada inválida.');
   await transacao(async client=>{
     const alunos=await client.query(`SELECT id FROM inscricoes_turma WHERE turma_id=$1 AND status IN ('ATIVO','INSCRITO') ORDER BY id FOR UPDATE`,[aula.turma_id]);
     if (alunos.rowCount!==ids.length||alunos.rows.some(x=>!ids.includes(String(x.id)))) throw erro(400,'Há um aluno que não pertence a esta turma.');
     for (const x of presencas) await client.query(`INSERT INTO presenca_aulas (aula_id,inscricao_id,presente,tarefa_concluida) VALUES ($1,$2,$3,COALESCE($4::boolean,FALSE))
-      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET presente=EXCLUDED.presente,tarefa_concluida=COALESCE($4::boolean,presenca_aulas.tarefa_concluida)`,[aulaId,x.inscricao_id,x.presente,x.tarefa_concluida??null]);
+      ON CONFLICT (aula_id,inscricao_id) DO UPDATE SET
+      presente=CASE WHEN NOT $5::boolean AND presenca_aulas.presenca_automatica THEN presenca_aulas.presente ELSE EXCLUDED.presente END,
+      presenca_automatica=CASE WHEN $5::boolean THEN FALSE ELSE presenca_aulas.presenca_automatica END,
+      tarefa_concluida=COALESCE($4::boolean,presenca_aulas.tarefa_concluida)`,[aulaId,x.inscricao_id,x.presente,x.tarefa_concluida??null,x.presenca_alterada!==false]);
     await client.query('UPDATE aulas_ministradas SET professora_confirmou=TRUE,data_confirmacao=NOW() WHERE id=$1',[aulaId]);
   });
   res.json({ok:true});

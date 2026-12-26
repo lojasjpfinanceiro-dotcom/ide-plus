@@ -885,3 +885,8 @@ CREATE TABLE IF NOT EXISTS convites_acesso (
  cancelado_em TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX IF NOT EXISTS convites_acesso_pendente_idx ON convites_acesso(usuario_id) WHERE aceito_em IS NULL AND cancelado_em IS NULL;
+
+-- Conteúdo planejado pelo professor, específico da aula (sem alterar a biblioteca).
+ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS fonte_conteudo VARCHAR(20) NOT NULL DEFAULT 'BIBLIOTECA';
+ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS conteudo_aula TEXT;
+ALTER TABLE presenca_aulas ADD COLUMN IF NOT EXISTS presenca_automatica BOOLEAN NOT NULL DEFAULT FALSE;

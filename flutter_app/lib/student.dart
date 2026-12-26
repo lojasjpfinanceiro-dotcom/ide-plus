@@ -5,11 +5,12 @@ import 'communication.dart';
 import 'package:printing/printing.dart';
 import 'diploma_pdf.dart';
 import 'assessments.dart' show ExamForm;
-import 'study.dart' show studyRows,studyDate;
-import 'materials.dart' show safeMaterialUrl;
+import 'study.dart' show studyRows,studyDate,lessonStep,lessonSourceLabel,lessonSourceColor;
+import 'materials.dart' show safeMaterialUrl,MaterialLink;
 
 class StudentArea extends StatefulWidget{
-  const StudentArea({super.key,required this.request,this.embedded=false});
+  const StudentArea({super.key,required this.request,this.resolve,this.embedded=false});
+  final MaterialLink? resolve;
   final bool embedded;
   final UserRequest request;
   @override
@@ -57,23 +58,22 @@ class _StudentAreaState extends State<StudentArea>{
     final raw=value?.toString()??'';
     return raw.length>=5?raw.substring(0,5):'Horário a confirmar';
   }
+  final Set<String> joining={};
   Future<void> participar(Map<String,dynamic> aula)async{
     final url=safeMaterialUrl(aula['link_live']?.toString()??'');
-    if(url==null||aula['status_live']!='EM_ANDAMENTO')return;
+    final key='${aula['matricula_id']}-${aula['id']}';
+    if(url==null||aula['status_live']!='EM_ANDAMENTO'||joining.contains(key))return;
+    setState(()=>joining.add(key));
     try{
       if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir a videochamada.');
       if(!mounted||aula['tipo_aula']!='HIBRIDA'||aula['presente']==true)return;
-      final entrou=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:const Text('Confirme sua participação'),
-        content:const Text('Confirme somente depois de entrar efetivamente na videochamada.'),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Ainda não entrei')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Entrei na aula'))]));
-      if(entrou!=true||!mounted)return;
       await widget.request('/nivel4/aluno/me/aulas/${aula['id']}/participar','POST',{'matricula_id':aula['matricula_id']});
       if(!mounted)return;
       setState(()=>aula['presente']=true);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Presença registrada.')));
       await load();
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Não foi possível concluir a entrada ou registrar a presença: $e')));}
+    finally{if(mounted)setState(()=>joining.remove(key));}
   }
   Future<void> notices()async{
     final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request));
@@ -92,6 +92,58 @@ class _StudentAreaState extends State<StudentArea>{
     try{final r=await widget.request('/nivel4/aluno/me/certificado/${row['id']}','GET',null);final bytes=await buildDiplomaPdf(r);if(mounted)await Printing.sharePdf(bytes:bytes,filename:'IDE-certificado.pdf');}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> showMaterial(Map<String,dynamic> material)async{
+    final id=material['slides_arquivo_id']?.toString();
+    if(id==null||widget.resolve==null)return;
+    try{
+      final r=await widget.request('/discipulado/arquivos/$id/link','GET',null);
+      final p=r['url']?.toString()??'';
+      if(!p.startsWith('/api/discipulado/arquivos/$id/ver?'))throw Exception('Link de material inválido.');
+      final uri=widget.resolve!(p);
+      if(!mounted)return;
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Material da lição'),content:const Text('Abra o arquivo para ler ou salvar pelo navegador.'),actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar')),
+        FilledButton.icon(onPressed:()=>open(uri),icon:const Icon(Icons.download_outlined),label:const Text('Abrir / baixar')),
+      ]));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  Widget materialContent(Map<String,dynamic> l)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    for(final k in ['objetivo','versiculos','resumo','tarefa'])if(l[k]!=null&&l[k].toString().isNotEmpty)...[
+      Text(const {'objetivo':'Objetivo','versiculos':'Referências bíblicas','resumo':'Explicação','tarefa':'Tarefa'}[k]!,style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF6542A6))),
+      SelectableText(l[k].toString()),const SizedBox(height:8),
+    ],
+    if(l['slides_arquivo_id']!=null&&widget.resolve!=null)OutlinedButton.icon(onPressed:()=>showMaterial(l),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Ler / baixar material')),
+    for(final k in ['slides_url','video_url'])if(safeMaterialUrl(l[k]?.toString()??'')!=null)TextButton.icon(onPressed:()=>open(safeMaterialUrl(l[k].toString())!),icon:const Icon(Icons.open_in_new),label:Text(k=='slides_url'?'Abrir slides':'Abrir vídeo')),
+  ]);
+  Widget lessonCard(Map<String,dynamic> a,Map<String,dynamic> r,List<Map<String,dynamic>> materials){
+    final active=['INSCRITO','ATIVO'].contains(r['status']),hybrid=a['tipo_aula']=='HIBRIDA';
+    final remote=hybrid||a['tipo_aula']=='ONLINE';
+    final status=a['status_live'];
+    final confirmed=a['professora_confirmou']==true,present=a['presente']==true;
+    final available=active&&remote&&status=='EM_ANDAMENTO'&&safeMaterialUrl(a['link_live']?.toString()??'')!=null;
+    final key='${a['matricula_id']}-${a['id']}';
+    final attendanceColor=present?const Color(0xFF176B42):confirmed?Colors.red.shade700:const Color(0xFF9A4C08);
+    final material=materials.where((l)=>l['matricula_id'].toString()==r['id'].toString()&&l['id'].toString()==a['licao_id'].toString()).firstOrNull;
+    final date=dataBr(a['data_aula']);
+    final source=a['fonte_conteudo'];
+    return Card(clipBehavior:Clip.antiAlias,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Container(color:const Color(0xFF6542A6).withValues(alpha:.11),padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(a['titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18,color:Color(0xFF6542A6))),
+        Text('$date · ${horaBr(a['hora_inicio'])} · ${hybrid?'Híbrida':remote?'On-line':'Presencial'}'),
+        Text(switch(status){'EM_ANDAMENTO'=>'Em andamento','AGENDADA'=>'Agendada','ENCERRADA'=>'Encerrada',_=>'Indisponível'},style:TextStyle(fontWeight:FontWeight.bold,color:status=='EM_ANDAMENTO'?const Color(0xFF175DA8):Colors.grey.shade700)),
+      ])),
+      Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        lessonStep('1. Estude a lição',lessonSourceLabel(source),Icons.menu_book_outlined,lessonSourceColor(source)),
+        if(a['conteudo_aula']!=null)SelectableText(a['conteudo_aula'].toString()),
+        if(material!=null)ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Conteúdo e materiais da lição'),children:[materialContent(material)]),
+        lessonStep('2. Participe da aula',a['local']?.toString().isNotEmpty==true?'Local: ${a['local']}':remote?'Acompanhe pelo aplicativo.':'Compareça no horário combinado.',Icons.event_available,const Color(0xFF175DA8)),
+        if(available)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xFF175DA8),foregroundColor:Colors.white),onPressed:joining.contains(key)?null:()=>participar(a),icon:const Icon(Icons.video_call),label:Text(hybrid&&!present?'Entrar e registrar presença':'Entrar na aula ao vivo')),
+        lessonStep('3. Frequência',present?'Presença registrada':confirmed?(a['presente']==false?'Falta registrada':'Sem registro'):hybrid?'Entrada pelo IDE+ registra a presença. O professor confere a chamada.':'Aguardando chamada do professor.',present?Icons.check_circle_outline:Icons.fact_check_outlined,attendanceColor),
+        if(a['entregue_em']!=null)const Text('Atividade enviada — aguardando conferência.'),
+        if(active&&remote&&!confirmed&&status!='AGENDADA')OutlinedButton.icon(onPressed:()=>entrega(a),icon:const Icon(Icons.assignment_outlined),label:Text(a['entregue_em']!=null?'Revisar atividade':'Realizar atividade')),
+      ])),
+    ]));
+  }
   @override
   Widget build(BuildContext context){
     final rows=studyRows(data['matriculas']),lessons=studyRows(data['aulas']),materials=studyRows(data['materiais']);
@@ -107,7 +159,7 @@ class _StudentAreaState extends State<StudentArea>{
             Text("${r['curriculo']} · ${r['status']}"),
             Text("Professor: ${r['professor']}"),
             Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('Meu progresso', style: TextStyle(fontWeight: FontWeight.bold)),
+              lessonStep('Minha jornada até o batismo','Acompanhe aulas, frequência e avaliação.',Icons.school_outlined,const Color(0xFF6542A6)),
               Text("Presenças confirmadas: ${r['presencas']}/${r['aulas_confirmadas']}"),
               Text((num.tryParse(r['aulas_confirmadas'].toString())??0)==0?'Frequência: aguardando primeira chamada':'Frequência: ${((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)*100).toStringAsFixed(1)}%'),
               Text("Lições disponíveis: ${materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()).length}"),
@@ -115,30 +167,21 @@ class _StudentAreaState extends State<StudentArea>{
             ]))),
             if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
               LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
-            Text("Nota: ${r['nota_prova']??'Não disponível'}"),
+            lessonStep('Minhas aulas','Abra cada aula para estudar, participar e conferir a presença.',Icons.menu_book_outlined,const Color(0xFF6542A6)),
+            if(!lessons.any((a)=>a['matricula_id'].toString()==r['id'].toString()))const Text('Nenhuma aula agendada.'),
+            for(final a in (lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()).toList()..sort((a,b){
+              final rankA=a['status_live']=='EM_ANDAMENTO'?0:a['status_live']=='AGENDADA'?1:2;
+              final rankB=b['status_live']=='EM_ANDAMENTO'?0:b['status_live']=='AGENDADA'?1:2;
+              if(rankA!=rankB)return rankA.compareTo(rankB);
+              return (a['data_aula']??'').toString().compareTo((b['data_aula']??'').toString());
+            })))lessonCard(a,r,materials),
+            ExpansionTile(title:const Text('Biblioteca de lições'),children:[
+              for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
+                ExpansionTile(title:Text(l['titulo']?.toString()??'Lição'),children:[materialContent(l)]),
+            ]),
+            lessonStep('Avaliação e conclusão','Nota: ${r['nota_prova']??'Não disponível'}',Icons.quiz_outlined,const Color(0xFF176B42)),
             OutlinedButton.icon(onPressed:()=>assessment(r),icon:const Icon(Icons.quiz_outlined),label:const Text('Minha avaliação digital')),
             if(r['certificado']!=null)...[SelectableText("Certificado emitido: ${r['certificado']}"),OutlinedButton.icon(onPressed:()=>certificate(r),icon:const Icon(Icons.picture_as_pdf),label:const Text('Baixar certificado'))],
-            for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&['INSCRITO','ATIVO'].contains(r['status'])&&['ONLINE','HIBRIDA'].contains(x['tipo_aula'])&&safeMaterialUrl(x['link_live']?.toString()??'')!=null))
-              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                Text(a['titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),
-                Text("${dataBr(a['data_aula'])} · ${horaBr(a['hora_inicio'])} · ${a['tipo_aula']=='HIBRIDA'?'Híbrida':'On-line'}"),
-                if(a['local']!=null&&a['local'].toString().isNotEmpty)Text("Local: ${a['local']}"),
-                if(a['status_live']=='EM_ANDAMENTO')FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.green.shade800,foregroundColor:Colors.white),onPressed:()=>participar(a),icon:const Icon(Icons.video_call),label:const Text('Entrar na aula ao vivo')),
-                Text(switch(a['status_live']){'EM_ANDAMENTO'=>'Aula em andamento','AGENDADA'=>'Aula agendada','ENCERRADA'=>'Aula encerrada',_=>'Aula indisponível'},style:TextStyle(fontWeight:FontWeight.bold,color:a['status_live']=='EM_ANDAMENTO'?Colors.green.shade800:a['status_live']=='AGENDADA'?Colors.blue.shade800:Colors.grey.shade700)),
-                if(a['presente']==true)Text('✓ Presença registrada',style:TextStyle(color:Colors.green.shade800)) else if(a['status_live']=='EM_ANDAMENTO')Text(a['tipo_aula']=='HIBRIDA'?'Confirme sua participação após ingressar na chamada.':'O professor registra a chamada.'),
-              ]))),
-            ExpansionTile(title:const Text('Aulas e frequência'),children:[
-              for(final a in lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
-                ListTile(contentPadding:EdgeInsets.zero,onTap: ['ONLINE','HIBRIDA'].contains(a['tipo_aula'])&&a['professora_confirmou']!=true&&['INSCRITO','ATIVO'].contains(r['status'])?()=>entrega(a):null,title:Text(a['titulo']?.toString()??'Aula'),subtitle:Text("${dataBr(a['data_aula'])} · ${a['presente']==true?'Presente':a['professora_confirmou']!=true?(a['entregue_em']!=null?'Atividade enviada — aguardando professor':['ONLINE','HIBRIDA'].contains(a['tipo_aula'])?'Toque para realizar atividade':'A confirmar'):a['presente']==true?'Presente':a['presente']==false?'Falta':'Sem registro'}")),
-            ]),
-            ExpansionTile(initiallyExpanded:true,title:const Text('Minhas lições e materiais'),children:[
-              for(final l in materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()))
-                ExpansionTile(title:Text(l['titulo']?.toString()??'Lição'),children:[
-                  for(final k in ['objetivo','versiculos','resumo','tarefa'])if(l[k]!=null&&l[k].toString().isNotEmpty)...[Text(const {'objetivo':'Objetivo','versiculos':'Referências bíblicas','resumo':'Explicação','tarefa':'Tarefa'}[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),SelectableText(l[k].toString())],
-                  for(final k in ['slides_url','video_url'])
-                    if(safeMaterialUrl(l[k]?.toString()??'')!=null)TextButton.icon(onPressed:()=>open(safeMaterialUrl(l[k].toString())!),icon:const Icon(Icons.open_in_new),label:Text(k=='slides_url'?'Abrir slides':'Abrir vídeo')),
-                ]),
-            ]),
             const Divider(),
           ],
         ],

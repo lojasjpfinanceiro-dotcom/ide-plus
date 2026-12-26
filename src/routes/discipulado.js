@@ -376,7 +376,16 @@ router.post('/arquivos', express.raw({ type: () => true, limit: MAX_ARQUIVO }), 
 // Gera um link temporário (10 min) para abrir o arquivo em nova aba ou no telão
 router.get('/arquivos/:id/link', async (req, res) => {
   const u = req.usuario;
-  const a = (await db.query('SELECT id FROM arquivos WHERE id = $1 AND denominacao_id = $2', [req.params.id, u.denominacao_id])).rows[0];
+  const a = (await db.query(
+    u.nivel===5 ? `SELECT ar.id FROM arquivos ar WHERE ar.id=$1 AND ar.denominacao_id=$2 AND EXISTS (
+      SELECT 1 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
+        JOIN pessoas p ON p.id=i.pessoa_id JOIN modulos m ON m.curriculo_id=t.curriculo_id
+        JOIN licoes l ON l.modulo_id=m.id
+      WHERE i.usuario_aluno_id=$3 AND p.denominacao_id=$2 AND t.denominacao_id=$2
+        AND t.cidade_id=$4 AND p.cidade_id=t.cidade_id AND l.denominacao_id=$2 AND l.ativo
+        AND i.status IN ('INSCRITO','ATIVO','CONCLUIDO') AND l.slides_arquivo_id=ar.id)`
+    : 'SELECT id FROM arquivos WHERE id = $1 AND denominacao_id = $2',
+    u.nivel===5?[req.params.id,u.denominacao_id,u.id,u.cidade_id]:[req.params.id,u.denominacao_id])).rows[0];
   if (!a) return res.status(404).json({ erro: 'Arquivo não encontrado.' });
   const t = jwt.sign({ arq: String(a.id) }, SEGREDO(), { expiresIn: '10m' });
   res.json({ url: `/api/discipulado/arquivos/${a.id}/ver?t=${encodeURIComponent(t)}` });

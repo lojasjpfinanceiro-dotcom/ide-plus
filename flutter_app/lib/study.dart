@@ -12,6 +12,14 @@ import 'program_import.dart';
 
 List<Map<String,dynamic>> studyRows(dynamic raw) => raw is List ? raw.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList() : [];
 String studyDate(dynamic d) => d?.toString().split('T').first ?? '—';
+String lessonSourceLabel(dynamic value)=>switch(value){'LIVRO'=>'Livro / caderno','TEXTO'=>'Texto do professor',_=>'Lição da biblioteca'};
+Color lessonSourceColor(dynamic value)=>switch(value){'LIVRO'=>const Color(0xFF9A4C08),'TEXTO'=>const Color(0xFF175DA8),_=>const Color(0xFF6542A6)};
+Widget lessonStep(String title,String subtitle,IconData icon,Color color)=>Container(
+  margin:const EdgeInsets.symmetric(vertical:8),padding:const EdgeInsets.all(12),
+  decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(12)),
+  child:Row(children:[Icon(icon,color:color,size:26),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(title,style:TextStyle(fontWeight:FontWeight.bold,color:color,fontSize:16)),Text(subtitle),
+  ]))]));
 String isoDate(DateTime d) => '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
 
 Future<bool> studyDelete(BuildContext context,UserRequest request,String path,String label) async {
@@ -565,6 +573,10 @@ class _ClassDetailState extends State<ClassDetail>{
     final changed=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudentAssessment(student:row,request:widget.request));
     if(mounted&&changed==true)await load();
   }
+  Future<void> prepareLesson(Map<String,dynamic> row)async{
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonContentEditor(lesson:row,request:widget.request));
+    if(mounted&&saved==true)await load();
+  }
   Future<void> attendance(Map<String,dynamic> row)async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AttendanceForm(
       request:widget.request,lesson:row));
@@ -651,13 +663,13 @@ class _ClassDetailState extends State<ClassDetail>{
           ],
           if(tab==2)...[
             Text('2. Programação de aulas',style:Theme.of(context).textTheme.titleLarge),
-            const Text('Defina as datas das aulas e consulte o conteúdo da programação.'),
-            if(!archived&&!loading&&error==null)action('Agendar aula',Icons.add,purple,schedule),
+            lessonStep('Prepare a aula','Escolha a lição, livro ou texto próprio; depois programe o encontro.',Icons.edit_note,purple),
+            if(!archived&&!loading&&error==null)action('Preparar e agendar aula',Icons.add,purple,schedule),
             OutlinedButton.icon(onPressed:materials,icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais das aulas')),
           ],
           if(tab==3)...[
             Text('3. Registro de frequência',style:Theme.of(context).textTheme.titleLarge),
-            const Text('Escolha a aula abaixo e registre a chamada. Chamadas já registradas podem ser alteradas.'),
+            lessonStep('Frequência da turma','Na modalidade híbrida, a entrada pelo IDE+ registra a presença. Confira os demais alunos e salve a chamada.',Icons.fact_check_outlined,green),
             if(!archived&&!loading&&error==null&&pending!=null)action('Abrir chamada pendente',Icons.fact_check_outlined,green,()=>attendance(pending)),
           ],
           if(tab==4||tab==5)...[
@@ -679,9 +691,14 @@ class _ClassDetailState extends State<ClassDetail>{
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:12),leading:const Icon(Icons.event_note_outlined),
-            title:Text(l['licao_titulo']?.toString()??'Aula'),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
+            title:Text(l['licao_titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
             trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
-            if(!archived)Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:FilledButton.icon(onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada'))),
+            Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              lessonStep('1. ${lessonSourceLabel(l['fonte_conteudo'])}',l['conteudo_aula']?.toString()??'Consulte o conteúdo e os materiais da lição.',Icons.menu_book_outlined,lessonSourceColor(l['fonte_conteudo'])),
+              if(!archived)OutlinedButton.icon(onPressed:()=>prepareLesson(l),icon:const Icon(Icons.edit_note),label:const Text('Preparar / alterar conteúdo')),
+              if(!archived)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:green,foregroundColor:Colors.white),onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'2. Alterar chamada':'2. Fazer chamada')),
+              OutlinedButton.icon(onPressed:results,icon:const Icon(Icons.bar_chart),label:const Text('3. Acompanhar frequência')),
+            ])),
           ])),
         ],
       ],
@@ -784,7 +801,8 @@ class LessonSchedule extends StatefulWidget{
 class _LessonScheduleState extends State<LessonSchedule>{
   List<Map<String,dynamic>> options=[];
   String? selected,error;
-  final local=TextEditingController(),link=TextEditingController();
+  final local=TextEditingController(),link=TextEditingController(),content=TextEditingController();
+  String source='BIBLIOTECA';
   DateTime date=DateTime.now();
   String type='PRESENCIAL';
   TimeOfDay? startTime,endTime;
@@ -793,7 +811,7 @@ class _LessonScheduleState extends State<LessonSchedule>{
   @override
   void initState(){super.initState();load();}
   @override
-  void dispose(){local.dispose();link.dispose();super.dispose();}
+  void dispose(){local.dispose();link.dispose();content.dispose();super.dispose();}
   Future<void> load()async{
     try{
       final r=await widget.request('/discipulado/curriculos/${widget.curriculum}','GET',null);
@@ -805,6 +823,7 @@ class _LessonScheduleState extends State<LessonSchedule>{
   Future<void> save()async{
     final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
     if(l==null||saving)return;
+    if(source!='BIBLIOTECA'&&(content.text.trim().isEmpty||content.text.trim().length>10000)){setState(()=>error='Informe o conteúdo ou a referência do livro (até 10.000 caracteres).');return;}
     if(type!='PRESENCIAL'){
       final uri=Uri.tryParse(link.text.trim());
       if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty){setState(()=>error='Informe um link HTTPS válido para a reunião.');return;}
@@ -813,17 +832,21 @@ class _LessonScheduleState extends State<LessonSchedule>{
     if(type=='HIBRIDA'&&local.text.trim().isEmpty){setState(()=>error='Informe o local presencial da aula híbrida.');return;}
     if((startTime==null)!=(endTime==null)||startTime!=null&&clock(endTime!).compareTo(clock(startTime!))<=0){setState(()=>error='Informe os dois horários em ordem.');return;}
     setState((){saving=true;error=null;});
-    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':type,'local':local.text.trim(),'hora_inicio':startTime==null?null:clock(startTime!),'hora_fim':endTime==null?null:clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim()});
+    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':type,'local':local.text.trim(),'hora_inicio':startTime==null?null:clock(startTime!),'hora_fim':endTime==null?null:clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim(),'fonte_conteudo':source,'conteudo_aula':content.text.trim()});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
-    title:const Text('Agendar aula'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    title:const Text('Preparar e agendar aula'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       if(loading)const LinearProgressIndicator(),
+      lessonStep('1. Escolha a lição','Tema previsto na programação da turma.',Icons.menu_book_outlined,const Color(0xFF6542A6)),
       DropdownButtonFormField<String>(initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'Lição'),items:options.map((l)=>DropdownMenuItem(value:userId(l['id']),child:Text(l['label'].toString(),overflow:TextOverflow.ellipsis))).toList(),
         onChanged:saving||loading?null:(v)=>setState(()=>selected=v)),
       const SizedBox(height:12),
+      lessonStep('2. Prepare o conteúdo','Use a biblioteca, indique o livro ou escreva sua própria lição.',Icons.edit_note,const Color(0xFF175DA8)),
+      LessonContentFields(source:source,controller:content,enabled:!saving,onChanged:(v)=>setState(()=>source=v)),
+      lessonStep('3. Programe o encontro','Defina modalidade, dia e horário. Na híbrida, a presença será registrada quando o aluno entrar pelo IDE+.',Icons.event_note,const Color(0xFF176B42)),
       DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:const [DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),DropdownMenuItem(value:'ONLINE',child:Text('Online')),DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
       const SizedBox(height:12),
       TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
@@ -845,6 +868,55 @@ class _LessonScheduleState extends State<LessonSchedule>{
     ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||selected==null?null:save,child:const Text('Salvar'))],
   ));
 }
+class LessonContentFields extends StatelessWidget{
+  const LessonContentFields({super.key,required this.source,required this.controller,required this.enabled,required this.onChanged});
+  final String source;
+  final TextEditingController controller;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    for(final item in ['BIBLIOTECA','LIVRO','TEXTO'])Padding(padding:const EdgeInsets.only(bottom:6),child:ChoiceChip(
+      label:Text(lessonSourceLabel(item)),avatar:Icon(item=='TEXTO'?Icons.edit_note:Icons.menu_book_outlined,color:source==item?Colors.white:lessonSourceColor(item)),
+      selected:source==item,selectedColor:lessonSourceColor(item),labelStyle:TextStyle(color:source==item?Colors.white:lessonSourceColor(item)),showCheckmark:false,
+      onSelected:enabled?(_)=>onChanged(item):null)),
+    if(source=='BIBLIOTECA')const Text('O aluno terá acesso à lição e aos materiais autorizados disponíveis na biblioteca.'),
+    if(source!='BIBLIOTECA')TextField(controller:controller,enabled:enabled,minLines:source=='TEXTO'?5:2,maxLines:10,maxLength:10000,
+      decoration:InputDecoration(labelText:source=='LIVRO'?'Livro, capítulo, páginas e orientação':'Texto da lição',alignLabelWithHint:true)),
+  ]);
+}
+class LessonContentEditor extends StatefulWidget{
+  const LessonContentEditor({super.key,required this.lesson,required this.request});
+  final Map<String,dynamic> lesson;
+  final UserRequest request;
+  @override
+  State<LessonContentEditor> createState()=>_LessonContentEditorState();
+}
+class _LessonContentEditorState extends State<LessonContentEditor>{
+  late String source=widget.lesson['fonte_conteudo']?.toString()??'BIBLIOTECA';
+  late final TextEditingController content=TextEditingController(text:widget.lesson['conteudo_aula']?.toString()??'');
+  bool saving=false;
+  String? error;
+  @override
+  void dispose(){content.dispose();super.dispose();}
+  Future<void> save()async{
+    if(saving)return;
+    if(source!='BIBLIOTECA'&&content.text.trim().isEmpty){setState(()=>error='Informe o conteúdo ou a referência.');return;}
+    setState(()=>saving=true);
+    try{
+      await widget.request("/nivel4/aulas/${widget.lesson['id']}/conteudo",'PUT',{'fonte_conteudo':source,'conteudo_aula':content.text.trim()});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted)setState((){saving=false;error=e.toString();});}
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
+    title:Text('Preparar — ${widget.lesson['licao_titulo']??'Aula'}'),
+    content:SizedBox(width:500,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+      LessonContentFields(source:source,controller:content,enabled:!saving,onChanged:(v)=>setState(()=>source=v)),
+      if(saving)const LinearProgressIndicator(),if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving?null:save,child:const Text('Salvar conteúdo'))],
+  ));
+}
 class AttendanceForm extends StatefulWidget{
   const AttendanceForm({super.key,required this.request,required this.lesson});
   final UserRequest request;
@@ -855,6 +927,7 @@ class AttendanceForm extends StatefulWidget{
 class _AttendanceFormState extends State<AttendanceForm>{
   List<Map<String,dynamic>> students=[];
   Map<String,bool> present={},tasks={};
+  final Set<String> changedPresence={};
   String task='';
   bool loading=true,saving=false;
   String? error;
@@ -864,14 +937,14 @@ class _AttendanceFormState extends State<AttendanceForm>{
   Future<void> load()async{
     setState((){loading=true;error=null;});
     try{final r=await widget.request('$path/presencas','GET',null);final rows=studyRows(r['alunos']);
-      if(mounted){setState((){students=rows;present={for(final s in rows)s['inscricao_id'].toString():s['presente']==true};tasks={for(final s in rows)s['inscricao_id'].toString():s['tarefa_concluida']==true};task=r['tarefa']?.toString()??'';});}
+      if(mounted){setState((){students=rows;changedPresence.clear();present={for(final s in rows)s['inscricao_id'].toString():s['presente']==true};tasks={for(final s in rows)s['inscricao_id'].toString():s['tarefa_concluida']==true};task=r['tarefa']?.toString()??'';});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
   Future<void> save()async{
     if(saving||loading||students.isEmpty)return;
     setState((){saving=true;error=null;});
-    try{await widget.request('$path/chamada','POST',{'presencas':[for(final e in present.entries){'inscricao_id':e.key,'presente':e.value,'tarefa_concluida':tasks[e.key]??false}]});
+    try{await widget.request('$path/chamada','POST',{'presencas':[for(final e in present.entries){'inscricao_id':e.key,'presente':e.value,'presenca_alterada':changedPresence.contains(e.key),'tarefa_concluida':tasks[e.key]??false}]});
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
@@ -879,18 +952,23 @@ class _AttendanceFormState extends State<AttendanceForm>{
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
     title:Text('Chamada — ${widget.lesson['licao_titulo']??'Aula'}'),
     content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('${studyDate(widget.lesson['data_aula'])} · ${present.values.where((x)=>x).length} presentes · ${present.values.where((x)=>!x).length} faltas'),
-      if(!loading&&students.isNotEmpty)Wrap(spacing:8,children:[OutlinedButton(onPressed:saving?null:()=>setState(()=>present.updateAll((k,v)=>true)),child:const Text('Todos presentes')),OutlinedButton(onPressed:saving?null:()=>setState(()=>present.updateAll((k,v)=>false)),child:const Text('Todos ausentes'))]),
+      lessonStep('Chamada da aula','${studyDate(widget.lesson['data_aula'])} · ${present.values.where((x)=>x).length} presentes · ${present.values.where((x)=>!x).length} a confirmar',Icons.fact_check_outlined,const Color(0xFF176B42)),
+      if(widget.lesson['tipo_aula']=='HIBRIDA')...[
+        const Text('A presença registrada pelo aluno aparece marcada. Atualize antes de marcar os alunos presenciais e salvar.'),
+        OutlinedButton.icon(onPressed:saving||loading?null:load,icon:const Icon(Icons.refresh),label:const Text('Atualizar (descarta alterações não salvas)')),
+      ],
+      if(!loading&&students.isNotEmpty)Wrap(spacing:8,children:[OutlinedButton(onPressed:saving?null:()=>setState((){changedPresence.addAll(present.keys);present.updateAll((k,v)=>true);}),child:const Text('Todos presentes')),OutlinedButton(onPressed:saving?null:()=>setState((){changedPresence.addAll(present.keys);present.updateAll((k,v)=>false);}),child:const Text('Todos ausentes'))]),
       if(loading||saving)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),if(students.isEmpty)TextButton(onPressed:load,child:const Text('Tentar novamente'))],
       if(!loading&&students.isEmpty)const Text('Nenhum aluno ativo ou inscrito.'),
       if(task.isNotEmpty)Text('Tarefa: $task'),
       for(final s in students)...[CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(s['nome']?.toString()??'Aluno'),
-        value:present[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>present[s['inscricao_id'].toString()]=v??false)),
+        subtitle:s['presenca_automatica']==true&&!changedPresence.contains(s['inscricao_id'].toString())?const Text('✓ Presença automática pelo IDE+',style:TextStyle(color:Color(0xFF176B42))):null,
+        value:present[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState((){final k=s['inscricao_id'].toString();changedPresence.add(k);present[k]=v??false;})),
         if(s['entrega_resposta']!=null)Padding(padding:const EdgeInsets.only(left:24,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           const Text('Atividade digital recebida',style:TextStyle(fontWeight:FontWeight.bold)),
           SelectableText(s['entrega_resposta'].toString()),
-          OutlinedButton.icon(onPressed:saving?null:()=>setState((){final k=s['inscricao_id'].toString();present[k]=true;tasks[k]=true;}),icon:const Icon(Icons.check_circle_outline),label:const Text('Validar atividade e presença')),
+          OutlinedButton.icon(onPressed:saving?null:()=>setState((){final k=s['inscricao_id'].toString();changedPresence.add(k);present[k]=true;tasks[k]=true;}),icon:const Icon(Icons.check_circle_outline),label:const Text('Validar atividade e presença')),
           const Text('A validação será registrada ao salvar a chamada.'),
         ])),
         if(task.isNotEmpty||s['entrega_resposta']!=null)CheckboxListTile(contentPadding:const EdgeInsets.only(left:24),title:const Text('Tarefa concluída'),value:tasks[s['inscricao_id'].toString()]??false,onChanged:saving?null:(v)=>setState(()=>tasks[s['inscricao_id'].toString()]=v??false)),
