@@ -651,6 +651,13 @@ class _SessionPageState extends State<SessionPage> {
     try{
       final rows=await control.readList('/auth/niveis/usuarios');
       if(!mounted||api.token!=before)return;
+      // Prioriza contas com vínculos reais, sem ocultar usuários novos nem trocar identidades automaticamente.
+      rows.sort((a,b){
+        final ar=int.tryParse(a['registros']?.toString()??'')??0;
+        final br=int.tryParse(b['registros']?.toString()??'')??0;
+        final byLinks=(br>0?1:0).compareTo(ar>0?1:0);
+        return byLinks!=0?byLinks:(a['nome']??'').toString().compareTo((b['nome']??'').toString());
+      });
       final selected=await showDialog<String>(context:context,builder:(_)=>LocalManagerPicker(rows:rows,initialLevel:level,currentUser:delegated ? (profile?['id']?.toString()) : null));
       if(!mounted||api.token!=before||selected==null)return;
       attemptedSwitch=true;
@@ -901,7 +908,18 @@ class _LocalManagerPickerState extends State<LocalManagerPicker>{
           ]),
           enabled:r['id'].toString()!=widget.currentUser,
           trailing:r['id'].toString()==widget.currentUser?const Icon(Icons.check_circle,color:Colors.green):const Icon(Icons.chevron_right),
-          onTap:r['id'].toString()==widget.currentUser?null:()=>Navigator.pop(context,r['id'].toString()),
+          onTap:r['id'].toString()==widget.currentUser?null:() async {
+            final count=int.tryParse(r['registros']?.toString()??'');
+            if(count==0){
+              final proceed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+                title:const Text('Conta sem vínculos ativos'),
+                content:Text("A conta #${r['id']} não possui ${selectedLevel==5?'matrículas ativas':'turmas ativas'}. Se você procura dados existentes, volte e escolha a conta que possui vínculos. Deseja continuar com esta conta mesmo assim?"),
+                actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Escolher outra conta')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Continuar'))],
+              ));
+              if(proceed!=true||!mounted)return;
+            }
+            if(mounted)Navigator.pop(context,r['id'].toString());
+          },
         )
       ],
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancelar'))]);
