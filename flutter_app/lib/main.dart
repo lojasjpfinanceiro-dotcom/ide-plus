@@ -918,7 +918,7 @@ class _LocalManagerPickerState extends State<LocalManagerPicker>{
               ));
               if(proceed!=true||!mounted)return;
             }
-            if(mounted)Navigator.pop(context,r['id'].toString());
+            if(context.mounted)Navigator.pop(context,r['id'].toString());
           },
         )
       ],
