@@ -221,6 +221,12 @@ class _SessionPageState extends State<SessionPage> {
   OfflinePeople? offlinePeople;
   final offlineSessionStorage=const FlutterSecureStorage();
   bool restrictedOffline=false;
+  bool restoringOffline=false;
+  Future<void> openSavedOffline() async {
+    if(restoringOffline||busy)return;
+    setState(()=>restoringOffline=true);
+    try{await restoreOfflineSession();if(mounted&&profile==null)setState(()=>error='Nenhuma sessão offline válida neste aparelho. Entre com internet uma vez, sem usar Sair antes do acesso offline.');}finally{if(mounted)setState(()=>restoringOffline=false);}
+  }
   static const offlineSessionKey='ide_offline_session_v2';
   Future<void> rememberOfflineSession() async {
     if(widget.api!=null)return;
@@ -359,7 +365,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void initState(){
     super.initState();
-    unawaited(restoreOfflineSession());
+    if(widget.api==null&&inviteCode==null){restoringOffline=true;unawaited(restoreOfflineSession().whenComplete((){if(mounted)setState(()=>restoringOffline=false);}));}
   }
 
   @override
@@ -385,7 +391,7 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   Future<void> signIn() async {
-    if (busy || !(form.currentState?.validate() ?? false)) return;
+    if (busy || restoringOffline || !(form.currentState?.validate() ?? false)) return;
     final generation = ++sessionGeneration;
     setState(() { busy = true; error = null; });
     try {
@@ -429,7 +435,8 @@ class _SessionPageState extends State<SessionPage> {
       });
       restrictedOffline=false;
       prepareOffline();
-      unawaited(rememberOfflineSession());
+      await rememberOfflineSession();
+      if(!mounted||api.token!=session)return;
       startApprovalPolling();
       if (!forcePassword) unawaited(loadSummary());
     } on ApiFailure catch (e) {
@@ -568,6 +575,7 @@ class _SessionPageState extends State<SessionPage> {
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
+          if(widget.api==null)OutlinedButton.icon(onPressed:busy||restoringOffline?null:openSavedOffline,icon:const Icon(Icons.cloud_off),label:const Text('Acessar cadastro offline')),
           if(busy&&loginStage!=null)Padding(padding:const EdgeInsets.only(top:8,bottom:10),child:Text(loginStage!,textAlign:TextAlign.center,style:const TextStyle(color:navy,fontWeight:FontWeight.w600))),
           message(error), action('Entrar', signIn),
           const SizedBox(height: 20),
@@ -898,6 +906,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   Widget build(BuildContext context) {
     if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
+    if (profile == null && restoringOffline) return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Verificando acesso salvo no aparelho…')])));
     if (profile == null) return loginScreen();
     if(restrictedOffline||offlinePeople?.online==false)return offlineScreen();
     if (forcePassword) return passwordScreen();
