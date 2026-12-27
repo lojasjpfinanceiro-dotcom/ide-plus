@@ -894,7 +894,30 @@ class _LessonScheduleState extends State<LessonSchedule>{
           try{if(!await launchUrl(Uri.parse('https://meet.google.com/'),mode:LaunchMode.externalApplication,webOnlyWindowName:'_blank'))throw Exception('Não foi possível abrir o Google Meet.');}
           catch(e){if(mounted)setState(()=>error=e.toString());}
         },icon:const Icon(Icons.video_call),label:const Text('Criar reunião no Google Meet')),
-        TextField(controller:link,enabled:!saving,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Link HTTPS da aula')),
+        const SizedBox(height:12),
+        FilledButton.icon(
+          onPressed:saving?null:()async{
+            try{
+              final data=await Clipboard.getData(Clipboard.kTextPlain);
+              if(!mounted)return;
+              final raw=data?.text?.trim()??'';
+              final match=RegExp(r'https://[^\s<>]+').firstMatch(raw);
+              final value=match?.group(0)??'';
+              final uri=Uri.tryParse(value);
+              if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty){
+                setState(()=>error='Copie o link da reunião no Google Meet e toque novamente em Colar link.');
+                return;
+              }
+              FocusScope.of(context).unfocus();
+              setState((){link.text=value;error=null;});
+            }catch(e){if(mounted)setState(()=>error='Não foi possível ler a área de transferência. Cole o link manualmente no campo abaixo.');}
+          },
+          icon:const Icon(Icons.content_paste),
+          label:const Text('Colar link da reunião'),
+        ),
+        const SizedBox(height:8),
+        TextField(controller:link,enabled:!saving,keyboardType:TextInputType.url,scrollPadding:const EdgeInsets.all(24),decoration:const InputDecoration(labelText:'Link HTTPS da aula',hintText:'https://meet.google.com/...')),
+        const Text('Ao voltar do Meet, toque em Colar link da reunião. Se o celular pedir permissão para colar, autorize.'),
       ],
       Wrap(spacing:8,children:[
         OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:startTime??const TimeOfDay(hour:19,minute:0));if(mounted&&t!=null){setState(()=>startTime=t);}},child:Text('Início: ${startTime==null?'Selecionar':clock(startTime!)}')),
