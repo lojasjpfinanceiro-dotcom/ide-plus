@@ -870,3 +870,45 @@ test('Indicadores do início são exclusivos por etapa e as listas correspondem 
  }
  }finally{await db.query('DELETE FROM pessoas WHERE id=$1',[person]);}
 });
+
+test('Presidência administra usuários da denominação e coordenador vê docentes reais sem duplicar contas',async()=>{
+ const hash=await bcrypt.hash('senha-fixture',4);
+ const docente=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash,criado_por) VALUES($1,4,$2,'Professor de outro cadastro','docente-diretorio@fixture.invalid',$3,$4)",[fixture.d,fixture.city,hash,fixture.president]);
+ const outro=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,4,$2,'Professor outra cidade','docente-outra-cidade@fixture.invalid',$3)",[fixture.d,fixture.other,hash]);
+ const aluno=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,5,$2,'Aluno diretório','aluno-diretorio@fixture.invalid',$3)",[fixture.d,fixture.city,hash]);
+ const lista=await api('/usuarios',fixture.coordinator);
+ assert.equal(lista.status,200);
+ const visivel=lista.data.find(x=>x.id===docente);
+ assert.ok(visivel);
+ assert.equal(visivel.gerenciavel,false);
+ assert.equal(visivel.email,undefined);
+ assert.ok(!lista.data.some(x=>x.id===outro));
+ assert.equal((await api('/usuarios/'+docente,fixture.coordinator,'DELETE')).status,404);
+ const professores=await api('/nivel4/professores',fixture.coordinator);
+ assert.equal(professores.status,200);
+ assert.ok(professores.data.professores.some(x=>x.id===docente));
+ assert.ok(!professores.data.professores.some(x=>x.id===outro));
+ assert.ok(!professores.data.professores.some(x=>x.id===aluno));
+ assert.equal((await api('/nivel4/professor/cadastro',docente)).data.cadastrado,true);
+ const painel=await api('/nivel4/turmas',fixture.coordinator);
+ assert.ok(painel.data.professores.some(x=>x.id===docente));
+ const geral=await api('/usuarios/cadastro-geral',fixture.president);
+ assert.equal(geral.status,200);
+ assert.equal(geral.data.find(x=>x.id===docente).gerenciavel,true);
+ assert.ok(!geral.data.some(x=>x.id===fixture.external));
+ assert.equal((await api('/usuarios/'+docente+'/permissoes',fixture.president)).status,200);
+ assert.equal((await api('/usuarios/'+docente+'/permissoes',fixture.president,'PUT',{permissoes:[]})).status,200);
+ const edicao={nivel:4,nome:'Professor preservado',email:'docente-diretorio@fixture.invalid',cidade_id:fixture.city,ativo:true};
+ assert.equal((await api('/usuarios/'+docente,fixture.president,'PUT',edicao)).status,200);
+ assert.equal((await api('/usuarios/'+docente,fixture.president,'PUT',{...edicao,nivel:2})).status,400);
+ assert.equal((await api('/usuarios/'+aluno,fixture.president,'PUT',{nivel:5,nome:'Aluno atualizado',email:'aluno-diretorio@fixture.invalid',cidade_id:fixture.city})).status,200);
+ assert.equal((await api('/usuarios/'+aluno,fixture.president,'PUT',{nivel:4,nome:'Aluno atualizado',email:'aluno-diretorio@fixture.invalid',cidade_id:fixture.city})).status,400);
+ assert.equal((await api('/usuarios/'+fixture.external,fixture.president,'DELETE')).status,404);
+ assert.equal((await api('/usuarios/'+fixture.president,fixture.president,'DELETE')).status,400);
+ assert.equal((await api('/usuarios/'+docente,fixture.president,'DELETE')).status,200);
+ const desativado=(await db.query('SELECT ativo,nome FROM usuarios WHERE id=$1',[docente])).rows[0];
+ assert.deepEqual(desativado,{ativo:false,nome:'Professor preservado'});
+ assert.ok(!(await api('/nivel4/professores',fixture.coordinator)).data.professores.some(x=>x.id===docente));
+ assert.equal((await api('/usuarios/'+docente,fixture.president,'PUT',edicao)).status,200);
+ assert.ok((await api('/nivel4/professores',fixture.coordinator)).data.professores.some(x=>x.id===docente));
+});

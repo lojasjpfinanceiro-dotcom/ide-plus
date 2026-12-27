@@ -23,32 +23,36 @@ function escopo(u, alias = 'u') {
 
 router.get('/', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão para gerenciar usuários.' });
-  const e = escopo(req.usuario);
+  const eu = req.usuario;
+  const e = escopo(eu);
+  // O coordenador pode localizar todos os docentes da cidade para vincular turmas.
+  // As contas de outro responsável são somente consulta, sem contatos ou CPF.
+  const where = eu.nivel === 3 ? `u.denominacao_id=$1 AND u.cidade_id=$2 AND u.nivel=$3` : e.sql;
   const { rows } = await db.query(
-    `SELECT u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
+    `SELECT (${e.sql}) AS gerenciavel, u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
             u.cpf, u.fora_do_brasil, u.trocar_senha, u.criado_por, u.nascimento::text AS nascimento,
             c.nome AS cidade, cg.nome AS cargo
        FROM usuarios u
        LEFT JOIN cidades c ON c.id = u.cidade_id
        LEFT JOIN cargos cg ON cg.id = u.cargo_id
-      WHERE ${e.sql}
+      WHERE ${where}
       ORDER BY u.nivel, u.nome`, e.params);
-  // CPF completo só para o Nível 1 e para quem cadastrou a pessoa
-  const eu = req.usuario;
-  res.json(rows.map(({ cpf, criado_por, ...u }) => ({
+  res.json(rows.map(({ cpf, criado_por, ...u }) => u.gerenciavel ? ({
     ...u, tem_cpf: !!cpf, cpf_mascarado: mascararCpf(cpf),
     cpf: eu.nivel === 1 || String(criado_por) === String(eu.id) ? cpf : null
+  }) : ({
+    id:u.id,nome:u.nome,nivel:u.nivel,cidade_id:u.cidade_id,cidade:u.cidade,cargo:u.cargo,ativo:u.ativo,gerenciavel:false
   })));
 });
 
-// Consulta administrativa somente leitura; não amplia o escopo de edição.
+// Diretório presidencial: gestão de todas as contas da própria denominação.
 router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
   const eu=req.usuario;
   if (!podeGerenciar(eu)) return res.status(403).json({erro:'Sem permissão para consultar usuários.'});
   const e=eu.nivel===1 ? {sql:'u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5',params:[eu.denominacao_id]} : escopo(eu);
   res.set('Cache-Control','no-store');
   const {rows}=await db.query(`
-    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cpf,u.criado_por,
+    SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cargo_id,u.cpf,u.criado_por,
       u.fora_do_brasil,u.trocar_senha,
       COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
       EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
@@ -66,7 +70,7 @@ router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
         AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf
       ORDER BY pe.id LIMIT 1) p ON TRUE
     WHERE ${e.sql} ORDER BY u.nome,u.id`,e.params);
-  res.json(rows.map(({cpf,criado_por,...u})=>({...u,tem_cpf:!!cpf,cpf_mascarado:mascararCpf(cpf),cpf:eu.nivel===1||String(criado_por)===String(eu.id)?cpf:null})));
+  res.json(rows.map(({cpf,criado_por,...u})=>({...u,gerenciavel:true,tem_cpf:!!cpf,cpf_mascarado:mascararCpf(cpf),cpf:eu.nivel===1||String(criado_por)===String(eu.id)?cpf:null})));
 });
 
 async function validar(req, dados, atual) {
@@ -76,16 +80,20 @@ async function validar(req, dados, atual) {
   }
   const u = req.usuario;
   const nivel = Number(dados.nivel);
-  if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= 4)) return 'Escolha o nível do usuário.';
-  if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
+  if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= (atual ? 5 : 4))) return 'Escolha o nível do usuário.';
+  // Edição presidencial de conta existente, incluindo docentes e alunos, sem converter o papel.
+  if (u.nivel===1 && atual && atual.nivel>=3) {
+    if(nivel!==atual.nivel)return 'Altere as permissões da conta sem mudar seu nível.';
+    if(nivel===5 && String(dados.cidade_id??'')!==String(atual.cidade_id??''))return 'A cidade do aluno está vinculada à matrícula.';
+  } else if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
   if (!dados.nome) return 'Informe o nome.';
 
   // Login: CPF para quem está no Brasil; e-mail para o Nível 1 e para quem mora fora do país
   dados.fora_do_brasil = !!dados.fora_do_brasil;
   dados.cpf = limparCpf(dados.cpf) || (atual ? atual.cpf : null);
   dados.email = String(dados.email || '').trim().toLowerCase() || null;
-  if (dados.cpf && !cpfValido(dados.cpf)) return 'CPF inválido. Confira os números.';
-  if (nivel >= 2 && !dados.fora_do_brasil && !dados.cpf) return 'Informe o CPF: é com ele que a pessoa entra no sistema.';
+  if (dados.cpf && dados.cpf!==atual?.cpf && !cpfValido(dados.cpf)) return 'CPF inválido. Confira os números.';
+  if (nivel >= 2 && nivel<=4 && !dados.fora_do_brasil && !dados.cpf && !(atual && atual.email && dados.email)) return 'Informe o CPF: é com ele que a pessoa entra no sistema.';
   if ((nivel === 1 || dados.fora_do_brasil) && !dados.email) return nivel === 1 ? 'Informe o e-mail do Pastor Presidente.' : 'Quem mora fora do Brasil entra com e-mail. Informe o e-mail.';
   if (dados.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(dados.email)) return 'E-mail inválido.';
 
@@ -187,7 +195,10 @@ router.post('/', async (req, res) => {
 });
 
 async function buscarNoEscopo(req, id) {
-  const e = escopo(req.usuario);
+  const u=req.usuario;
+  const e = u.nivel===1
+    ? {sql:'u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5',params:[u.denominacao_id]}
+    : escopo(u);
   const { rows } = await db.query(`SELECT * FROM usuarios u WHERE ${e.sql} AND u.id = $${e.params.length + 1}`, [...e.params, id]);
   return rows[0];
 }
@@ -196,8 +207,8 @@ router.put('/:id', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para alterar usuários.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
-  if(alvo.nivel===5)return res.status(400).json({erro:'Conta de aluno não pode ser convertida em conta administrativa.'});
   const b = { ...req.body };
+  if(alvo.nivel===5 && (Number(b.nivel)!==5 || b.cargo_id!=null))return res.status(400).json({erro:'Conta de aluno não pode ser convertida em conta administrativa.'});
   const erro = await validar(req, b, alvo);
   if (erro) return res.status(400).json({ erro });
   if (String(alvo.id) === String(req.usuario.id) && (Number(b.nivel) !== alvo.nivel || b.ativo===false)) {
@@ -234,6 +245,7 @@ router.get('/:id/permissoes', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+  if(alvo.nivel===5)return res.status(400).json({erro:'Aluno não possui permissões administrativas.'});
   const { rows } = await db.query(
     `SELECT p.codigo, p.modulo, p.descricao,
             (${SQL_DO_CARGO} OR p.codigo = ANY($3::text[])) AS padrao, up.permitido AS individual,

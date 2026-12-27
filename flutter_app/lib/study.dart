@@ -59,7 +59,7 @@ class StudyPage extends StatefulWidget {
   State<StudyPage> createState()=>_StudyPageState();
 }
 class _StudyPageState extends State<StudyPage>{
-  List<Map<String,dynamic>> curricula=[],classes=[];
+  List<Map<String,dynamic>> curricula=[],classes=[],teacherRoster=[];
   bool loading=true,canCreate=false,teacherRegistered=false,registeringTeacher=false;
   int section=0;
   bool get closedClassFilter=>section==4;
@@ -80,7 +80,7 @@ class _StudyPageState extends State<StudyPage>{
       if(mounted)setState(()=>teacherRegistered=registration['cadastrado']==true);
       final c=await widget.request('/discipulado/curriculos','GET',null);
       final t=await widget.request('/nivel4/turmas','GET',null);
-      if(mounted){setState((){curricula=studyRows(c['curriculos']);classes=studyRows(t['turmas']);canCreate=c['pode_criar']==true;});}
+      if(mounted){setState((){curricula=studyRows(c['curriculos']);classes=studyRows(t['turmas']);teacherRoster=studyRows(t['professores']);canCreate=c['pode_criar']==true;});}
       try{final panel=await widget.request('/nivel4/professor/painel','GET',null);if(mounted)setState(()=>teacherPanel=panel);}
       catch(e){if(mounted)setState((){teacherPanel={};teacherError=e.toString();});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
@@ -166,6 +166,13 @@ class _StudyPageState extends State<StudyPage>{
     ]));
     if(mounted&&selected!=null)await openClass(selected,initialTab:tab);
   }
+  Future<void> showTeachers()async{
+    await showDialog<void>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Professores cadastrados'),children:[
+      if(teacherRoster.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nenhum professor cadastrado nesta área.')),
+      for(final p in teacherRoster)ListTile(title:Text(p['nome']?.toString()??'Professor'),subtitle:Text("Conta #${p['id']} · Nível ${p['nivel']} · ${classes.where((c)=>!closed(c)&&(userId(c['professor_id'])==userId(p['id'])||userId(c['co_professor_id'])==userId(p['id']))).length} turma(s) aberta(s)")),
+      SimpleDialogOption(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar')),
+    ]));
+  }
   Widget dashboard(){
     const blue=Color(0xFF175DA8),green=Color(0xFF176B42),purple=Color(0xFF6542A6),orange=Color(0xFF9A4C08),teal=Color(0xFF087C83);
     final groups={for(final c in classes)if(c['congregacao_id']!=null)c['congregacao_id'].toString():c['congregacao_nome']?.toString()??'Congregação ${c['congregacao_id']}'};
@@ -188,7 +195,8 @@ class _StudyPageState extends State<StudyPage>{
           for(final m in [
             (active.length,'Turmas abertas',Icons.groups_outlined,blue,()=>setState(()=>section=3)),
             (sum('total_alunos'),'Matrículas ativas',Icons.people_outline,green,()=>chooseClass(active,1)),
-            (active.map((c)=>c['professor_id']).where((id)=>id!=null).toSet().length,'Professores titulares',Icons.person_outline,purple,()=>setState(()=>section=3)),
+            if(level<=3&&selected==null) (teacherRoster.length,'Professores cadastrados',Icons.person_outline,purple,(){showTeachers();})
+            else (active.map((c)=>c['professor_id']).where((id)=>id!=null).toSet().length,'Professores titulares',Icons.person_outline,purple,()=>setState(()=>section=3)),
             (total,'Aulas agendadas',Icons.menu_book_outlined,purple,()=>chooseClass(active,2)),
             (sum('aulas_atrasadas'),'Chamadas atrasadas',Icons.schedule,orange,()=>chooseClass(active.where((c)=>count(c,'aulas_atrasadas')>0).toList(),3)),
             (scoped.fold<int>(0,(n,c)=>n+count(c,'concluidos')),'Matrículas concluídas',Icons.school_outlined,teal,()=>chooseClass(scoped.where((c)=>count(c,'concluidos')>0).toList(),5)),
@@ -415,13 +423,13 @@ class _NewClassFormState extends State<NewClassForm>{
       final city=userId(widget.profile['cidade_id']);
       if(city==null)throw Exception('Seu usuário precisa ter uma cidade de atuação.');
       final cities=await widget.read('/estrutura/cidades');
-      final us=userLevel(widget.profile['nivel'])<=3?await widget.read('/usuarios'):<Map<String,dynamic>>[];
       final own=widget.profile;
+      final us=userLevel(own['nivel'])<=3?studyRows((await widget.request('/nivel4/professores','GET',null))['professores']):[own];
       if(mounted){setState((){
         cityRows=cities;
         congs=studyRows(cities.where((c)=>userId(c['id'])==city).firstOrNull?['congregacoes']);
-        teachers=us.where((u)=>userId(u['cidade_id'])==city&&u['ativo']!=false&&userId(u['id'])!=userId(own['id'])).toList();
-        teachers.insert(0,own);teacher=userId(own['id']);
+        teachers=us.where((u)=>userId(u['cidade_id'])==city&&u['ativo']!=false).toList();
+        teacher=teachers.any((p)=>userId(p['id'])==userId(own['id']))?userId(own['id']):null;
       });}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
@@ -453,9 +461,9 @@ class _NewClassFormState extends State<NewClassForm>{
           final rows=await widget.read('/estrutura/cidades');
           if(mounted){setState((){cityRows=rows;congs=studyRows(rows.where((x)=>userId(x['id'])==city).firstOrNull?['congregacoes']);cong=congs.any((x)=>userId(x['id'])==id)?id:null;});}
         }else{
-          final rows=await widget.read('/usuarios');
+          final rows=studyRows((await widget.request('/nivel4/professores','GET',null))['professores']);
           if(mounted){setState((){
-            teachers=[widget.profile,...rows.where((x)=>userId(x['cidade_id'])==city&&x['ativo']!=false&&userLevel(x['nivel'])>=1&&userLevel(x['nivel'])<=4&&userId(x['id'])!=userId(widget.profile['id']))];
+            teachers=rows.where((x)=>userId(x['cidade_id'])==city).toList();
             if(teachers.any((x)=>userId(x['id'])==id)){if(kind=='auxiliar'){if(teacher!=id){assistant=id;}}else{teacher=id;if(assistant==id){assistant=null;}}}
           });}
         }
@@ -483,9 +491,9 @@ class _NewClassFormState extends State<NewClassForm>{
       select('Programação de aulas *',curriculum,curriculumRows.where((c)=>c['ativo']!=false&&c['desativado_na_cidade']!=true).toList(),(v)=>setState(()=>curriculum=v)),
       if(widget.canCreateCurriculum)quickButton('Cadastrar currículo',loading||saving?null:()=>addLinked('curriculo')),
       select('Professor *',teacher,teachers,(v)=>setState((){teacher=v;if(assistant==v){assistant=null;}})),
-      if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar professor',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('professor')),
+      if(userLevel(widget.profile['nivel'])==3&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar professor',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('professor')),
       select('Professor auxiliar',assistant,teachers.where((u)=>userId(u['id'])!=teacher).toList(),(v)=>setState(()=>assistant=v),optional:true),
-      if(canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar auxiliar',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('auxiliar')),
+      if(userLevel(widget.profile['nivel'])==3&&canQuick(widget.profile,'usuarios.gerenciar'))quickButton('Cadastrar / localizar auxiliar',loading||saving||widget.profile['cidade_id']==null?null:()=>addLinked('auxiliar')),
       TextField(controller:minimum,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Mínimo de alunos')),
       const SizedBox(height:12),
       CityFields(cities:cityRows,value:userId(widget.profile['cidade_id']),onChanged:null),

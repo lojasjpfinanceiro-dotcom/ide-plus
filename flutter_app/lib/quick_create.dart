@@ -28,7 +28,7 @@ Future<String?> quickStructure(BuildContext context,UserList read,UserRequest re
 Future<String?> quickUser(BuildContext context,UserList read,UserRequest request,Map<String,dynamic> profile,{String? city,int? preferredLevel,String manualLabel='Cadastro manual',bool forStructure=false})async{
   final rows=await Future.wait([read('/estrutura/cidades'),read('/cargos'),read(forStructure?'/estrutura/responsaveis':'/usuarios')]);
   if(!context.mounted)return null;
-  final eligible=rows[2].where((u)=>userLevel(u['nivel'])>=1&&userLevel(u['nivel'])<=4&&(city==null||userId(u['cidade_id'])==city)).toList();
+  final eligible=rows[2].where((u)=>userLevel(u['nivel'])>=1&&userLevel(u['nivel'])<=4&&(preferredLevel!=4||userLevel(u['nivel'])==4)&&(city==null||userId(u['cidade_id'])==city)).toList();
   final picked=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,builder:(_)=>forStructure?StructureResponsiblePicker(users:eligible,manualLabel:manualLabel):ExistingPersonPicker(read:read,request:request,manualLabel:manualLabel,users:eligible));
   if(!context.mounted||picked==null)return null;
   if(picked['id']!=null){

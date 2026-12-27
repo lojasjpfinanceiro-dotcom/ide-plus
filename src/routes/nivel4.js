@@ -17,7 +17,7 @@ router.get('/professor/cadastro',async(req,res)=>{
   const u=req.usuario;
   if(u.nivel<1||u.nivel>4)throw erro(403,'Acesso restrito.');
   const {rowCount}=await db.query('SELECT 1 FROM professores_cadastro WHERE usuario_id=$1',[u.id]);
-  res.json({cadastrado:rowCount>0});
+  res.json({cadastrado:u.nivel===4||rowCount>0});
 });
 router.post('/professor/cadastro',async(req,res)=>{
   const u=req.usuario;
@@ -27,7 +27,7 @@ router.post('/professor/cadastro',async(req,res)=>{
 });
 async function exigirDocente(u,turma){
   if(u.nivel<1||u.nivel>4||![turma.professor_id,turma.co_professor_id].some(p=>p!=null&&String(p)===String(u.id)))throw erro(403,'Apenas o professor ou auxiliar da turma pode ministrar aulas.');
-  if(!(await db.query('SELECT 1 FROM professores_cadastro WHERE usuario_id=$1',[u.id])).rowCount)throw erro(403,'Cadastre-se como professor no Discipulado antes de ministrar aulas.');
+  if(u.nivel!==4&&!(await db.query('SELECT 1 FROM professores_cadastro WHERE usuario_id=$1',[u.id])).rowCount)throw erro(403,'Cadastre-se como professor no Discipulado antes de ministrar aulas.');
 }
 // Carrega turma com verificação de acesso (professor ou coordenador)
 async function carregarTurma(u, turmaId, client=db) {
@@ -49,12 +49,28 @@ async function carregarTurma(u, turmaId, client=db) {
   return ehProfessor || ehCoordenador ? turma : null;
 }
 
+// A própria conta de nível 4 já é docente. Níveis superiores aderem sem novo login.
+async function docentes(u,city){
+  return (await db.query(`SELECT x.id,x.nome,x.nivel,x.cidade_id FROM usuarios x
+    WHERE x.denominacao_id=$1 AND ($2::bigint IS NULL OR x.cidade_id=$2) AND x.ativo
+    AND (x.nivel=4 OR (x.nivel BETWEEN 1 AND 3 AND EXISTS(SELECT 1 FROM professores_cadastro p WHERE p.usuario_id=x.id)))
+    ORDER BY x.nome,x.id`,[u.denominacao_id,city])).rows;
+}
+router.get('/professores',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>3||!pode(u,'discipulado.turmas'))throw erro(403,'Sem permissão para selecionar professores.');
+  if(u.nivel!==1&&!u.cidade_id)throw erro(409,'Defina a cidade de atuação.');
+  const city=u.nivel===1?u.cidade_id||null:u.cidade_id;
+  res.json({professores:await docentes(u,city)});
+});
+
 // ======================== TURMAS ========================
 
 // Listar turmas do professor
 router.get('/turmas', async (req, res) => {
   const u = req.usuario;
   if (u.nivel > 4) return res.status(403).json({ erro: 'Acesso restrito.' });
+  if(u.nivel!==1&&!u.cidade_id)throw erro(409,'Defina a cidade de atuação.');
   
   const query = u.nivel === 4
     ? `SELECT t.*, u.nome AS professor_nome, cu.nome AS curriculo_nome, COUNT(it.id)::int AS total_alunos,
@@ -85,7 +101,7 @@ router.get('/turmas', async (req, res) => {
         ORDER BY t.data_inicio DESC`;
   
   const { rows } = await db.query(query, u.nivel === 4 ? [u.denominacao_id, u.cidade_id, u.id] : [u.denominacao_id, u.nivel===1?null:u.cidade_id]);
-  res.json({ turmas: rows });
+  res.json({ turmas: rows, ...(u.nivel<=3?{professores:await docentes(u,u.nivel===1?null:u.cidade_id)}:{}) });
 });
 
 // Painel do docente: somente turmas nas quais o usuário é professor ou auxiliar.
@@ -374,8 +390,7 @@ router.get('/turmas/:id/professores',async(req,res)=>{
   const u=req.usuario,t=await carregarTurma(u,req.params.id);
   if(!t)throw erro(404,'Turma não encontrada.');
   if(u.nivel>3||!pode(u,'discipulado.turmas'))throw erro(403,'Sem permissão para substituir professores.');
-  const {rows}=await db.query('SELECT id,nome FROM usuarios WHERE denominacao_id=$1 AND cidade_id=$2 AND ativo AND nivel BETWEEN 1 AND 4 ORDER BY nome',[u.denominacao_id,t.cidade_id]);
-  res.json({professores:rows});
+  res.json({professores:await docentes(u,t.cidade_id)});
 });
 function minimoTurma(v){
   const n=Number(v);
@@ -406,10 +421,10 @@ router.post('/turmas', async (req, res) => {
     AND (cidade_id IS NULL OR cidade_id=$3) AND NOT EXISTS(SELECT 1 FROM curriculo_desativados z WHERE z.curriculo_id=c.id AND z.cidade_id=$3)`,[curriculo_id,u.denominacao_id,u.cidade_id]);
   if (!valido.rowCount) throw erro(400,'Currículo de outra cidade ou denominação.');
   if(!u.cidade_id)throw erro(400,'Defina a cidade de atuação antes de criar turma.');
-  const professor = await db.query(`SELECT 1 FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ativo`,
+  const professor = await db.query(`SELECT 1 FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ativo AND nivel BETWEEN 1 AND 4`,
     [prof_id,u.denominacao_id,u.cidade_id]);
   if (!professor.rowCount) throw erro(400,'Professor inválido.');
-  if (co_professor_id && !(await db.query('SELECT 1 FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ativo',
+  if (co_professor_id && !(await db.query('SELECT 1 FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 AND ativo AND nivel BETWEEN 1 AND 4',
     [co_professor_id,u.denominacao_id,u.cidade_id])).rowCount) throw erro(400,'Professor auxiliar inválido.');
   if (congregacao_id && !(await db.query('SELECT 1 FROM congregacoes WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3',
     [congregacao_id,u.denominacao_id,u.cidade_id])).rowCount) throw erro(400,'Congregação de outra cidade.');

@@ -5,7 +5,7 @@ import 'photos.dart';
 
 typedef UserList = Future<List<Map<String,dynamic>>> Function(String path);
 typedef UserRequest = Future<Map<String,dynamic>> Function(String path, String method, Map<String,dynamic>? body);
-const userRoles = ['Fornecedor','Pastor Presidente','Pastor Local','Coordenador','Líder / Equipe'];
+const userRoles = ['Fornecedor','Pastor Presidente','Pastor Local','Coordenador','Professor','Aluno'];
 int userLevel(dynamic v) => int.tryParse(v.toString()) ?? -1;
 String? userId(dynamic v) => v == null || v.toString().isEmpty ? null : v.toString();
 
@@ -40,7 +40,7 @@ class _UsersPageState extends State<UsersPage> {
     finally { if(mounted) setState(() { loading = false; }); }
   }
   Future<void> openForm(Map<String,dynamic> user) async {
-    if (!canManage) return;
+    if (!canManage || user['gerenciavel']==false) return;
     final saved = await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => UserForm(
       initial:user, profile:widget.profile, cities:cities, cargos:cargos, request:widget.request,read:widget.read,
     ));
@@ -51,10 +51,13 @@ class _UsersPageState extends State<UsersPage> {
   Future<void> choosePerson() async {
     final picked = await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,
       builder:(_) => ExistingPersonPicker(read:widget.read,request:widget.request,users:users));
-    if (mounted && picked != null) await openForm(picked);
+    if (mounted && picked != null) {
+      if(picked['gerenciavel']==false){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Professor já cadastrado. Use a seleção da turma para vinculá-lo.')));return;}
+      await openForm(picked);
+    }
   }
   Future<void> openPermissions(Map<String,dynamic> u) async {
-    if(!canManage || userLevel(u['nivel']) <= 1 || userId(u['id']) == userId(widget.profile['id']))return;
+    if(!canManage || u['gerenciavel']==false || userLevel(u['nivel']) <= 1 || userLevel(u['nivel'])>=5 || userId(u['id']) == userId(widget.profile['id']))return;
     await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => IndividualPermissions(user:u,request:widget.request));
   }
   @override
@@ -76,7 +79,7 @@ class _UsersPageState extends State<UsersPage> {
       ],
       if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
       const SizedBox(height:12),
-      const Text('Gerencie somente os usuários sob sua responsabilidade direta.'),
+      Text(level==3?'Professores da cidade, inclusive os cadastrados por outro responsável. As contas da sua equipe podem ser alteradas.':'Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
       TextField(controller:search,onChanged:(_) => setState(() {}),decoration:const InputDecoration(labelText:'Pesquisar nome, cargo, cidade ou documento',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
@@ -94,15 +97,16 @@ class _UsersPageState extends State<UsersPage> {
         if(results.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.'))),
         ...results.map((u) {
           final n = userLevel(u['nivel']);
+          final editable=canManage && u['gerenciavel']!=false;
           return Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
             leading:PhotoAvatar(photo:u['foto'],fallback:u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline),
             title:Text(u['nome']?.toString() ?? 'Usuário'),
-            subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
-            trailing:canManage ? Row(mainAxisSize:MainAxisSize.min,children:[
+            subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],if(!editable) 'Consulta',u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
+            trailing:editable ? Row(mainAxisSize:MainAxisSize.min,children:[
               if(n>1 && userId(u['id'])!=userId(widget.profile['id'])) IconButton(tooltip:'Acessos individuais',onPressed:()=>openPermissions(u),icon:const Icon(Icons.admin_panel_settings_outlined)),
               IconButton(tooltip:'Alterar usuário',onPressed:()=>openForm(u),icon:const Icon(Icons.edit_outlined)),
             ]) : null,
-            onTap:canManage ? () => openForm(u) : null,
+            onTap:editable ? () => openForm(u) : null,
           )));
         }),
       ],
@@ -207,7 +211,7 @@ class _UserFormState extends State<UserForm> {
   int get manager => userLevel(widget.profile['nivel']);
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
-  List<int> get levels => [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
+  List<int> get levels => manager==1 && editing && userLevel(account['nivel'])>=3 ? [userLevel(account['nivel'])] : [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
   List<Map<String,dynamic>> get availableCargos => roleRows.where((c) =>
     (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
     (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&
@@ -219,7 +223,7 @@ class _UserFormState extends State<UserForm> {
     for(final k in fields.keys) { fields[k]!.text = k == 'senha' ? '' : value[k]?.toString() ?? ''; }
     final n = userLevel(value['nivel']);
     selectedLevel = levels.contains(n) ? n : manager == 1 ? 2 : manager+1;
-    city = manager == 1 ? userId(value['cidade_id'] ?? widget.profile['cidade_id']) : userId(widget.profile['cidade_id']);
+    city = manager == 1 ? userId(editing ? value['cidade_id'] : value['cidade_id'] ?? widget.profile['cidade_id']) : userId(widget.profile['cidade_id']);
     if(!cityRows.any((c) => userId(c['id']) == city)) city = null;
     if(widget.fixedCity!=null&&!editing){city=widget.fixedCity;}
     cargo = userId(value['cargo_id']);
@@ -301,7 +305,7 @@ class _UserFormState extends State<UserForm> {
       field('nome','Nome completo *',validate:(v) => (v ?? '').trim().isEmpty ? 'Informe o nome.' : null),
       field('cpf',editing && account['tem_cpf'] == true && account['cpf'] == null ? 'CPF (em branco mantém o atual)' : 'CPF (login)',validate:(v){
         final s=(v??'').trim();
-        if(s.isEmpty&&selectedLevel>=2&&!outside&&account['tem_cpf']!=true)return 'Informe o CPF.';
+        if(s.isEmpty&&selectedLevel>=2&&selectedLevel<=4&&!outside&&account['tem_cpf']!=true&&!(editing&&(account['email']?.toString().isNotEmpty??false)))return 'Informe o CPF.';
         if(s.isNotEmpty&&!RegExp(r'^\d{11}$').hasMatch(s.replaceAll(RegExp(r'\D'),'')))return 'Informe os 11 dígitos do CPF.';
         return null;
       }),
@@ -327,12 +331,12 @@ class _UserFormState extends State<UserForm> {
       )),
       DropdownButtonFormField<int>(key:ValueKey('level-$selectedLevel'),initialValue:selectedLevel,decoration:const InputDecoration(labelText:'Nível de acesso'),
         items:levels.map((n) => DropdownMenuItem(value:n,child:Text('$n — ${userRoles[n]}'))).toList(),isExpanded:true,
-        onChanged:saving || checking || own ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
+        onChanged:saving || checking || own || levels.length==1 ? null : (v) { if(v != null) setState(() { selectedLevel=v; cargo=null; }); }),
       const SizedBox(height:12),
-      CityFields(cities:cityRows,value:city,cityLabel:'Cidade de atuação',requiredValue:selectedLevel>=2,clearable:selectedLevel==1,onChanged:manager==1&&widget.fixedCity==null&&!saving&&!checking?(v)=>setState((){city=v;cargo=null;}):null),
-      if(manager==1&&widget.read!=null&&widget.fixedCity==null)quickButton('Cadastrar cidade',saving||checking?null:()=>addLinked(true)),
-      select('Cargo / função',cargo,availableCargos,(v) => setState(() { cargo=v; })),
-      if(widget.read!=null&&canQuick(widget.profile,'cargos.gerenciar')&&(manager==1||selectedLevel>manager))quickButton('Cadastrar cargo / função',saving||checking?null:()=>addLinked(false)),
+      CityFields(cities:cityRows,value:city,cityLabel:'Cidade de atuação',requiredValue:selectedLevel>=2,clearable:selectedLevel==1,onChanged:manager==1&&selectedLevel!=5&&widget.fixedCity==null&&!saving&&!checking?(v)=>setState((){city=v;cargo=null;}):null),
+      if(manager==1&&selectedLevel!=5&&widget.read!=null&&widget.fixedCity==null)quickButton('Cadastrar cidade',saving||checking?null:()=>addLinked(true)),
+      if(selectedLevel!=5) select('Cargo / função',cargo,availableCargos,(v) => setState(() { cargo=v; })),
+      if(selectedLevel!=5&&widget.read!=null&&canQuick(widget.profile,'cargos.gerenciar')&&(manager==1||selectedLevel>manager))quickButton('Cadastrar cargo / função',saving||checking?null:()=>addLinked(false)),
       TextFormField(controller:fields['senha'],enabled:!saving && !checking,obscureText:obscure,decoration:InputDecoration(
         labelText:editing ? 'Nova senha (opcional)' : 'Senha provisória *',
         suffixIcon:IconButton(onPressed:() => setState(() { obscure=!obscure; }),icon:Icon(obscure ? Icons.visibility : Icons.visibility_off))),
@@ -433,7 +437,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   String sortKey='nome';
   bool ascending=true;
   final horizontal=ScrollController();
-  static const cols=['foto','nome','cpf','nivel','cargo','cidade','nascimento','idade','telefone','email','pais','estado','bairro','endereco','numero','congregacoes','ativo','denominacao','cadastrado_por','criado_em','id','fora_do_brasil','trocar_senha'];
+  static const cols=['foto','nome','acoes','cpf','nivel','cargo','cidade','nascimento','idade','telefone','email','pais','estado','bairro','endereco','numero','congregacoes','ativo','denominacao','cadastrado_por','criado_em','id','fora_do_brasil','trocar_senha'];
   String? error;
   static const labels={'nome':'Nome do usuário','cpf':'CPF','cargo':'Cargo / função','nivel':'Nível','nascimento':'Nascimento','idade':'Idade','telefone':'Telefone','email':'E-mail','pais':'País','estado':'Estado','cidade':'Cidade','bairro':'Bairro','endereco':'Endereço','numero':'Número','congregacoes':'Congregações','denominacao':'Denominação','cadastrado_por':'Cadastrado por','criado_em':'Cadastro','ativo':'Situação','id':'Código','fora_do_brasil':'Mora fora do Brasil','trocar_senha':'Senha provisória'};
   @override
@@ -484,6 +488,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return SizedBox(width:180,child:DropdownButtonFormField<String>(key:ValueKey('$k-$selected'),initialValue:options.contains(selected)?selected:'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Todos')),for(final s in options)DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))],onChanged:(v)=>setState(()=>filters[k]=v??'')));
   }
   Map<String,dynamic>? managedUser(Map<String,dynamic> u){
+    if(userLevel(widget.profile['nivel'])==1 && u['gerenciavel']==true)return u;
     for(final m in widget.managed){if(userId(m['id'])==userId(u['id']))return m;}
     return null;
   }
@@ -494,7 +499,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     final m=managedUser(u);
     if(m==null||changing)return;
     if(action=='edit'&&widget.onEdit!=null){await widget.onEdit!(m);if(mounted)await load();return;}
-    if(action=='permissions'&&widget.onPermissions!=null&&!ownAccount(u)&&userLevel(u['nivel'])>1){await widget.onPermissions!(m);return;}
+    if(action=='permissions'&&widget.onPermissions!=null&&!ownAccount(u)&&userLevel(u['nivel'])>1&&userLevel(u['nivel'])<5){await widget.onPermissions!(m);return;}
     if((action!='deactivate'&&action!='remove')||ownAccount(u)||widget.request==null||u['ativo']!=true)return;
     setState(()=>changing=true);
     try{
@@ -517,7 +522,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return [
       if(includeView)const PopupMenuItem(value:'view',child:Text('Visualizar')),
       PopupMenuItem(value:'edit',enabled:allowed&&widget.onEdit!=null,child:const Text('Alterar dados')),
-      PopupMenuItem(value:'permissions',enabled:allowed&&other&&userLevel(u['nivel'])>1&&widget.onPermissions!=null,child:const Text('Alterar permissões')),
+      PopupMenuItem(value:'permissions',enabled:allowed&&other&&userLevel(u['nivel'])>1&&userLevel(u['nivel'])<5&&widget.onPermissions!=null,child:const Text('Alterar permissões')),
       PopupMenuItem(value:'deactivate',enabled:canDisable,child:const Text('Desativar usuário')),
       PopupMenuItem(value:'remove',enabled:canDisable,child:const Text('Excluir acesso (preserva histórico)')),
       if(!allowed)const PopupMenuItem<String>(enabled:false,child:Text('Fora da sua responsabilidade direta. Utilize o perfil do gestor responsável.',style:TextStyle(fontSize:12))),
@@ -537,7 +542,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
       Text(userLevel(widget.profile['nivel'])==2?'Cadastro geral da gestão local':'Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
-      Text(userLevel(widget.profile['nivel'])==2?'Usuários autorizados da sua cidade e responsabilidade direta.':'Consulta dos níveis 1 a 5. As ações de gestão ficam habilitadas para contas sob sua responsabilidade direta; as demais são somente leitura.'),
+      Text(userLevel(widget.profile['nivel'])==2?'Usuários autorizados da sua cidade e responsabilidade direta.':'Gerencie os usuários dos níveis 1 a 5 da denominação. Toque no nome ou no menu de ações para alterar ou desativar.'),
       const SizedBox(height:12),
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
@@ -564,12 +569,12 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
               sortColumnIndex:cols.indexOf(sortKey),sortAscending:ascending,columnSpacing:16,horizontalMargin:10,
               headingRowHeight:42,dataRowMinHeight:38,dataRowMaxHeight:54,
               headingRowColor:WidgetStatePropertyAll(Theme.of(context).colorScheme.surfaceContainerHighest),
-              columns:[for(final k in cols)DataColumn(label:Text(k=='foto'?'Foto':labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:k=='foto'?null:(_,__)=>sortBy(k)),const DataColumn(label:Text('Ações',style:TextStyle(fontWeight:FontWeight.bold)))],
-              rows:[for(final u in result)DataRow(cells:[for(final k in cols)DataCell(
+              columns:[for(final k in cols)DataColumn(label:Text(k=='foto'?'Foto':k=='acoes'?'Ações':labels[k]!,style:const TextStyle(fontWeight:FontWeight.bold)),onSort:k=='foto'||k=='acoes'?null:(_,__)=>sortBy(k))],
+              rows:[for(final u in result)DataRow(cells:[for(final k in cols)if(k=='acoes')DataCell(PopupMenuButton<String>(icon:const Icon(Icons.more_vert,color:Colors.blue),tooltip:'Ações do usuário',enabled:!changing,itemBuilder:(_)=>actionItems(u),onSelected:(action)=>runAction(action,u)))else DataCell(
                 k=='foto'?PhotoAvatar(photo:u['foto'],fallback:Icons.person_outline):
                 k=='cpf'&&!hasCpf(u)?const Text('Não informado',style:TextStyle(color:Colors.red,fontWeight:FontWeight.w600)):
                 ConstrainedBox(constraints:BoxConstraints(maxWidth:k=='nome'?170:k=='cargo'?220:240),child:Text(value(u,k),maxLines:2,overflow:TextOverflow.ellipsis)),
-                onTap:()=>ficha(u)),DataCell(PopupMenuButton<String>(tooltip:'Ações do usuário',enabled:!changing,itemBuilder:(_)=>actionItems(u),onSelected:(action)=>runAction(action,u)))])],
+                onTap:()=>ficha(u))])],
             ),
           ),
         ),
