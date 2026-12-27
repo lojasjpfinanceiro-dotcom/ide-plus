@@ -64,7 +64,7 @@ class _UsersPageState extends State<UsersPage> {
       [u['nome'],u['cidade'],u['cargo'],u['telefone'],u['cpf'],u['cpf_mascarado'],u['email']].any((v) => v != null && v.toString().toLowerCase().contains(q))).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-        Text(level == 3 ? 'Minha equipe' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
+        Text(level == 3 ? 'Usuários / Professores' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
         if(canManage && !geral) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
       ]),
       if(level == 1) ...[
@@ -83,7 +83,7 @@ class _UsersPageState extends State<UsersPage> {
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:const Text('Todos'),selected:filterLevel == null,onSelected:(_) => setState(() { filterLevel = null; })),
         for(final n in [1,2,3,4].where((n) => level == 1 ? n <= 2 : n == level + 1))
-          ChoiceChip(label:Text(userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
+          ChoiceChip(label:Text(level==3 && n==4 ? 'Professores · Nível 4' : userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
       ]),
       const SizedBox(height:12),
       if(loading) const LinearProgressIndicator(),
