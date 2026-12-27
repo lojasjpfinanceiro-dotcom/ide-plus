@@ -255,8 +255,8 @@ class _SessionPageState extends State<SessionPage> {
       if(n<1||n>4||p['id']==null||p['denominacao_id']==null||(n!=1&&!(p['permissoes'] is List&&(p['permissoes'] as List).contains('pessoas.cadastrar'))))return;
       api.token=data['token'] as String;api.bindIdentity(p['id']);
       setState((){profile=p;restrictedOffline=true;offlineSessionVerified=true;error=null;});
+      // Local cache is opened first; the service probes connectivity in the background.
       prepareOffline();
-      unawaited(loadProfile());
     }catch(_){if(mounted&&generation==sessionGeneration)setState(()=>offlinePreparationError='Não foi possível recuperar a sessão local neste aparelho.');}
   }
   Widget offlineScreen()=>Scaffold(appBar:AppBar(title:const Text('IDE+ · Cadastro offline'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
@@ -283,8 +283,9 @@ class _SessionPageState extends State<SessionPage> {
         if(api.token!=session)throw const ApiFailure('Sessão alterada.',401);
         return api.request(path,method:method,body:body);
       });
+    if(restrictedOffline)service.online=false;
     offlinePeople=service;
-    service.addListener((){if(mounted&&offlinePeople==service){setState((){});if(restrictedOffline&&service.online&&!busy){unawaited(loadProfile());}}});
+    service.addListener((){if(mounted&&offlinePeople==service){setState((){});if(restrictedOffline&&service.online&&!busy&&!restoringOffline){unawaited(loadProfile());}}});
     unawaited(service.start());
   }
   bool pushBusy=false;
@@ -447,7 +448,7 @@ class _SessionPageState extends State<SessionPage> {
       if (!forcePassword) unawaited(loadSummary());
     } on ApiFailure catch (e) {
       if (!mounted || api.token != session) return;
-      if (e.status == 401) {
+      if (e.status == 401 && !restrictedOffline) {
         signOut();
       }
       setState(() { error = e.message; });
