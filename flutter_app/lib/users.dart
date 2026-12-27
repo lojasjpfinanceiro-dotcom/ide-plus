@@ -599,12 +599,12 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     finally{if(mounted)setState(()=>changing=false);}
   }
   List<PopupMenuEntry<String>> actionItems(Map<String,dynamic> u,{bool includeView=true}){
-    if(u['sem_nivel']==true)return [
+    if(u['sem_nivel']==true){return [
       if(includeView)const PopupMenuItem(value:'view',child:Text('Visualizar pessoa')),
       const PopupMenuItem(value:'define',child:Text('Definir nível e acesso')),
       if(widget.onEditPerson!=null)const PopupMenuItem(value:'personEdit',child:Text('Alterar pessoa')),
       const PopupMenuItem(value:'share',child:Text('Enviar link IDE+ pelo WhatsApp')),
-    ];
+    ];}
     final allowed=managedUser(u)!=null;
     final other=!ownAccount(u);
     final canDisable=allowed&&other&&u['ativo']==true&&widget.request!=null;
