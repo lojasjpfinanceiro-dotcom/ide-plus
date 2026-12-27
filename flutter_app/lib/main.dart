@@ -194,6 +194,7 @@ class IdeApp extends StatelessWidget {
     title: 'IDE+',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
+      fontFamily: 'IDELocal',
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: navy, primary: navy, secondary: gold),
       scaffoldBackgroundColor: const Color(0xFFF4F6FA),
@@ -227,7 +228,7 @@ class _SessionPageState extends State<SessionPage> {
       if(offlinePeople==null||profile==null||api.token==null){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
       final p=profile!;
       await offlineSessionStorage.write(key:offlineSessionKey,value:jsonEncode({'token':api.token,'expires':DateTime.now().add(const Duration(hours:24)).millisecondsSinceEpoch,'profile':{for(final k in ['id','denominacao_id','nivel','cidade_id','permissoes','nome']) k:p[k]}}));
-    }catch(_){/* Offline preparation is optional. */}
+    }catch(_){if(mounted)setState(()=>error='Não foi possível salvar a sessão para acesso offline.');}
   }
   Future<void> restoreOfflineSession() async {
     if(widget.api!=null||inviteCode!=null)return;
@@ -243,7 +244,7 @@ class _SessionPageState extends State<SessionPage> {
       api.token=data['token'] as String;api.bindIdentity(p['id']);
       setState((){profile=p;restrictedOffline=true;});
       prepareOffline();
-      unawaited(loadProfile());
+      // Keep the restricted screen available immediately; reconnection is explicit.
     }catch(_){/* Login remains available. */}
   }
   Widget offlineScreen()=>Scaffold(appBar:AppBar(title:const Text('IDE+ · Cadastro offline'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[

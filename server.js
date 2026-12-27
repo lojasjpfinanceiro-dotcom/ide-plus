@@ -75,7 +75,7 @@ app.get('/',(req,res)=>{
   document.body.appendChild(status);
   navigator.serviceWorker.register('/ide-offline-worker.js?v=${buildId}',{scope:'/',updateViaCache:'none'}).then(reg=>{
     function check(){
-      if(reg.active){
+      if(reg.active && navigator.serviceWorker.controller){
         const channel=new MessageChannel();
         channel.port1.onmessage=e=>{if(e.data&&e.data.error){status.textContent='Falha offline: '+e.data.error;return;}if(e.data&&e.data.progress){status.textContent='Preparando abertura offline: '+e.data.progress;return;}if(e.data==='ready'){status.textContent='Abertura offline preparada';status.style.background='#dcfce7';setTimeout(()=>status.remove(),6000);}};
         reg.active.postMessage('check-shell',[channel.port2]);
