@@ -28,6 +28,26 @@ Future<bool> studyDelete(BuildContext context,UserRequest request,String path,St
   try{await request(path,'DELETE',null);return true;}
   catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return false;}
 }
+Future<bool> ensureStudyTeacher(BuildContext context, UserRequest request) async {
+  try {
+    final current=await request('/nivel4/professor/cadastro','GET',null);
+    if(current['cadastrado']==true)return true;
+    if(!context.mounted)return false;
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Adesão à função de professor'),
+      content:const Text('Use sua conta atual para ministrar aulas. Seu nível de acesso permanece o mesmo. O cadastro de professor é único e não substitui o vínculo com a turma.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aderir como professor e continuar'))]));
+    if(accepted!=true||!context.mounted)return false;
+    await request('/nivel4/professor/cadastro','POST',<String,dynamic>{});
+    final confirmed=await request('/nivel4/professor/cadastro','GET',null);
+    if(confirmed['cadastrado']==true)return true;
+    throw Exception('Cadastro de professor ainda não está ativo.');
+  }catch(e){
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
+    return false;
+  }
+}
+
 class StudyPage extends StatefulWidget {
   const StudyPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
   final UserList read;
@@ -70,8 +90,8 @@ class _StudyPageState extends State<StudyPage>{
     if(registeringTeacher)return;
     setState(()=>registeringTeacher=true);
     try{
-      await widget.request('/nivel4/professor/cadastro','POST',<String,dynamic>{});
-      if(mounted)setState(()=>teacherRegistered=true);
+      final confirmed=await ensureStudyTeacher(context,widget.request);
+      if(mounted&&confirmed)setState(()=>teacherRegistered=true);
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>registeringTeacher=false);}
   }
@@ -513,6 +533,7 @@ class _ClassDetailState extends State<ClassDetail>{
     if(mounted&&saved==true)await load();
   }
   Future<void> schedule()async{
+    if(!await ensureStudyTeacher(context,widget.request)||!mounted)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonSchedule(
       request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
     if(mounted&&saved==true)await load();
@@ -588,10 +609,12 @@ class _ClassDetailState extends State<ClassDetail>{
     if(mounted&&changed==true)await load();
   }
   Future<void> prepareLesson(Map<String,dynamic> row)async{
+    if(!await ensureStudyTeacher(context,widget.request)||!mounted)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonContentEditor(lesson:row,request:widget.request));
     if(mounted&&saved==true)await load();
   }
   Future<void> attendance(Map<String,dynamic> row)async{
+    if(!await ensureStudyTeacher(context,widget.request)||!mounted)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AttendanceForm(
       request:widget.request,lesson:row));
     if(mounted&&saved==true)await load();
