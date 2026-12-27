@@ -60,6 +60,20 @@ class _UsersPageState extends State<UsersPage> {
     if(!canManage || u['gerenciavel']==false || userLevel(u['nivel']) <= 1 || userLevel(u['nivel'])>=5 || userId(u['id']) == userId(widget.profile['id']))return;
     await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => IndividualPermissions(user:u,request:widget.request));
   }
+  Future<void> accountAction(String action,Map<String,dynamic> u)async{
+    if(action=='edit'){await openForm(u);return;}
+    if(action=='permissions'){await openPermissions(u);return;}
+    if(action=='purge'){
+      final deleted=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>UserPurgeDialog(user:u,request:widget.request));
+      if(mounted&&deleted==true){await reload();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Usuário e histórico selecionado excluídos definitivamente.')));}
+      return;
+    }
+    if(action=='deactivate'){
+      final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Desativar acesso'),content:const Text('O usuário deixará de entrar, mas seu histórico será preservado.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Desativar'))]));
+      if(!mounted||yes!=true)return;
+      try{await widget.request('/usuarios/${u['id']}','DELETE',null);if(mounted)await reload();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final q = search.text.trim().toLowerCase();
@@ -67,7 +81,7 @@ class _UsersPageState extends State<UsersPage> {
       [u['nome'],u['cidade'],u['cargo'],u['telefone'],u['cpf'],u['cpf_mascarado'],u['email']].any((v) => v != null && v.toString().toLowerCase().contains(q))).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-        Text(level == 3 ? 'Usuários / Professores' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
+        Text(level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
         if(canManage && !geral) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
       ]),
       if(level == 1) ...[
@@ -79,14 +93,14 @@ class _UsersPageState extends State<UsersPage> {
       ],
       if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
       const SizedBox(height:12),
-      Text(level==3?'Professores da cidade, inclusive os cadastrados por outro responsável. As contas da sua equipe podem ser alteradas.':'Gerencie somente os usuários sob sua responsabilidade direta.'),
+      Text(level==3?'Gerencie os professores (nível 4) e alunos (nível 5) da sua cidade. Desativar preserva o histórico; excluir definitivamente apaga os registros indicados na prévia.':'Gerencie somente os usuários sob sua responsabilidade direta.'),
       const SizedBox(height:16),
       TextField(controller:search,onChanged:(_) => setState(() {}),decoration:const InputDecoration(labelText:'Pesquisar nome, cargo, cidade ou documento',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:const Text('Todos'),selected:filterLevel == null,onSelected:(_) => setState(() { filterLevel = null; })),
-        for(final n in [1,2,3,4].where((n) => level == 1 ? n <= 2 : n == level + 1))
-          ChoiceChip(label:Text(level==3 && n==4 ? 'Professores · Nível 4' : userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
+        for(final n in [1,2,3,4,5].where((n) => level == 1 ? n <= 2 : level==3 ? n>=4 : n == level + 1))
+          ChoiceChip(label:Text(level==3 && n==4 ? 'Professores · Nível 4' : level==3 && n==5 ? 'Alunos · Nível 5' : userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
       ]),
       const SizedBox(height:12),
       if(loading) const LinearProgressIndicator(),
@@ -101,10 +115,12 @@ class _UsersPageState extends State<UsersPage> {
           return Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
             leading:PhotoAvatar(photo:u['foto'],fallback:u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline),
             title:Text(u['nome']?.toString() ?? 'Usuário'),
-            subtitle:Text([if(n >= 1 && n <= 4) userRoles[n],if(!editable) 'Consulta',u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
-            trailing:editable ? Row(mainAxisSize:MainAxisSize.min,children:[
-              if(n>1 && userId(u['id'])!=userId(widget.profile['id'])) IconButton(tooltip:'Acessos individuais',onPressed:()=>openPermissions(u),icon:const Icon(Icons.admin_panel_settings_outlined)),
-              IconButton(tooltip:'Alterar usuário',onPressed:()=>openForm(u),icon:const Icon(Icons.edit_outlined)),
+            subtitle:Text([if(n >= 1 && n <= 5) userRoles[n],if(!editable) 'Consulta',u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
+            trailing:editable ? PopupMenuButton<String>(tooltip:'Ações do usuário',icon:const Icon(Icons.more_vert,color:Colors.blue),onSelected:(action)=>accountAction(action,u),itemBuilder:(_)=>[
+              const PopupMenuItem(value:'edit',child:Text('Alterar dados / reativar')),
+              if(n>1&&n<5&&userId(u['id'])!=userId(widget.profile['id']))const PopupMenuItem(value:'permissions',child:Text('Alterar permissões')),
+              if(u['ativo']==true&&userId(u['id'])!=userId(widget.profile['id']))const PopupMenuItem(value:'deactivate',child:Text('Desativar acesso')),
+              if((level==1||level==3)&&n>=4)const PopupMenuItem(value:'purge',child:Text('Excluir definitivamente',style:TextStyle(color:Colors.red))),
             ]) : null,
             onTap:editable ? () => openForm(u) : null,
           )));
@@ -211,7 +227,7 @@ class _UserFormState extends State<UserForm> {
   int get manager => userLevel(widget.profile['nivel']);
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
-  List<int> get levels => manager==1 && editing && userLevel(account['nivel'])>=3 ? [userLevel(account['nivel'])] : [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
+  List<int> get levels => editing && ((manager==1&&userLevel(account['nivel'])>=3)||(manager==3&&userLevel(account['nivel'])==5)) ? [userLevel(account['nivel'])] : [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
   List<Map<String,dynamic>> get availableCargos => roleRows.where((c) =>
     (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
     (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&
@@ -498,6 +514,13 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     if(action=='view'){ficha(u);return;}
     final m=managedUser(u);
     if(m==null||changing)return;
+    if(action=='purge'&&widget.request!=null){
+      final deleted=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>UserPurgeDialog(user:u,request:widget.request!));
+      if(!mounted||deleted!=true)return;
+      await widget.onChanged?.call();
+      if(mounted)await load();
+      return;
+    }
     if(action=='edit'&&widget.onEdit!=null){await widget.onEdit!(m);if(mounted)await load();return;}
     if(action=='permissions'&&widget.onPermissions!=null&&!ownAccount(u)&&userLevel(u['nivel'])>1&&userLevel(u['nivel'])<5){await widget.onPermissions!(m);return;}
     if((action!='deactivate'&&action!='remove')||ownAccount(u)||widget.request==null||u['ativo']!=true)return;
@@ -525,6 +548,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
       PopupMenuItem(value:'permissions',enabled:allowed&&other&&userLevel(u['nivel'])>1&&userLevel(u['nivel'])<5&&widget.onPermissions!=null,child:const Text('Alterar permissões')),
       PopupMenuItem(value:'deactivate',enabled:canDisable,child:const Text('Desativar usuário')),
       PopupMenuItem(value:'remove',enabled:canDisable,child:const Text('Excluir acesso (preserva histórico)')),
+      if(allowed&&userLevel(widget.profile['nivel'])==1&&userLevel(u['nivel'])>=4&&widget.request!=null)const PopupMenuItem(value:'purge',child:Text('Excluir definitivamente',style:TextStyle(color:Colors.red))),
       if(!allowed)const PopupMenuItem<String>(enabled:false,child:Text('Fora da sua responsabilidade direta. Utilize o perfil do gestor responsável.',style:TextStyle(fontSize:12))),
       if(allowed&&!other)const PopupMenuItem<String>(enabled:false,child:Text('Sua própria conta não pode ser desativada ou excluída.',style:TextStyle(fontSize:12))),
       if(allowed&&other&&u['ativo']!=true)const PopupMenuItem<String>(enabled:false,child:Text('Conta já inativa.',style:TextStyle(fontSize:12))),
@@ -580,5 +604,62 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
         ),
       ],
     ]);
+  }
+}
+
+class UserPurgeDialog extends StatefulWidget{
+  const UserPurgeDialog({super.key,required this.user,required this.request});
+  final Map<String,dynamic> user;
+  final UserRequest request;
+  @override State<UserPurgeDialog> createState()=>_UserPurgeDialogState();
+}
+class _UserPurgeDialogState extends State<UserPurgeDialog>{
+  final confirmation=TextEditingController(),password=TextEditingController();
+  Map<String,dynamic>? preview;
+  bool busy=true;
+  String? error;
+  String get path=>'/usuarios/${widget.user['id']}/exclusao';
+  static const labels={'usuarios':'Conta de acesso','turmas':'Turmas como titular (serão apagadas)','inscricoes_turma':'Matrículas das turmas / aluno','aulas_ministradas':'Aulas das turmas','presenca_aulas':'Registros de frequência','provas':'Provas','respostas_prova':'Resultados de provas','diplomas':'Diplomas','entregas_aula':'Entregas de tarefas','chamada_checkins':'Registros de presença online','visitas':'Visitas próprias','pessoa_acompanhamentos':'Acompanhamentos próprios','turmas_auxiliar':'Turmas como auxiliar (apenas desvinculado)'};
+  @override void initState(){super.initState();load();}
+  @override void dispose(){confirmation.dispose();password.dispose();super.dispose();}
+  Future<void> load()async{
+    setState((){busy=true;error=null;preview=null;confirmation.clear();password.clear();});
+    try{final r=await widget.request('$path/previa','POST',{});if(mounted)setState(()=>preview=r);}
+    catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> execute()async{
+    if(busy||preview==null)return;
+    setState((){busy=true;error=null;});
+    try{
+      await widget.request('$path/executar','POST',{'chave':preview!['chave'],'confirmacao':confirmation.text.trim(),'senha':password.text});
+      if(mounted)Navigator.pop(context,true);
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context){
+    final p=preview;
+    final count=p?['contagem'];
+    final phrase=p?['frase']?.toString()??'EXCLUIR DEFINITIVAMENTE';
+    return PopScope(canPop:!busy,child:AlertDialog(
+      title:const Text('Exclusão definitiva',style:TextStyle(color:Colors.red)),
+      content:SizedBox(width:480,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        Text("${widget.user['nome']} · Conta #${widget.user['id']}",style:const TextStyle(fontWeight:FontWeight.bold)),
+        const SizedBox(height:8),
+        const Text('Atenção: esta operação é irreversível. Ao excluir o titular, serão apagadas suas turmas e o histórico de todos os alunos dessas turmas. As contas e cadastros de outras pessoas, biblioteca, auditoria e turmas de outro titular serão preservados.',style:TextStyle(color:Colors.red)),
+        if(busy)const LinearProgressIndicator(),
+        if(count is Map) ...[
+          const SizedBox(height:12),
+          for(final item in labels.entries) if((count[item.key]??0)!=0) Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text('${item.value}: ${count[item.key]}')),
+          const SizedBox(height:12),
+          Text('Digite $phrase para autorizar:'),
+          TextField(controller:confirmation,enabled:!busy,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Frase de confirmação')),
+          const SizedBox(height:8),
+          TextField(controller:password,enabled:!busy,obscureText:true,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Sua senha atual de login')),
+        ],
+        if(error!=null)...[Text(error!,style:const TextStyle(color:Colors.red)),TextButton(onPressed:busy?null:load,child:const Text('Gerar nova prévia'))],
+      ]))),
+      actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancelar')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.red),onPressed:busy||p==null||confirmation.text.trim()!=phrase||password.text.isEmpty?null:execute,child:const Text('Excluir definitivamente'))],
+    ));
   }
 }

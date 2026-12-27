@@ -899,3 +899,15 @@ CREATE TABLE IF NOT EXISTS professores_cadastro (
  usuario_id BIGINT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
  cadastrado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Exclusão individual: prévia de uso único, com trilha de auditoria sem CPF nem senha.
+CREATE TABLE IF NOT EXISTS ide_usuario_exclusao_previa (
+ id UUID PRIMARY KEY, denominacao_id BIGINT NOT NULL, ator_id BIGINT NOT NULL,
+ gestor_id BIGINT NOT NULL, alvo_id BIGINT NOT NULL, cidade_id BIGINT,
+ plano JSONB NOT NULL, expira_em TIMESTAMPTZ NOT NULL, usado_em TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS ide_usuario_exclusao_auditoria (
+ id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL, ator_id BIGINT NOT NULL,
+ gestor_id BIGINT NOT NULL, alvo_id BIGINT NOT NULL, nivel_alvo SMALLINT NOT NULL,
+ contagem JSONB NOT NULL, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

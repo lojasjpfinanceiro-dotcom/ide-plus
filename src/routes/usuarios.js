@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { autenticar, exigirNivel, pode, BASE_POR_NIVEL, JOIN_DO_CARGO, SQL_DO_CARGO } = require('../auth');
 const { limparCpf, cpfValido, mascararCpf } = require('../cpf');
+const exclusao = require('../usuario_exclusao');
 
 router.use(autenticar, exigirNivel(1, 2, 3));
 
@@ -15,6 +16,7 @@ function escopo(u, alias = 'u') {
     sql: `${alias}.denominacao_id = $1 AND (${alias}.id = $2 OR (${alias}.nivel IN (1,2) AND ${alias}.criado_por = $2))`,
     params: [u.denominacao_id, u.id]
   };
+  if(u.nivel===3)return {sql:`${alias}.denominacao_id=$1 AND ${alias}.cidade_id=$2 AND ${alias}.nivel IN (4,5)`,params:[u.denominacao_id,u.cidade_id]};
   return {
     sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel = $3 AND (${alias}.criado_por = $4 OR (${alias}.nivel = 3 AND EXISTS (SELECT 1 FROM cidades c WHERE c.id = $2 AND c.denominacao_id = $1 AND c.responsavel_id = $4) AND NOT EXISTS (SELECT 1 FROM usuarios gestor WHERE gestor.id = ${alias}.criado_por AND gestor.denominacao_id = $1 AND gestor.cidade_id = $2 AND gestor.nivel = 2)))`,
     params: [u.denominacao_id, u.cidade_id, u.nivel + 1, u.id]
@@ -25,9 +27,7 @@ router.get('/', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão para gerenciar usuários.' });
   const eu = req.usuario;
   const e = escopo(eu);
-  // O coordenador pode localizar todos os docentes da cidade para vincular turmas.
-  // As contas de outro responsável são somente consulta, sem contatos ou CPF.
-  const where = eu.nivel === 3 ? `u.denominacao_id=$1 AND u.cidade_id=$2 AND u.nivel=$3` : e.sql;
+  const where = e.sql;
   const { rows } = await db.query(
     `SELECT (${e.sql}) AS gerenciavel, u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
             u.cpf, u.fora_do_brasil, u.trocar_senha, u.criado_por, u.nascimento::text AS nascimento,
@@ -82,7 +82,7 @@ async function validar(req, dados, atual) {
   const nivel = Number(dados.nivel);
   if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= (atual ? 5 : 4))) return 'Escolha o nível do usuário.';
   // Edição presidencial de conta existente, incluindo docentes e alunos, sem converter o papel.
-  if (u.nivel===1 && atual && atual.nivel>=3) {
+  if (atual && ((u.nivel===1 && atual.nivel>=3)||(u.nivel===3 && atual.nivel===5))) {
     if(nivel!==atual.nivel)return 'Altere as permissões da conta sem mudar seu nível.';
     if(nivel===5 && String(dados.cidade_id??'')!==String(atual.cidade_id??''))return 'A cidade do aluno está vinculada à matrícula.';
   } else if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
@@ -228,6 +228,16 @@ router.put('/:id', async (req, res) => {
     }
     res.json({ ok: true });
   } catch (e) { return duplicado(e, res); }
+});
+
+// A inativação reversível permanece separada da exclusão definitiva.
+router.post('/:id/exclusao/previa', async (req,res)=>{
+  if(!podeGerenciar(req.usuario))return res.status(403).json({erro:'Sem permissão para excluir usuários.'});
+  res.json(await exclusao.previa(req.usuario,req.params.id));
+});
+router.post('/:id/exclusao/executar', async (req,res)=>{
+  if(!podeGerenciar(req.usuario))return res.status(403).json({erro:'Sem permissão para excluir usuários.'});
+  res.json(await exclusao.executar(req.usuario,req.params.id,req.body));
 });
 
 router.delete('/:id', async (req, res) => {
