@@ -12,7 +12,7 @@ async function alvo(c,u,id){
  if(![1,2,3,4].includes(u.nivel)||u.nivel>1&&!u.cidade_id)throw erro(403,'Acesso não autorizado.');
  if(String(id)===String(u.id)||String(id)===String(ator(u)))throw erro(400,'Não é possível excluir a própria conta em uso.');
  const e=escopoUsuarios(u,'x');
- const x=(await c.query(`SELECT x.id,x.nome,x.nivel,x.denominacao_id,x.cidade_id,x.ativo FROM usuarios x WHERE ${e.sql} AND x.id=${e.params.length+1} FOR UPDATE OF x`,[...e.params,id])).rows[0];
+ const x=(await c.query(`SELECT x.id,x.nome,x.nivel,x.denominacao_id,x.cidade_id,x.ativo FROM usuarios x WHERE ${e.sql} AND x.id=$${e.params.length+1} FOR UPDATE OF x`,[...e.params,id])).rows[0];
  if(!x)throw erro(404,'Usuário não encontrado na sua área de gestão.');
  if(u.nivel===4&&(await c.query('SELECT 1 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.usuario_aluno_id=$1 AND t.professor_id<>$2 AND t.co_professor_id IS DISTINCT FROM $2 LIMIT 1',[x.id,u.id])).rowCount)throw erro(409,'Este aluno também possui histórico com outro professor. O coordenador pode realizar a exclusão.');
  return x;
