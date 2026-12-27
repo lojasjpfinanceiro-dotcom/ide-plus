@@ -40,7 +40,7 @@ class StudyPage extends StatefulWidget {
 }
 class _StudyPageState extends State<StudyPage>{
   List<Map<String,dynamic>> curricula=[],classes=[];
-  bool loading=true,canCreate=false;
+  bool loading=true,canCreate=false,teacherRegistered=false,registeringTeacher=false;
   int section=0;
   bool get closedClassFilter=>section==4;
   List<Map<String,dynamic>> get programs=>curricula.where((c)=>c['nome']!='Biblioteca de aulas').toList();
@@ -56,6 +56,8 @@ class _StudyPageState extends State<StudyPage>{
   Future<void> reload()async{
     setState((){loading=true;error=null;teacherError=null;});
     try{
+      final registration=await widget.request('/nivel4/professor/cadastro','GET',null);
+      if(mounted)setState(()=>teacherRegistered=registration['cadastrado']==true);
       final c=await widget.request('/discipulado/curriculos','GET',null);
       final t=await widget.request('/nivel4/turmas','GET',null);
       if(mounted){setState((){curricula=studyRows(c['curriculos']);classes=studyRows(t['turmas']);canCreate=c['pode_criar']==true;});}
@@ -63,6 +65,15 @@ class _StudyPageState extends State<StudyPage>{
       catch(e){if(mounted)setState((){teacherPanel={};teacherError=e.toString();});}
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
+  }
+  Future<void> registerTeacher()async{
+    if(registeringTeacher)return;
+    setState(()=>registeringTeacher=true);
+    try{
+      await widget.request('/nivel4/professor/cadastro','POST',<String,dynamic>{});
+      if(mounted)setState(()=>teacherRegistered=true);
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>registeringTeacher=false);}
   }
   Future<void> editCurriculum([Map<String,dynamic>? row])async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>StudyFields(
@@ -212,6 +223,7 @@ class _StudyPageState extends State<StudyPage>{
       if(error!=null)...[Text(error!,style:TextStyle(color:theme.colorScheme.error)),OutlinedButton(onPressed:reload,child:const Text('Tentar novamente'))],
       if(!loading&&error==null)...[
         if(section==0)...[
+          Card(child:ListTile(leading:Icon(teacherRegistered?Icons.verified_user:Icons.school_outlined),title:Text(teacherRegistered?'Cadastro de professor ativo':'Cadastrar-me como professor'),subtitle:const Text('Use seu próprio login para ministrar aulas, sem criar outra conta.'),trailing:teacherRegistered?const Icon(Icons.check_circle,color:Colors.green):null,onTap:teacherRegistered||registeringTeacher?null:registerTeacher)),
           dashboard(),
           OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
         ]else if(section==5)...[
