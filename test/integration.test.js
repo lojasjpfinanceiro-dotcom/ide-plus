@@ -1085,7 +1085,7 @@ test('Identidades iguais em denominações distintas não vazam nem geram confli
  assert.equal((await api('/auth/login',null,'POST',{login:cpf,senha:'senha-conta-a',denominacao_id:fixture.d})).status,200);
  assert.equal((await api('/auth/me',c,'PUT',{email:'',senha_atual:'senha-conta-a'})).status,400);
  // O convite de aluno também ignora dados de outras denominações.
- const cpfAluno='39053344705',emailAluno='mesmo-aluno@fixture.invalid';
+ const cpfAluno='39053344705',emailAluno='mesmo-aluno@example.com';
  await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,cpf,senha_hash) VALUES($1,5,$2,'Aluno externo',$3,$4,$5)",[outside.denominacao_id,outside.cidade_id,emailAluno,cpfAluno,hashB]);
  const pessoa=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,cpf,email) VALUES($1,$2,'Aluno local',$3,$4)",[fixture.d,fixture.city,cpfAluno,emailAluno]);
  const cur=await insert("INSERT INTO curriculos(denominacao_id,nome) VALUES($1,'Isolamento convite')",[fixture.d]);
