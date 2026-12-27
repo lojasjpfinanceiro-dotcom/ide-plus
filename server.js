@@ -73,17 +73,19 @@ app.get('/',(req,res)=>{
   status.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:2147483647;background:#fff4df;color:#743b00;padding:8px;text-align:center;font:13px system-ui;pointer-events:none';
   status.textContent='Preparando abertura offline…';
   document.body.appendChild(status);
-  navigator.serviceWorker.register('/ide-offline-worker.js',{scope:'/'}).then(reg=>{
+  navigator.serviceWorker.register('/ide-offline-worker.js?v=${buildId}',{scope:'/',updateViaCache:'none'}).then(reg=>{
     function check(){
-      if(reg.active && navigator.serviceWorker.controller){
+      if(reg.active){
         const channel=new MessageChannel();
-        channel.port1.onmessage=e=>{if(e.data==='ready'){status.textContent='Abertura offline preparada';status.style.background='#dcfce7';setTimeout(()=>status.remove(),6000);}};
+        channel.port1.onmessage=e=>{if(e.data&&e.data.error){status.textContent='Falha offline: '+e.data.error;return;}if(e.data&&e.data.progress){status.textContent='Preparando abertura offline: '+e.data.progress;return;}if(e.data==='ready'){status.textContent='Abertura offline preparada';status.style.background='#dcfce7';setTimeout(()=>status.remove(),6000);}};
         reg.active.postMessage('check-shell',[channel.port2]);
       }
     }
     navigator.serviceWorker.addEventListener('controllerchange',check);
+    navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.offlineError){status.textContent='Falha na preparação: '+e.data.offlineError;status.style.background='#fee2e2';}});
     navigator.serviceWorker.ready.then(check);
-    setTimeout(()=>{if(status.isConnected&&status.textContent!=='Abertura offline preparada')status.textContent='Abertura offline ainda não preparada. Mantenha a conexão.';},30000);
+    const poll=setInterval(()=>{if(!status.isConnected){clearInterval(poll);return;}check();},2000);
+    setTimeout(()=>{if(status.isConnected&&status.textContent==='Preparando abertura offline…')status.textContent='Abertura offline ainda não preparada. Mantenha a conexão.';},30000);
   }).catch(()=>{status.textContent='Não foi possível preparar abertura offline neste navegador.';});
 })();
 </script>`;
@@ -102,16 +104,16 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
  const shell=await fetch('/',{cache:'reload'});
  if(!shell.ok)throw Error('shell');
  await c.put('/',shell);
- const essential=URLS.filter(u=>!u.endsWith('.txt')&&!u.endsWith('.json')||u.includes('/assets/'));
- for(let i=0;i<essential.length;i+=6)await Promise.all(essential.slice(i,i+6).map(async u=>{const r=await fetch(u,{cache:'reload'});if(!r.ok)throw Error(u);await c.put(u,r);}));
+ const essential=URLS.filter(u=>!u.includes('/canvaskit/chromium/')&&!u.includes('/skwasm')&&!u.endsWith('.txt'));
+ for(let i=0;i<essential.length;i+=4){await Promise.all(essential.slice(i,i+4).map(async u=>{if(await c.match(u))return;const r=await fetch(u,{cache:'reload'});if(!r.ok)throw Error(u+' HTTP '+r.status);await c.put(u,r);}));}
  await c.put('/__ide_shell_ready__',new Response('ready'));
  await self.skipWaiting();
-})()));
+})().catch(async err=>{const clients=await self.clients.matchAll({includeUncontrolled:true});for(const client of clients)client.postMessage({offlineError:String(err.message||err)});throw err;})));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data==='check-shell'&&e.ports[0])e.waitUntil(caches.open(CACHE).then(async c=>{if(await c.match('/__ide_shell_ready__'))e.ports[0].postMessage('ready');}));});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
 if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(async()=>await caches.open(CACHE).then(c=>c.match('/'))||Response.error()));return;}
-if(u.pathname.startsWith('/ide-app/'))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});
+if(u.pathname.startsWith('/ide-app/'))e.respondWith(caches.open(CACHE).then(async c=>{const cached=await c.match(e.request);if(cached)return cached;const r=await fetch(e.request);if(r.ok)await c.put(e.request,r.clone());return r;}));});
 `);
 });
 // Um service worker legado já instalado deve abandonar seu cache e seu registro.
