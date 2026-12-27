@@ -893,3 +893,9 @@ ALTER TABLE presenca_aulas ADD COLUMN IF NOT EXISTS presenca_automatica BOOLEAN 
 
 -- Atuação do presidente nos perfis de 2 a 5. Sessões antigas mantêm nível 2.
 ALTER TABLE ide_delegacoes ADD COLUMN IF NOT EXISTS nivel_alvo SMALLINT NOT NULL DEFAULT 2 CHECK (nivel_alvo BETWEEN 2 AND 5);
+
+-- Cadastro docente independente do nível, sem duplicar a conta de acesso.
+CREATE TABLE IF NOT EXISTS professores_cadastro (
+ usuario_id BIGINT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+ cadastrado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
