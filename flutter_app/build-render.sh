@@ -19,7 +19,7 @@ flutter analyze
 flutter test --dart-define=IDE_API_URL=https://example.com
 (cd "$ROOT" && node --check src/routes/nivel4.js && node --test test/avaliacoes.test.js)
 BUILD_ID="${RENDER_GIT_COMMIT:-$(git rev-parse HEAD)}"
-flutter build web --release --base-href "/ide-app/$BUILD_ID/" --pwa-strategy=none
+flutter build web --release --base-href "/ide-app/$BUILD_ID/" --pwa-strategy=none --no-web-resources-cdn
 cd "$ROOT"
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
 rm -rf -- public/flutter

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'people.dart';
 import 'offline_people.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'users.dart';
 import 'roles.dart';
 import 'structure.dart';
@@ -217,6 +218,45 @@ class _SessionPageState extends State<SessionPage> {
   late final IdeApi api = widget.api ?? IdeApi();
   final devicePush=DevicePush();
   OfflinePeople? offlinePeople;
+  final offlineSessionStorage=const FlutterSecureStorage();
+  bool restrictedOffline=false;
+  static const offlineSessionKey='ide_offline_session_v2';
+  Future<void> rememberOfflineSession() async {
+    try {
+      if(offlinePeople==null||profile==null||api.token==null){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
+      final p=profile!;
+      await offlineSessionStorage.write(key:offlineSessionKey,value:jsonEncode({'token':api.token,'expires':DateTime.now().add(const Duration(hours:24)).millisecondsSinceEpoch,'profile':{for(final k in ['id','denominacao_id','nivel','cidade_id','permissoes','nome']) k:p[k]}}));
+    }catch(_){/* Offline preparation is optional. */}
+  }
+  Future<void> restoreOfflineSession() async {
+    if(widget.api!=null||inviteCode!=null)return;
+    final generation=sessionGeneration;
+    try{
+      final raw=await offlineSessionStorage.read(key:offlineSessionKey);
+      if(raw==null||!mounted||generation!=sessionGeneration||profile!=null||busy)return;
+      final data=jsonDecode(raw) as Map<String,dynamic>;
+      if((data['expires'] as int)<=DateTime.now().millisecondsSinceEpoch){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
+      final p=Map<String,dynamic>.from(data['profile'] as Map);
+      final n=int.tryParse('${p['nivel']}')??-1;
+      if(n<1||n>4||p['id']==null||p['denominacao_id']==null||(n!=1&&!(p['permissoes'] is List&&(p['permissoes'] as List).contains('pessoas.cadastrar'))))return;
+      api.token=data['token'] as String;api.bindIdentity(p['id']);
+      setState((){profile=p;restrictedOffline=true;});
+      prepareOffline();
+      unawaited(loadProfile());
+    }catch(_){/* Login remains available. */}
+  }
+  Widget offlineScreen()=>Scaffold(appBar:AppBar(title:const Text('IDE+ · Cadastro offline'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+    const Icon(Icons.cloud_off_outlined,size:52,color:Colors.orange),
+    const Text('Modo restrito · novos convertidos',textAlign:TextAlign.center,style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+    const Text('Os demais módulos exigem conexão e validação do acesso.',textAlign:TextAlign.center),
+    const SizedBox(height:20),
+    Text('${offlinePeople?.pending??0} cadastro(s) aguardando envio'),
+    if(offlinePeople?.issue!=null)Text(offlinePeople!.issue!),
+    if(error!=null)Text(error!),
+    FilledButton.icon(onPressed:offlinePeople?.ready==true?()async{final service=offlinePeople!;await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>PersonForm(read:service.readOptions,save:service.save,profile:profile!,localRegistration:true));}:null,icon:const Icon(Icons.person_add),label:const Text('Cadastrar novo convertido')),
+    OutlinedButton.icon(onPressed:busy?null:loadProfile,icon:const Icon(Icons.sync),label:const Text('Reconectar e abrir sistema completo')),
+  ])));
+
   void stopOffline(){offlinePeople?.dispose();offlinePeople=null;}
   void prepareOffline(){
     stopOffline();
@@ -317,7 +357,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void initState(){
     super.initState();
-    // Não iniciar requisições enquanto a primeira tela recebe foco e texto.
+    unawaited(restoreOfflineSession());
   }
 
   @override
@@ -385,7 +425,9 @@ class _SessionPageState extends State<SessionPage> {
         profile = data;
         forcePassword = data['trocar_senha'] == true;
       });
+      restrictedOffline=false;
       prepareOffline();
+      unawaited(rememberOfflineSession());
       startApprovalPolling();
       if (!forcePassword) unawaited(loadSummary());
     } on ApiFailure catch (e) {
@@ -473,6 +515,8 @@ class _SessionPageState extends State<SessionPage> {
       setState(()=>pushBusy=false);
     }
     sessionGeneration++;
+    try{await offlineSessionStorage.delete(key:offlineSessionKey);}catch(_){/* Storage unavailable. */}
+    restrictedOffline=false;
     stopOffline();
     api.token = null;
     presidentToken = null;
@@ -853,6 +897,7 @@ class _SessionPageState extends State<SessionPage> {
   Widget build(BuildContext context) {
     if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
     if (profile == null) return loginScreen();
+    if(restrictedOffline||offlinePeople?.online==false)return offlineScreen();
     if (forcePassword) return passwordScreen();
     if(level==5){
       return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[

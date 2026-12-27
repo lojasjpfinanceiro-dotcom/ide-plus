@@ -65,9 +65,23 @@ const abrirFlutter = (req,res) => {
 app.get('/',(req,res)=>{
   res.set('Cache-Control','no-store, must-revalidate');
   if(!versionedPath||!fs.existsSync(flutterIndex))return res.status(503).type('text/plain').send('IDE+ ainda não compilado.');
-  res.sendFile(flutterIndex,{cacheControl:false,lastModified:false});
+  const html=fs.readFileSync(flutterIndex,'utf8').replace('</body>',"<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/ide-offline-worker.js').catch(console.warn);}</script></body>");
+  res.type('html').send(html);
 });
 app.get(['/index.html','/flutter','/flutter/','/flutter/index.html','/antigo','/antigo/','/antigo/index.html','/index-old.html','/nivel4.html','/proto-completo.html','/ide-app'],abrirFlutter);
+app.get('/ide-offline-worker.js',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!versionedPath)return res.sendStatus(503);
+  const walk=(dir)=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(x=>x.isDirectory()?walk(path.join(dir,x.name)):[path.join(dir,x.name)]);
+  const urls=walk(flutterDir).map(x=>path.relative(flutterDir,x).split(path.sep).join('/')).filter(x=>!x.endsWith('.map')&&!x.endsWith('index.html')&&!x.endsWith('flutter_service_worker.js')).map(x=>versionedPath+x.split('/').map(encodeURIComponent).join('/'));
+  res.type('application/javascript').send(`const CACHE='ide-shell-${buildId}', URLS=${JSON.stringify(urls)};
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(['/',...URLS]);await self.skipWaiting();})()));
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
+if(e.request.mode==='navigate'&&u.pathname==='/'){e.respondWith(fetch(e.request).catch(async()=>await caches.open(CACHE).then(c=>c.match('/'))||Response.error()));return;}
+if(u.pathname.startsWith('/ide-app/'))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});
+`);
+});
 // Um service worker legado já instalado deve abandonar seu cache e seu registro.
 app.get(['/flutter_service_worker.js','/flutter/flutter_service_worker.js'],(req,res)=>{
   res.set('Cache-Control','no-store, must-revalidate');
