@@ -12,6 +12,23 @@ const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 // ======================== Autenticação e Acesso ========================
 router.use(autenticar, (req,res,next)=>req.usuario.nivel===5?next():exigirNivel(1,2,3,4)(req,res,next));
 
+// Habilitação docente vinculada à identidade autenticada, nunca a outro login.
+router.get('/professor/cadastro',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel<1||u.nivel>4)throw erro(403,'Acesso restrito.');
+  const {rowCount}=await db.query('SELECT 1 FROM professores_cadastro WHERE usuario_id=$1',[u.id]);
+  res.json({cadastrado:rowCount>0});
+});
+router.post('/professor/cadastro',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel<1||u.nivel>4)throw erro(403,'Acesso restrito.');
+  await db.query('INSERT INTO professores_cadastro(usuario_id) SELECT id FROM usuarios WHERE id=$1 AND denominacao_id=$2 AND ativo ON CONFLICT(usuario_id) DO NOTHING',[u.id,u.denominacao_id]);
+  res.json({cadastrado:true});
+});
+async function exigirDocente(u,turma){
+  if(u.nivel<1||u.nivel>4||![turma.professor_id,turma.co_professor_id].some(p=>p!=null&&String(p)===String(u.id)))throw erro(403,'Apenas o professor ou auxiliar da turma pode ministrar aulas.');
+  if(!(await db.query('SELECT 1 FROM professores_cadastro WHERE usuario_id=$1',[u.id])).rowCount)throw erro(403,'Cadastre-se como professor no Discipulado antes de ministrar aulas.');
+}
 // Carrega turma com verificação de acesso (professor ou coordenador)
 async function carregarTurma(u, turmaId, client=db) {
   const turma = (await client.query(
@@ -562,6 +579,7 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   const turma = await carregarTurma(u, req.params.id);
   if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
   
+  await exigirDocente(u,turma);
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para agendar aulas.');
   const { licao_id, modulo_id, data_aula, hora_inicio, hora_fim, tipo_aula, local, link_live } = req.body;
   const [fonte,conteudo]=dadosConteudoAula(req.body);
@@ -599,6 +617,7 @@ router.put('/aulas/:id/conteudo', async (req,res)=>{
     const aula=(await client.query('SELECT * FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
     const turma=aula&&await carregarTurma(u,aula.turma_id,client);
     if(!turma)throw erro(404,'Aula não encontrada.');
+    await exigirDocente(u,turma);
     if(!['ATIVA','PLANEJAMENTO'].includes(turma.status))throw erro(409,'Turma encerrada.');
     await client.query('UPDATE aulas_ministradas SET fonte_conteudo=$1,conteudo_aula=$2 WHERE id=$3',[fonte,conteudo,aula.id]);
   });
@@ -614,6 +633,7 @@ router.post('/aulas/:id/confirmar', async (req, res) => {
   const turma = await carregarTurma(u, aula.turma_id);
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
   
+  await exigirDocente(u,turma);
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para confirmar aula.');
   const confirmada=await db.query(
     `UPDATE aulas_ministradas SET professora_confirmou = TRUE, data_confirmacao = NOW() WHERE id = $1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date RETURNING id`,
@@ -637,6 +657,7 @@ router.post('/aulas/:id/presenca', async (req, res) => {
   const turma = await carregarTurma(u, aula.turma_id);
   if (!turma) return res.status(403).json({ erro: 'Acesso negado.' });
 
+  await exigirDocente(u,turma);
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para registrar presença.');
   if(!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aula.id])).rowCount)throw erro(400,'Aula futura não pode receber chamada.');
   if(typeof presente!=='boolean')throw erro(400,'Informe a presença.');
@@ -926,7 +947,9 @@ router.get('/aulas/:id/presencas', async (req,res) => {
 router.post('/aulas/:id/chamada', async (req,res) => {
   const u=req.usuario,aulaId=id(req.params.id);
   const aula=(await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[aulaId])).rows[0];
-  if (!aula || !(await carregarTurma(u,aula.turma_id))) throw erro(404,'Aula não encontrada.');
+  const turma=aula&&await carregarTurma(u,aula.turma_id);
+  if(!turma)throw erro(404,'Aula não encontrada.');
+  await exigirDocente(u,turma);
   if (!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aulaId])).rowCount) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
   if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Você não tem permissão para registrar a chamada.');
   const presencas=req.body.presencas;
