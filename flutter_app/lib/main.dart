@@ -244,7 +244,7 @@ class _SessionPageState extends State<SessionPage> {
       api.token=data['token'] as String;api.bindIdentity(p['id']);
       setState((){profile=p;restrictedOffline=true;});
       prepareOffline();
-      // Keep the restricted screen available immediately; reconnection is explicit.
+      unawaited(loadProfile());
     }catch(_){/* Login remains available. */}
   }
   Widget offlineScreen()=>Scaffold(appBar:AppBar(title:const Text('IDE+ · Cadastro offline'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
@@ -272,7 +272,7 @@ class _SessionPageState extends State<SessionPage> {
         return api.request(path,method:method,body:body);
       });
     offlinePeople=service;
-    service.addListener((){if(mounted&&offlinePeople==service)setState((){});});
+    service.addListener((){if(mounted&&offlinePeople==service){setState((){});if(restrictedOffline&&service.online&&!busy){unawaited(loadProfile());}}});
     unawaited(service.start());
   }
   bool pushBusy=false;
