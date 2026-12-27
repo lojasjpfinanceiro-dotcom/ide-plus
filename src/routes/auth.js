@@ -2,7 +2,7 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { gerarToken, autenticar } = require('../auth');
-const { limparCpf, mascararCpf } = require('../cpf');
+const { limparCpf, mascararCpf, cpfValido } = require('../cpf');
 const { listarNovidades, confirmarNovidade } = require('../novidades');
 
 // Limites específicos da autenticação, sem afetar relatórios ou migrações.
@@ -179,56 +179,115 @@ router.put('/novidades/:id/ciencia', autenticar, async (req,res)=>{
   if(!ok)return res.status(404).json({erro:'Novidade não encontrada para seu perfil.'});
   res.json({ok:true});
 });
+// O vínculo de aluno é explícito; nos demais casos use apenas CPF já cadastrado,
+// dentro da própria denominação/cidade. Nunca vincule alguém pelo novo CPF informado.
+async function pessoaDoPerfil(c,u){
+  if(!u.denominacao_id)return [];
+  return (await c.query(`SELECT p.id,p.endereco,p.numero,p.bairro,p.cpf,p.nascimento::text AS nascimento
+    FROM pessoas p WHERE p.denominacao_id=$1 AND p.cidade_id IS NOT DISTINCT FROM $2
+    AND (EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=$3)
+      OR ($4::text IS NOT NULL AND regexp_replace(p.cpf,'[^0-9]','','g')=$4))
+    ORDER BY p.id LIMIT 2`,[u.denominacao_id,u.cidade_id,u.id,u.cpf])).rows;
+}
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
   const extra=(await consultaLogin(
-    `SELECT u.cpf,u.foto,d.nome AS denominacao,d.logo,c.nome AS cidade,c.estado,c.is_sede,cg.nome AS cargo
+    `SELECT u.cpf,u.foto,u.nascimento::text AS nascimento,u.fora_do_brasil,d.nome AS denominacao,d.logo,c.nome AS cidade,c.estado,c.is_sede,cg.nome AS cargo
        FROM usuarios u LEFT JOIN denominacoes d ON d.id=u.denominacao_id
        LEFT JOIN cidades c ON c.id=u.cidade_id
        LEFT JOIN cargos cg ON cg.id=u.cargo_id WHERE u.id=$1`,[u.id])).rows[0];
   if(!extra)return res.status(401).json({erro:'Usuário não encontrado.'});
-  // Uma falha na central de novidades não deve impedir o acesso ao sistema.
+  const pessoas=u.delegacao?[]:await pessoaDoPerfil(db,{...u,cpf:extra.cpf});
+  const p=pessoas.length===1?pessoas[0]:null;
   const novidades=u.delegacao||u.trocar_senha?[]:await listarNovidades(u).catch(()=>[]);
-  res.json({...u,...extra,cpf:mascararCpf(extra.cpf),novidades});
+  res.json({...u,...extra,cpf:mascararCpf(extra.cpf),...(u.delegacao?{}:{
+    cpf_proprio:extra.cpf, nascimento:extra.nascimento||p?.nascimento||null,
+    pessoa_perfil:p?{endereco:p.endereco,numero:p.numero,bairro:p.bairro}:null
+  }),novidades});
 });
-
 router.put('/me', autenticar, async (req, res) => {
-  const { foto, telefone, senha_atual, senha_nova } = req.body;
-  if (senha_nova) {
-    if (req.usuario.nivel === 0 && (typeof senha_nova !== 'string' || senha_nova.length < 12 || Buffer.byteLength(senha_nova) > 72)) {
-      return res.status(400).json({ erro: 'A senha do fornecedor precisa ter pelo menos 12 caracteres e no máximo 72 bytes.' });
+  const u=req.usuario,b=req.body||{}, has=k=>Object.prototype.hasOwnProperty.call(b,k);
+  const permitidos=['nome','email','cpf','telefone','foto','nascimento','fora_do_brasil','endereco','numero','bairro','senha_atual','senha_nova'];
+  if(u.delegacao||Object.keys(b).some(k=>!permitidos.includes(k)))return res.status(403).json({erro:'Altere apenas seus dados pessoais. Nível, cidade, cargo e permissões pertencem à gestão.'});
+  const {senha_atual,senha_nova}=b;
+  if(has('senha_nova')&&(typeof senha_nova!=='string'||senha_nova.length<(u.nivel===0?12:6)||Buffer.byteLength(senha_nova)>72))return res.status(400).json({erro:'A nova senha deve ter ao menos '+(u.nivel===0?12:6)+' caracteres e no máximo 72 bytes.'});
+  const erro=(status,message)=>Object.assign(new Error(message),{status});
+  const trim=(k,max)=>{if(b[k]==null)return null;if(typeof b[k]!=='string'||b[k].trim().length>max)throw erro(400,'Campo '+k+' inválido.');return b[k].trim()||null;};
+  const c=await db.connect();
+  try{
+    await c.query('BEGIN');
+    const atual=(await c.query('SELECT * FROM usuarios WHERE id=$1 AND ativo FOR UPDATE',[u.id])).rows[0];
+    if(!atual)throw erro(401,'Usuário indisponível.');
+    const dados={};
+    for(const [k,max] of [['nome',160],['email',180],['telefone',30],['endereco',200],['numero',20],['bairro',100]]){
+      if(has(k))dados[k]=trim(k,max);
     }
-    if (String(senha_nova).length < 6) return res.status(400).json({ erro: 'A nova senha precisa ter ao menos 6 caracteres.' });
-    const { rows } = await db.query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
-    if (req.usuario.trocar_senha) {
-      // Troca obrigatória logo após entrar com a senha provisória
-      if (await bcrypt.compare(String(senha_nova), rows[0].senha_hash)) {
-        return res.status(400).json({ erro: 'A nova senha precisa ser diferente da senha provisória.' });
+    if(has('nome')&&!dados.nome)throw erro(400,'Informe o nome completo.');
+    if(has('email')){
+      if(dados.email&&!emailValido(dados.email))throw erro(400,'E-mail inválido.');
+      dados.email=dados.email?.toLowerCase()||null;
+    }
+    if(has('cpf')){
+      if(b.cpf!=null&&typeof b.cpf!=='string')throw erro(400,'CPF inválido.');
+      dados.cpf=limparCpf(b.cpf)||null;
+      if(b.cpf&&(!dados.cpf||dados.cpf!==atual.cpf&&!cpfValido(dados.cpf)))throw erro(400,'CPF inválido.');
+    }
+    if(has('fora_do_brasil')){
+      if(typeof b.fora_do_brasil!=='boolean')throw erro(400,'Informe a situação de residência.');
+      dados.fora_do_brasil=b.fora_do_brasil;
+    }
+    if(has('nascimento')){
+      const v=b.nascimento;
+      if(v==null||v==='')dados.nascimento=null;
+      else{
+        const d=new Date(v+'T00:00:00Z');
+        if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==v||v<'1900-01-01'||v>new Date().toISOString().slice(0,10))throw erro(400,'Data de nascimento inválida.');
+        dados.nascimento=v;
       }
-    } else if (!(await bcrypt.compare(String(senha_atual || ''), rows[0].senha_hash))) {
-      return res.status(400).json({ erro: 'A senha atual não confere.' });
     }
-    if (req.usuario.nivel === 0) {
-      const hash = await bcrypt.hash(senha_nova, 12);
-      const ok = await require('../acompanhamento').transacao(async c => {
-        const r = await c.query(
-          'UPDATE usuarios SET senha_hash=$1,trocar_senha=FALSE,sessao_versao=sessao_versao+1,tentativas_login=0,bloqueado_ate=NULL WHERE id=$2 AND senha_hash=$3 AND sessao_versao=$4 RETURNING id',
-          [hash, req.usuario.id, rows[0].senha_hash, req.usuario.sessao_versao]);
-        if (!r.rowCount) return false;
-        await c.query('UPDATE fornecedor_recuperacao SET usado=TRUE WHERE usuario_id=$1', [req.usuario.id]);
-        return true;
-      });
-      if (!ok) return res.status(409).json({ erro: 'A senha ou sessão foi alterada. Entre novamente.' });
-    } else {
-      await db.query('UPDATE usuarios SET senha_hash = $1, trocar_senha = FALSE WHERE id = $2',
-        [await bcrypt.hash(senha_nova, 10), req.usuario.id]);
+    if(has('foto')){
+      if(b.foto!==null&&(typeof b.foto!=='string'||b.foto.length>2000000))throw erro(400,'Foto inválida ou muito grande.');
+      dados.foto=b.foto||null;
     }
-  } else if (req.usuario.trocar_senha) {
-    return res.status(400).json({ erro: 'Crie a sua nova senha.' });
-  }
-  await db.query('UPDATE usuarios SET foto = COALESCE($1, foto), telefone = COALESCE($2, telefone) WHERE id = $3',
-    [foto ?? null, telefone ?? null, req.usuario.id]);
-  res.json({ ok: true });
+    const novo={...atual,...dados};
+    const loginMudou=['email','cpf','fora_do_brasil'].some(k=>has(k)&&novo[k]!==atual[k]);
+    if(loginMudou&&((u.nivel<=1||novo.fora_do_brasil)&&!novo.email||!novo.cpf&&!novo.email))throw erro(400,'Mantenha um CPF ou e-mail válido para entrar.');
+    if(atual.trocar_senha&&!senha_nova)throw erro(400,'Crie a sua nova senha.');
+    if(atual.trocar_senha&&loginMudou)throw erro(400,'Primeiro crie sua senha pessoal.');
+    if(senha_nova||loginMudou){
+      if(atual.bloqueado_ate&&new Date(atual.bloqueado_ate)>new Date())throw erro(429,'Conta temporariamente bloqueada.');
+      if(atual.trocar_senha){
+        if(await bcrypt.compare(senha_nova,atual.senha_hash))throw erro(400,'A nova senha precisa ser diferente da senha provisória.');
+      }else if(typeof senha_atual!=='string'||!await bcrypt.compare(senha_atual,atual.senha_hash)){
+        const n=(atual.tentativas_login||0)+1;
+        await c.query("UPDATE usuarios SET tentativas_login=$2,bloqueado_ate=CASE WHEN $3 THEN NOW()+INTERVAL '10 minutes' ELSE bloqueado_ate END WHERE id=$1",[u.id,n>=5?0:n,n>=5]);
+        await c.query('COMMIT');throw erro(400,'A senha atual não confere.');
+      }
+    }
+    const pessoas=await pessoaDoPerfil(c,atual),p=pessoas.length===1?pessoas[0]:null;
+    const endereco=['endereco','numero','bairro'];
+    if(endereco.some(has)&&!p)throw erro(409,'Não há um cadastro de pessoa único vinculado à sua conta. Procure o responsável para corrigir o vínculo.');
+    if(has('cpf')&&dados.cpf!==atual.cpf){
+      if(pessoas.length>1)throw erro(409,'Há mais de um cadastro de pessoa ligado a esta conta. Procure o responsável.');
+      if(dados.cpf&&u.denominacao_id&&(await c.query("SELECT 1 FROM pessoas WHERE denominacao_id=$1 AND regexp_replace(cpf,'[^0-9]','','g')=$2 AND id IS DISTINCT FROM $3 LIMIT 1",[u.denominacao_id,dados.cpf,p?.id||null])).rowCount)throw erro(409,'Este CPF está vinculado a outro cadastro de pessoa.');
+    }
+    const update=async(t,id,campos)=>{
+      const entries=Object.entries(campos);
+      if(!entries.length)return;
+      await c.query('UPDATE '+t+' SET '+entries.map(([k],i)=>k+'=$'+(i+2)).join(',')+' WHERE id=$1',[id,...entries.map(([,v])=>v)]);
+    };
+    const userFields=Object.fromEntries(Object.entries(dados).filter(([k])=>!endereco.includes(k)));
+    if(senha_nova){userFields.senha_hash=await bcrypt.hash(senha_nova,u.nivel===0?12:10);userFields.trocar_senha=false;if(u.nivel===0)userFields.sessao_versao=atual.sessao_versao+1;}
+    if(senha_nova||loginMudou){userFields.tentativas_login=0;userFields.bloqueado_ate=null;}
+    await update('usuarios',u.id,userFields);
+    if(p){
+      const personFields=Object.fromEntries(Object.entries(dados).filter(([k])=>['nome','email','cpf','telefone','foto','nascimento',...endereco].includes(k)));
+      await update('pessoas',p.id,personFields);
+    }
+    if(u.nivel===0&&(senha_nova||loginMudou))await c.query('UPDATE fornecedor_recuperacao SET usado=TRUE WHERE usuario_id=$1',[u.id]);
+    await c.query('COMMIT');res.json({ok:true});
+  }catch(e){await c.query('ROLLBACK');if(e.code==='23505')return res.status(409).json({erro:'CPF ou e-mail já cadastrado em outra conta.'});if(e.status)return res.status(e.status).json({erro:e.message});throw e;}
+  finally{c.release();}
 });
 
 router.use((err, req, res, next) => {

@@ -921,11 +921,12 @@ class _SessionPageState extends State<SessionPage> {
     if (forcePassword) return passwordScreen();
     if(restrictedOffline||offlinePeople?.online==false)return offlineScreen();
     if(level==5){
-      return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[
+      return Scaffold(appBar:AppBar(title:Text(profileMode?'IDE+ · Meu perfil':'IDE+ · Aluno'),bottom:newsBanner(),actions:[
+      if(!delegated)IconButton(tooltip:profileMode?'Voltar ao aluno':'Meu perfil',onPressed:profileMode?openHome:()=>openMyProfile(),icon:Icon(profileMode?Icons.home_outlined:Icons.person_outline)),
       if(!delegated)IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),
       if(!delegated&&DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),
       IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:delegated?'Voltar à presidência':'Sair'),
-    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
+    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:profileMode?SingleChildScrollView(padding:const EdgeInsets.all(12),child:ProfilePage(profile:profile!,request:(path,method,body)=>api.request(path,method:method,body:body),onSaved:loadProfile)):StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
     }
     return KeyedSubtree(key:ValueKey('perfil-$sessionGeneration-${profile?['id']}-${profile?['cidade_id']}'),child:dashboard());
   }

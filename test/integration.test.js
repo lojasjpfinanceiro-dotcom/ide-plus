@@ -993,3 +993,37 @@ test('Matriz 1 a 4 gerencia subordinados e usa telefone da pessoa vinculada',asy
  assert.equal((await db.query('SELECT 1 FROM turmas WHERE id=$1',[turma])).rowCount,1);
  assert.equal((await db.query('SELECT 1 FROM usuarios WHERE id=$1',[outro])).rowCount,1);
 });
+
+test('Todos os níveis editam o próprio perfil sem alterar escopo; aluno atualiza pessoa vinculada',async()=>{
+ const hash=await bcrypt.hash('senha-fixture',4);
+ const ids=[];
+ for(let n=0;n<=5;n++){
+  const id=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,$2,$3,'Nome anterior',$4,$5)",[n===0?null:fixture.d,n,n===0?null:fixture.city,'perfil-'+n+'@fixture.invalid',hash]);
+  ids.push(id);
+  const r=await api('/auth/me',id,'PUT',{nome:'Novo nome '+n,telefone:'81912345678',nascimento:'1990-02-15'});
+  assert.equal(r.status,200,JSON.stringify(r.data));
+  const me=await api('/auth/me',id);
+  assert.equal(me.status,200);assert.equal(me.data.nome,'Novo nome '+n);assert.equal(me.data.telefone,'81912345678');assert.equal(me.data.nascimento,'1990-02-15');assert.equal(me.data.nivel,n);
+  assert.equal((await api('/auth/me',id,'PUT',{nivel:1,denominacao_id:fixture.d})).status,403);
+  assert.equal((await api('/auth/me',id,'PUT',{email:'novo-'+n+'@fixture.invalid'})).status,400);
+  assert.equal((await api('/auth/me',id,'PUT',{email:'novo-'+n+'@fixture.invalid',senha_atual:'senha-fixture'})).status,200);
+  assert.equal((await api('/auth/me',id)).data.email,'novo-'+n+'@fixture.invalid');
+ }
+ const aluno=ids[5];
+ const cur=await insert("INSERT INTO curriculos(denominacao_id,nome) VALUES($1,'Currículo perfil')",[fixture.d]);
+ const turma=await insert("INSERT INTO turmas(denominacao_id,cidade_id,curriculo_id,nome,professor_id) VALUES($1,$2,$3,'Turma perfil',$4)",[fixture.d,fixture.city,cur,fixture.leader]);
+ const pe=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,cpf,telefone) VALUES($1,$2,'Pessoa vinculada','529.982.247-25','81900000000')",[fixture.d,fixture.city]);
+ await insert("INSERT INTO inscricoes_turma(turma_id,pessoa_id,usuario_aluno_id) VALUES($1,$2,$3)",[turma,pe,aluno]);
+ assert.equal((await api('/auth/me',aluno)).data.pessoa_perfil.bairro,null);
+ const r=await api('/auth/me',aluno,'PUT',{nome:'Aluno atualizado',cpf:'52998224725',bairro:'Bairro novo',endereco:'Rua nova',numero:'10',telefone:'81987654321',senha_atual:'senha-fixture'});
+ assert.equal(r.status,200,JSON.stringify(r.data));
+ const me=await api('/auth/me',aluno);
+ assert.equal(me.data.cpf_proprio,'52998224725');assert.equal(me.data.pessoa_perfil.endereco,'Rua nova');
+ const pessoa=(await db.query('SELECT nome,cpf,bairro,endereco,numero,telefone FROM pessoas WHERE id=$1',[pe])).rows[0];
+ assert.deepEqual(pessoa,{nome:'Aluno atualizado',cpf:'52998224725',bairro:'Bairro novo',endereco:'Rua nova',numero:'10',telefone:'81987654321'});
+ assert.equal((await api('/auth/me',ids[4],'PUT',{cpf:'52998224725',senha_atual:'senha-fixture'})).status,409);
+ assert.equal((await api('/auth/me',aluno,'PUT',{cpf:'11111111111',senha_atual:'senha-fixture'})).status,400);
+ assert.equal((await api('/auth/me',aluno,'PUT',{nascimento:'2025-02-31'})).status,400);
+ assert.equal((await api('/auth/me',aluno,'PUT',{foto:null})).status,200);
+ assert.equal((await api('/auth/me',aluno)).data.nome,'Aluno atualizado');
+});

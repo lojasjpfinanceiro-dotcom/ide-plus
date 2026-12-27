@@ -141,25 +141,51 @@ class ProfilePage extends StatefulWidget{
   State<ProfilePage> createState()=>_ProfilePageState();
 }
 class _ProfilePageState extends State<ProfilePage>{
-  late final TextEditingController phone;
+  final fields=<String,TextEditingController>{};
   final current=TextEditingController(),password=TextEditingController(),confirmation=TextEditingController();
   final form=GlobalKey<FormState>();
-  String? photo,error,notice;
-  bool busy=false,photoBusy=false;
+  final initial=<String,String>{};
+  String? photo,originalPhoto,error,notice;
+  bool busy=false,photoBusy=false,outside=false,originalOutside=false;
+  bool get linked=>widget.profile['pessoa_perfil'] is Map;
+  bool get loginChanged=>fields['cpf']!.text.trim()!=initial['cpf']||fields['email']!.text.trim()!=initial['email']||outside!=originalOutside;
   @override
-  void initState(){super.initState();phone=TextEditingController(text:widget.profile['telefone']?.toString()??'');photo=widget.profile['foto']?.toString();}
+  void initState(){
+    super.initState();
+    final person=widget.profile['pessoa_perfil'];
+    for(final k in ['nome','cpf','email','nascimento','telefone',if(linked)...['endereco','numero','bairro']]){
+      final v=k=='cpf'?widget.profile['cpf_proprio']:['endereco','numero','bairro'].contains(k)&&person is Map?person[k]:widget.profile[k];
+      initial[k]=v?.toString()??'';
+      fields[k]=TextEditingController(text:initial[k]);
+    }
+    outside=originalOutside=widget.profile['fora_do_brasil']==true;
+    photo=originalPhoto=widget.profile['foto']?.toString();
+  }
   @override
-  void dispose(){phone.dispose();current.dispose();password.dispose();confirmation.dispose();super.dispose();}
+  void dispose(){for(final f in fields.values){f.dispose();}current.dispose();password.dispose();confirmation.dispose();super.dispose();}
   Future<void> save()async{
     if(busy||photoBusy||!(form.currentState?.validate()??false))return;
     setState((){busy=true;error=null;notice=null;});
     try{
-      await widget.request('/auth/me','PUT',{'foto':photo??'','telefone':phone.text.trim(),if(password.text.isNotEmpty)'senha_atual':current.text,if(password.text.isNotEmpty)'senha_nova':password.text});
+      final data=<String,dynamic>{for(final e in fields.entries) if(e.value.text.trim()!=initial[e.key])e.key:e.value.text.trim(),if(photo!=originalPhoto)'foto':photo,
+        if(outside!=originalOutside)'fora_do_brasil':outside,
+        if(loginChanged||password.text.isNotEmpty)'senha_atual':current.text,
+        if(password.text.isNotEmpty)'senha_nova':password.text};
+      if(data.isEmpty){if(mounted)setState(()=>notice='Nenhuma alteração para salvar.');return;}
+      await widget.request('/auth/me','PUT',data);
+      for(final e in fields.entries){initial[e.key]=e.value.text.trim();}
+      originalOutside=outside;originalPhoto=photo;
       current.clear();password.clear();confirmation.clear();
       await widget.onSaved();
-      if(mounted){setState(()=>notice='Perfil salvo com sucesso.');}
-    }catch(e){if(mounted){setState(()=>error=e.toString());}}
-    finally{if(mounted){setState(()=>busy=false);}}
+      if(mounted)setState(()=>notice='Perfil salvo com sucesso.');
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Widget input(String key,String label,{TextInputType? type,String? Function(String?)? validator})=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(controller:fields[key],enabled:!busy,keyboardType:type,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:label),validator:validator));
+  Future<void> birthPicker()async{
+    final now=DateTime.now(),old=DateTime.tryParse(fields['nascimento']!.text);
+    final d=await showDatePicker(context:context,initialDate:old!=null&&old.year>=1900&&!old.isAfter(now)?old:DateTime(now.year-30),firstDate:DateTime(1900),lastDate:now);
+    if(mounted&&d!=null)setState(()=>fields['nascimento']!.text=d.toIso8601String().substring(0,10));
   }
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -167,18 +193,31 @@ class _ProfilePageState extends State<ProfilePage>{
     const SizedBox(height:12),
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       PhotoEditor(photo:photo,enabled:!busy,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
-      Text(widget.profile['nome']?.toString()??'',style:Theme.of(context).textTheme.titleLarge,textAlign:TextAlign.center),
       Text([widget.profile['cargo'],widget.profile['cidade'],widget.profile['denominacao']].where((x)=>x!=null).join(' · '),textAlign:TextAlign.center),
-      const SizedBox(height:12),
-      Text('Login: ${widget.profile['cpf']??widget.profile['email']??'—'}'),
-      const SizedBox(height:12),
-      TextFormField(controller:phone,enabled:!busy,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Telefone / WhatsApp')),
-      const SizedBox(height:16),
-      Text('Alterar senha (opcional)',style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:8),
-      TextFormField(controller:current,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Senha atual'),validator:(v)=>password.text.isNotEmpty&&(v??'').isEmpty?'Informe a senha atual.':null),
+      const Text('Nível, cargo, cidade de atuação e permissões são definidos pela gestão.',style:TextStyle(color:Color(0xFF536477))),
+      const Divider(),
+      Text('Dados pessoais',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:const Color(0xFF175DA8))),
+      const SizedBox(height:12),
+      input('nome','Nome completo *',validator:(v)=>(v??'').trim().isEmpty?'Informe o nome.':null),
+      input('cpf','CPF / login',type:TextInputType.number,validator:(v)=>(v??'').trim().isNotEmpty&&!RegExp(r'^\d{11}$').hasMatch(v!.replaceAll(RegExp(r'\D'),''))?'Informe 11 dígitos.':null),
+      input('email','E-mail / login',type:TextInputType.emailAddress,validator:(v)=>(v??'').trim().isNotEmpty&&!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v!.trim())?'Informe um e-mail válido.':null),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,title:const Text('Moro fora do Brasil'),value:outside,onChanged:busy?null:(v)=>setState(()=>outside=v??false)),
+      Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(controller:fields['nascimento'],readOnly:true,enabled:!busy,decoration:InputDecoration(labelText:'Data de nascimento',suffixIcon:IconButton(tooltip:'Limpar data',onPressed:busy?null:()=>setState(()=>fields['nascimento']!.clear()),icon:const Icon(Icons.clear))),onTap:birthPicker)),
+      input('telefone','Telefone / WhatsApp',type:TextInputType.phone),
+      if(linked)...[
+        const Divider(),
+        Text('Endereço residencial',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:const Color(0xFF175DA8))),
+        const SizedBox(height:12),
+        input('endereco','Rua / endereço'),input('numero','Número'),input('bairro','Bairro'),
+      ],
+      const Divider(),
+      Text('Segurança e senha',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:const Color(0xFF175DA8))),
+      const Text('Para mudar CPF, e-mail de login ou senha, informe a sua senha atual.'),
+      const SizedBox(height:8),
+      TextFormField(controller:current,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Senha atual'),validator:(v)=>(loginChanged||password.text.isNotEmpty)&&(v??'').isEmpty?'Informe a senha atual.':null),
       const SizedBox(height:10),
-      TextFormField(controller:password,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Nova senha'),validator:(v)=>(v??'').isNotEmpty&&v!.length<6?'Mínimo de 6 caracteres.':null),
+      TextFormField(controller:password,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Nova senha (opcional)'),validator:(v)=>(v??'').isNotEmpty&&v!.length<(userLevel(widget.profile['nivel'])==0?12:6)?'Senha muito curta.':null),
       const SizedBox(height:10),
       TextFormField(controller:confirmation,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Confirmar nova senha'),validator:(v)=>v!=password.text?'As senhas não conferem.':null),
       const SizedBox(height:16),
