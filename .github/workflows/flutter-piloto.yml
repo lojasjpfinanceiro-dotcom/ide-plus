@@ -32,10 +32,13 @@ jobs:
           flutter-version: '3.38.9'
       - run: flutter create --platforms=web --project-name ide_plus_flutter --no-pub .
       - run: python3 brand_icons.py web
+      - run: |
+          mkdir -p assets/fonts
+          curl -fL --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth,wght%5D.ttf' -o assets/fonts/Roboto-Regular.ttf
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test --dart-define=IDE_API_URL=https://example.com
-      - run: flutter build web --release --base-href "/ide-app/${{ github.sha }}/" --pwa-strategy=none
+      - run: flutter build web --release --base-href "/ide-app/${{ github.sha }}/" --pwa-strategy=none --no-web-resources-cdn
       - uses: actions/upload-artifact@v4
         with:
           name: ide-plus-flutter-web

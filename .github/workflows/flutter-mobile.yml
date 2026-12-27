@@ -34,6 +34,9 @@ jobs:
       - run: flutter create --platforms=android --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
       - run: python3 configure_mobile.py android
       - run: python3 brand_icons.py android
+      - run: |
+          mkdir -p assets/fonts
+          curl -fL --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth,wght%5D.ttf' -o assets/fonts/Roboto-Regular.ttf
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test --dart-define=IDE_API_URL=https://example.com
@@ -63,6 +66,9 @@ jobs:
       - run: flutter create --platforms=ios --org br.com.ideplus.piloto --project-name ide_plus_flutter --no-pub .
       - run: python3 configure_mobile.py ios
       - run: python3 brand_icons.py ios
+      - run: |
+          mkdir -p assets/fonts
+          curl -fL --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth,wght%5D.ttf' -o assets/fonts/Roboto-Regular.ttf
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign --dart-define=IDE_API_URL=https://ide-plus.onrender.com
       - run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app IDE-plus-ios-sem-assinatura.zip
