@@ -190,8 +190,8 @@ router.put('/novidades/:id/ciencia', autenticar, async (req,res)=>{
 async function pessoaDoPerfil(c,u){
   if(!u.denominacao_id)return [];
   return (await c.query(`SELECT p.id,p.endereco,p.numero,p.bairro,p.cpf,p.nascimento::text AS nascimento
-    FROM pessoas p WHERE p.denominacao_id=$1 AND p.cidade_id IS NOT DISTINCT FROM $2
-    AND (EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=$3)
+    FROM pessoas p WHERE p.denominacao_id=$1 AND (p.cidade_id IS NOT DISTINCT FROM $2 OR ($2::bigint IS NULL AND p.usuario_id=$3))
+    AND (p.usuario_id=$3 OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=$3)
       OR ($4::text IS NOT NULL AND regexp_replace(p.cpf,'[^0-9]','','g')=$4))
     ORDER BY p.id LIMIT 2`,[u.denominacao_id,u.cidade_id,u.id,u.cpf])).rows;
 }

@@ -6,6 +6,8 @@ const { autenticar, exigirNivel, pode, BASE_POR_NIVEL, JOIN_DO_CARGO, SQL_DO_CAR
 const { limparCpf, cpfValido, mascararCpf } = require('../cpf');
 const exclusao = require('../usuario_exclusao');
 const {escopoUsuarios:escopo}=require('../usuario_escopo');
+const {pessoaDaConta,contaDaPessoa}=require('../pessoa_identidade');
+const {transacao,erro:falha}=require('../acompanhamento');
 
 router.use(autenticar, exigirNivel(1, 2, 3, 4));
 
@@ -75,8 +77,8 @@ async function validar(req, dados, atual) {
   if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= (atual ? 5 : 4))) return 'Escolha o nível do usuário.';
   // Toda edição mantém o nível existente; as permissões individuais são editadas separadamente.
   if (atual) {
-    if(nivel!==atual.nivel)return 'Altere as permissões da conta sem mudar seu nível.';
-    if(nivel===5 && String(dados.cidade_id??'')!==String(atual.cidade_id??''))return 'A cidade do aluno está vinculada à matrícula.';
+    if(nivel!==atual.nivel&&(String(atual.id)===String(u.id)||u.nivel>1&&nivel<=u.nivel))return 'Você não pode mudar sua própria conta nem conceder um nível igual ou superior ao seu.';
+    if(atual.nivel===5 && String(dados.cidade_id??'')!==String(atual.cidade_id??''))return 'A cidade do aluno está vinculada à matrícula.';
   } else if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
   if (!dados.nome) return 'Informe o nome.';
 
@@ -120,7 +122,7 @@ router.get('/pessoas-existentes', exigirNivel(1,2,3), async (req, res) => {
   const digitos = busca.replace(/\D/g, '');
   const { rows } = await db.query(
     `SELECT p.id, p.nome, p.cidade_id, c.nome AS cidade, p.telefone, p.status,
-       EXISTS (SELECT 1 FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND x.cpf = NULLIF(regexp_replace(p.cpf, '[^0-9]', '', 'g'), '')) AS tem_usuario
+       EXISTS (SELECT 1 FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND (x.id=p.usuario_id OR x.cpf = NULLIF(regexp_replace(p.cpf, '[^0-9]', '', 'g'), ''))) AS tem_usuario
      FROM pessoas p LEFT JOIN cidades c ON c.id = p.cidade_id
      WHERE p.denominacao_id = $1 AND ($2::bigint IS NULL OR p.cidade_id = $2)
        AND ($3 = '' OR p.nome ILIKE '%' || $3 || '%' OR
@@ -134,13 +136,13 @@ router.get('/pessoas-existentes/:id', exigirNivel(1,2,3), async (req, res) => {
   const u = req.usuario;
   if (!podeGerenciar(u) || (u.nivel !== 1 && !u.cidade_id)) return res.status(403).json({ erro: 'Sem permissão.' });
   if (!/^[1-9]\d*$/.test(req.params.id)) return res.status(400).json({ erro: 'Pessoa inválida.' });
-  const p = (await db.query(`SELECT id, nome, cpf, telefone, foto, cidade_id, nascimento::text AS nascimento FROM pessoas
+  const p = (await db.query(`SELECT id, usuario_id, nome, cpf, telefone, foto, cidade_id, nascimento::text AS nascimento FROM pessoas
      WHERE id = $1 AND denominacao_id = $2 AND ($3::bigint IS NULL OR cidade_id = $3)`,
     [req.params.id, u.denominacao_id, u.nivel === 1 ? null : u.cidade_id])).rows[0];
   if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
   const cpf = limparCpf(p.cpf);
-  if (cpf) {
-    const existente = (await db.query('SELECT id FROM usuarios WHERE cpf = $1 AND denominacao_id=$2', [cpf,u.denominacao_id])).rows[0];
+  if (cpf || p.usuario_id) {
+    const existente = (await db.query('SELECT id FROM usuarios WHERE denominacao_id=$2 AND (id=$3 OR (cpf=$1 AND $3::bigint IS NULL))', [cpf||null,u.denominacao_id,p.usuario_id||null])).rows[0];
     if (existente) {
       const alvo = await buscarNoEscopo(req, existente.id);
       return res.json({ tem_usuario: true, usuario_id: alvo ? alvo.id : null });
@@ -175,13 +177,22 @@ router.post('/', exigirNivel(1,2,3), async (req, res) => {
   const erro = await validar(req, b);
   if (erro) return res.status(400).json({ erro });
   try {
-    const { rows } = await db.query(
+    const { rows } = await transacao(async c=>{
+    const result=await c.query(
       `INSERT INTO usuarios (denominacao_id, nivel, nome, email, cpf, fora_do_brasil, senha_hash, trocar_senha,
                              telefone, foto, cidade_id, cargo_id, criado_por, nascimento)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [req.usuario.denominacao_id, Number(b.nivel), b.nome, b.email, b.cpf, b.fora_do_brasil,
        await bcrypt.hash(String(b.senha), 10), Number(b.nivel) >= 2,
        b.telefone || null, b.foto || null, b.cidade_id || null, b.cargo_id || null, req.usuario.id, b.nascimento || null]);
+    if(b.pessoa_id!=null){
+      const p=(await c.query('SELECT id,cpf,usuario_id FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[b.pessoa_id,req.usuario.denominacao_id,b.cidade_id])).rows[0];
+      if(!p||p.usuario_id||limparCpf(p.cpf)&&limparCpf(p.cpf)!==b.cpf)throw falha(409,'Cadastro de pessoa indisponível para vincular.');
+      await c.query('UPDATE pessoas SET usuario_id=$1 WHERE id=$2',[result.rows[0].id,p.id]);
+    }
+    if(b.cidade_id)await pessoaDaConta(c,result.rows[0].id,req.usuario.denominacao_id,b.cidade_id,req.usuario.id,true);
+    return result;
+    });
     res.status(201).json(rows[0]);
   } catch (e) { return duplicado(e, res); }
 });
@@ -193,19 +204,90 @@ async function buscarNoEscopo(req, id) {
   return rows[0];
 }
 
+async function ajustarNivel(c,eu,alvo,novo,cargo){
+ if(novo===alvo.nivel)return;
+ if(String(alvo.id)===String(eu.id)||eu.nivel>1&&(alvo.nivel<=eu.nivel||novo<=eu.nivel)||novo<1||novo>5)throw falha(403,'Mudança de nível fora da sua área de gestão.');
+ if(novo===5&&(await c.query("SELECT 1 FROM turmas WHERE (professor_id=$1 OR co_professor_id=$1) AND status NOT IN ('CONCLUIDA','CANCELADA') LIMIT 1",[alvo.id])).rowCount)throw falha(409,'Transfira as turmas abertas antes de mudar para aluno.');
+ if(alvo.nivel===4||novo===4)await c.query('INSERT INTO professores_cadastro(usuario_id) VALUES($1) ON CONFLICT DO NOTHING',[alvo.id]);
+ await c.query('DELETE FROM usuario_permissoes WHERE usuario_id=$1',[alvo.id]);
+ await c.query('UPDATE usuarios SET sessao_versao=sessao_versao+1 WHERE id=$1',[alvo.id]);
+ await c.query('UPDATE ide_delegacoes SET encerrado_em=NOW() WHERE gestor_id=$1 AND encerrado_em IS NULL',[alvo.id]);
+ await c.query('INSERT INTO ide_usuario_nivel_auditoria(denominacao_id,ator_id,usuario_id,nivel_anterior,nivel_novo,cargo_id) VALUES($1,$2,$3,$4,$5,$6)',[eu.denominacao_id,eu.delegacao?.presidente_id||eu.id,alvo.id,alvo.nivel,novo,cargo||null]);
+}
+// Cadastro unificado: pessoa sem nível continua sem login até o gestor atribuir o acesso.
+function escopoPessoaAcesso(u){
+ if(u.nivel===1)return {sql:'p.denominacao_id=$1',params:[u.denominacao_id]};
+ if(u.nivel<=3)return {sql:'p.denominacao_id=$1 AND p.cidade_id=$2',params:[u.denominacao_id,u.cidade_id]};
+ return {sql:`p.denominacao_id=$1 AND p.cidade_id=$2 AND (p.criado_por=$3 OR p.responsavel_id=$3 OR EXISTS(SELECT 1 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=$1 AND t.cidade_id=$2 AND (t.professor_id=$3 OR t.co_professor_id=$3)))`,params:[u.denominacao_id,u.cidade_id,u.id]};
+}
+router.get('/pessoas-sem-nivel',async(req,res)=>{
+ const eu=req.usuario;if(!podeGerenciar(eu))throw falha(403,'Sem permissão.');
+ const e=escopoPessoaAcesso(eu);
+ res.json((await db.query(`SELECT p.id,p.nome,p.status,p.telefone,p.email, c.nome AS cidade
+ FROM pessoas p JOIN cidades c ON c.id=p.cidade_id WHERE ${e.sql} AND p.usuario_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND (x.cpf IS NOT NULL AND x.cpf=regexp_replace(p.cpf,'[^0-9]','','g') OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=x.id)))
+ ORDER BY p.nome,p.id`,e.params)).rows);
+});
+router.get('/pessoas/:id/acesso',async(req,res)=>{
+ const eu=req.usuario;if(!podeGerenciar(eu))throw falha(403,'Sem permissão.');
+ const e=escopoPessoaAcesso(eu),a=escopo(eu,'x');
+ const p=(await db.query(`SELECT p.id,p.nome,p.status,p.telefone,p.email,COALESCE(p.usuario_id,(SELECT x.id FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND x.cpf=NULLIF(regexp_replace(p.cpf,'[^0-9]','','g'),'') LIMIT 1)) AS usuario_id,c.nome AS cidade,p.cidade_id
+ FROM pessoas p JOIN cidades c ON c.id=p.cidade_id WHERE ${e.sql} AND p.id=$${e.params.length+1}`,[...e.params,req.params.id])).rows[0];
+ if(!p)throw falha(404,'Pessoa indisponível.');
+ const row=(await db.query(`SELECT x.id,x.nivel,x.cargo_id,x.ativo FROM usuarios x WHERE ${a.sql} AND x.id=$${a.params.length+1}`,[...a.params,p.usuario_id])).rows[0];
+ if(p.usuario_id&&!row)return res.json({...p,usuario_id:null,tem_usuario:true,gerenciavel:false});
+ res.json({...p,tem_usuario:!!row,gerenciavel:true,...(row?{usuario_id:row.id,nivel:row.nivel,cargo_id:row.cargo_id,ativo:row.ativo}:{})});
+});
+router.post('/pessoas/:id/acesso',async(req,res)=>{
+ const eu=req.usuario,novo=Number(req.body.nivel),cargo=req.body.cargo_id||null;
+ if(!podeGerenciar(eu)||!Number.isInteger(novo)||novo<1||novo>5||eu.nivel>1&&novo<=eu.nivel||novo===5&&cargo)throw falha(403,'Escolha um nível permitido à sua gestão.');
+ try{
+ const result=await transacao(async c=>{
+   await c.query('SELECT pg_advisory_xact_lock($1::bigint)',[eu.denominacao_id]);
+   const e=escopoPessoaAcesso(eu);
+   const p=(await c.query(`SELECT p.* FROM pessoas p WHERE ${e.sql} AND p.id=$${e.params.length+1} FOR UPDATE OF p`,[...e.params,req.params.id])).rows[0];
+   if(!p)throw falha(404,'Pessoa indisponível.');
+   if(cargo&&!(await c.query('SELECT 1 FROM cargos WHERE id=$1 AND denominacao_id=$2 AND nivel=$3 AND ativo AND (cidade_id IS NULL OR cidade_id=$4)',[cargo,eu.denominacao_id,novo,p.cidade_id])).rowCount)throw falha(400,'Cargo incompatível.');
+   const atual=await contaDaPessoa(c,p,eu.id);
+   if(atual){
+     const a=escopo(eu,'x');
+     if(!(await c.query(`SELECT 1 FROM usuarios x WHERE ${a.sql} AND x.id=$${a.params.length+1}`,[...a.params,atual.id])).rowCount)throw falha(403,'A conta existente está fora da sua gestão.');
+     await ajustarNivel(c,eu,atual,novo,cargo);
+     await c.query('UPDATE usuarios SET nivel=$2,cargo_id=$3 WHERE id=$1',[atual.id,novo,cargo]);
+     return {ok:true,usuario_id:atual.id,nivel:novo,novo_acesso:false,ativo:atual.ativo};
+   }
+   const cpf=limparCpf(p.cpf)||null,email=String(p.email||'').trim().toLowerCase()||null,senha=req.body.senha;
+   if(cpf&&!cpfValido(cpf))throw falha(400,'Corrija o CPF da pessoa antes de liberar acesso.');
+   if(!cpf&&!email)throw falha(400,'Informe CPF válido ou e-mail no cadastro da pessoa.');
+   if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw falha(400,'Corrija o e-mail da pessoa.');
+   if(typeof senha!=='string'||senha.length<6||Buffer.byteLength(senha)>72)throw falha(400,'Informe uma senha provisória de 6 a 72 bytes.');
+   const u=(await c.query(`INSERT INTO usuarios(denominacao_id,cidade_id,nivel,nome,cpf,email,telefone,foto,nascimento,senha_hash,trocar_senha,ativo,cargo_id,criado_por)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,TRUE,$11,$12) RETURNING id`,[eu.denominacao_id,p.cidade_id,novo,p.nome,cpf,email,p.telefone,p.foto,p.nascimento,await bcrypt.hash(senha,10),cargo,eu.id])).rows[0];
+   await c.query('UPDATE pessoas SET usuario_id=$1 WHERE id=$2',[u.id,p.id]);
+   await c.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE pessoa_id=$2 AND usuario_aluno_id IS NULL',[u.id,p.id]);
+   if(novo===4)await c.query('INSERT INTO professores_cadastro(usuario_id) VALUES($1) ON CONFLICT DO NOTHING',[u.id]);
+   return {ok:true,usuario_id:u.id,nivel:novo,novo_acesso:true,ativo:true};
+ });
+ res.status(result.novo_acesso?201:200).json(result);
+ }catch(e){return duplicado(e,res);}
+});
 router.put('/:id', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para alterar usuários.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
   const b = { ...req.body };
-  if(alvo.nivel===5 && (Number(b.nivel)!==5 || b.cargo_id!=null))return res.status(400).json({erro:'Conta de aluno não pode ser convertida em conta administrativa.'});
+  if(Number(b.nivel)===5&&b.cargo_id!=null)return res.status(400).json({erro:'Aluno não possui cargo administrativo.'});
   const erro = await validar(req, b, alvo);
   if (erro) return res.status(400).json({ erro });
   if (String(alvo.id) === String(req.usuario.id) && (Number(b.nivel) !== alvo.nivel || b.ativo===false)) {
     return res.status(400).json({ erro: 'Você não pode mudar seu nível nem desativar sua própria conta.' });
   }
   try {
-    await db.query(
+    await transacao(async c=>{
+    const current=(await c.query('SELECT * FROM usuarios WHERE id=$1 AND denominacao_id=$2 FOR UPDATE',[alvo.id,req.usuario.denominacao_id])).rows[0];
+    if(!current||current.nivel!==alvo.nivel||String(current.cidade_id)!==String(alvo.cidade_id))throw falha(409,'A conta foi alterada. Atualize a tela.');
+    await ajustarNivel(c,req.usuario,alvo,Number(b.nivel),b.cargo_id);
+    await c.query(
       `UPDATE usuarios SET nivel = $1, nome = $2, email = $3, cpf = $4, fora_do_brasil = $5, telefone = $6, foto = $7,
               cidade_id = $8, cargo_id = $9, ativo = $10, nascimento = CASE WHEN $12::boolean THEN $13::date ELSE nascimento END WHERE id = $11`,
       [Number(b.nivel), b.nome, b.email, b.cpf, b.fora_do_brasil, b.telefone || null, b.foto || null,
@@ -213,9 +295,17 @@ router.put('/:id', async (req, res) => {
     if (b.senha) {
       // Nova senha dada por outra pessoa é provisória: no próximo acesso, troca obrigatória (níveis 2 a 4)
       const provisoria = String(alvo.id) !== String(req.usuario.id) && Number(b.nivel) >= 2;
-      await db.query('UPDATE usuarios SET senha_hash = $1, trocar_senha = $2, tentativas_login = 0, bloqueado_ate = NULL WHERE id = $3',
+      await c.query('UPDATE usuarios SET senha_hash = $1, trocar_senha = $2, tentativas_login = 0, bloqueado_ate = NULL WHERE id = $3',
         [await bcrypt.hash(String(b.senha), 10), provisoria, alvo.id]);
     }
+    if(b.cidade_id){
+      const v=await pessoaDaConta(c,alvo.id,req.usuario.denominacao_id,b.cidade_id,req.usuario.id,false);
+      if(v.p){
+        const campos=['nome','email','telefone','cpf','foto','nascimento'].filter(k=>b[k]!==undefined&&String(b[k]??'')!==String(alvo[k]??''));
+        if(campos.length)await c.query('UPDATE pessoas SET '+campos.map((k,i)=>k+'=$'+(i+2)).join(',')+' WHERE id=$1',[v.p.id,...campos.map(k=>b[k]||null)]);
+      }
+    }
+    });
     res.json({ ok: true });
   } catch (e) { return duplicado(e, res); }
 });

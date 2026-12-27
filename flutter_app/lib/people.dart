@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'geo_fields.dart';
 import 'offline_people.dart';
 import 'quick_create.dart';
-import 'users.dart' show UserRequest,userId,shareIdeWhatsApp;
+import 'users.dart' show UserRequest,userId,userLevel,shareIdeWhatsApp,DefinePersonAccessDialog;
 import 'photos.dart';
 
 typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
@@ -13,6 +13,7 @@ typedef PersonAction = Future<void> Function(String id, String action, Map<Strin
 
 const personStatuses = {
   '': 'Todos',
+  'CADASTRO': 'Cadastro geral',
   'CONVERTIDO': 'Convertidos',
   'DISCIPULADO': 'Em discipulado',
   'BATIZADO': 'Batizados',
@@ -89,6 +90,11 @@ class _PeoplePageState extends State<PeoplePage> {
     if (read == null) return;
     final edited = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => PersonDetail(
       load: () => read('/acompanhamento/pessoas/$id'),
+      defineAccess: widget.request!=null&&userLevel(widget.profile['nivel'])>=1&&userLevel(widget.profile['nivel'])<=4?()async{
+        if(!mounted)return false;
+        final result=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>DefinePersonAccessDialog(personId:id,request:widget.request!,read:widget.read,profile:widget.profile));
+        return result==true;
+      }:null,
       deletionPreview: widget.request==null?null:()=>widget.request!('/pessoas/$id/exclusao','GET',null),
       deletePerson: widget.request==null?null:(body)async{await widget.request!('/pessoas/$id','DELETE',body);},
       action: widget.action == null ? null : (kind, data) => widget.action!(id, kind, data),
@@ -136,7 +142,7 @@ class _PeoplePageState extends State<PeoplePage> {
       ...people.map((p) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Card(child: ListTile(
         leading: PhotoAvatar(photo:p['foto']),
         title: Text(p['nome']?.toString() ?? 'Sem nome'),
-        subtitle: Text([p['congregacao'], personStatuses[p['status']] ?? p['status'],baptismStages[p['preparacao_batismo']]].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
+        subtitle: Text([p['congregacao'], personStatuses[p['status']] ?? p['status'],p['nivel_acesso']!=null?'Nível ${p['nivel_acesso']}':'Sem nível de acesso',baptismStages[p['preparacao_batismo']]].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
         trailing: const Icon(Icons.chevron_right),
         onTap: widget.readDetail == null ? null : () => openPerson(p),
       )))),
@@ -166,6 +172,7 @@ class _PersonFormState extends State<PersonForm> {
   DateTime? birth;
   int sequence = 0;
   bool get president => widget.profile['nivel'].toString() == '1';
+  bool get general=>widget.initial?['status']=='CADASTRO';
   @override
   void initState() {
     super.initState();
@@ -256,14 +263,14 @@ class _PersonFormState extends State<PersonForm> {
   Future<void> submit() async {
     if (saving || loading || photoBusy || city == null) return;
     if (!(form.currentState?.validate() ?? false)) return;
-    if(birth!=null&&date(birth!).compareTo(date(conversion))>0){setState(()=>error='O nascimento não pode ser posterior à conversão.');return;}
+    if(!general&&birth!=null&&date(birth!).compareTo(date(conversion))>0){setState(()=>error='O nascimento não pode ser posterior à conversão.');return;}
     setState(() { saving = true; error = null; });
     try {
       await widget.save({
         for (final e in fields.entries) e.key: e.value.text.trim(),
         'cidade_id': city, 'congregacao_id': congregation, 'como_chegou_id': origin,
         'foto': photo,
-        'data_conversao': date(conversion), 'nascimento': birth == null ? null : date(birth!), 'autoriza_dados': consent,
+        if(!general)'data_conversao': date(conversion), 'nascimento': birth == null ? null : date(birth!), 'autoriza_dados': consent,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -301,14 +308,16 @@ class _PersonFormState extends State<PersonForm> {
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
       field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), OutlinedButton.icon(onPressed:()=>shareIdeWhatsApp(context,fields['telefone']!.text,denominacaoId:widget.profile['denominacao_id']),icon:const Icon(Icons.chat,color:Colors.green),label:const Text('Enviar link do IDE+ pelo WhatsApp')), field('email','E-mail (necessário para acesso do aluno)'), field('cpf','CPF'),
       OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: birth != null ? const Color(0xFFE5F5E8) : Colors.white), onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : brDate(birth!)}')),
-      OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: const Color(0xFFE5F5E8)), onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
+      if(!general)OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: const Color(0xFFE5F5E8)), onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
       const SizedBox(height: 12),
+      if(!general)...[
       field('local_conversao','Local onde aconteceu a conversão'),
       choice('Congregação de destino *', congregation, congregations, (v) => setState(() { congregation = v; })),
       if(president&&widget.request!=null)quickButton('Cadastrar congregação',saving||loading||city==null?null:()=>addLinked('congregacao')),
       choice('Como chegou *', origin, origins, (v) => setState(() { origin = v; })),
       if(widget.request!=null&&(president||city==widget.profile['cidade_id']?.toString())&&canQuick(widget.profile,'config.gerenciar',maxLevel:2))quickButton('Cadastrar forma de chegada',saving||loading||city==null?null:()=>addLinked('origem')),
-      field('endereco','Endereço *',required:true), field('numero','Número ou S/N *',required:true),
+      ],
+      field('endereco',general?'Endereço':'Endereço *',required:!general), field('numero',general?'Número':'Número ou S/N *',required:!general),
       field('bairro','Bairro'), field('observacao','Observação'),
       CheckboxListTile(tileColor: consent ? const Color(0xFFE5F5E8) : Colors.transparent, contentPadding: EdgeInsets.zero, value: consent, onChanged: saving ? null : (v) => setState(() { consent = v ?? false; }),
         title: const Text('A pessoa autorizou o uso dos seus dados pela igreja')),
@@ -320,12 +329,13 @@ class _PersonFormState extends State<PersonForm> {
 }
 
 class PersonDetail extends StatefulWidget {
-  const PersonDetail({super.key, required this.load, this.edit, this.action, this.assign,this.deletionPreview,this.deletePerson});
+  const PersonDetail({super.key, required this.load, this.edit, this.action, this.assign,this.deletionPreview,this.deletePerson,this.defineAccess});
   final Future<Map<String,dynamic>> Function()? deletionPreview;
   final Future<void> Function(Map<String,dynamic>)? deletePerson;
   final Future<Map<String,dynamic>> Function() load;
   final Future<bool> Function()? edit;
   final Future<bool> Function()? assign;
+  final Future<bool> Function()? defineAccess;
   final Future<void> Function(String kind, Map<String,dynamic> data)? action;
   @override
   State<PersonDetail> createState() => _PersonDetailState();
@@ -446,6 +456,7 @@ class _PersonDetailState extends State<PersonDetail> {
             Center(child:PhotoAvatar(photo:p['foto'],size:100)),
             const SizedBox(height:12),
             Text('Etapa: ${personStatuses[p['status']] ?? p['status'] ?? '—'}'),
+            if(widget.defineAccess!=null)OutlinedButton.icon(onPressed:editing||loading?null:()async{final ok=await widget.defineAccess!();if(mounted&&ok){changed=true;await reload();}},icon:const Icon(Icons.person_add_alt_1,color:Colors.green),label:const Text('Definir nível e acesso IDE+')),
             Text('Conversão: ${p['data_conversao']?.toString().split('T').first ?? '—'}'),
             Text('Último contato: ${p['ultimo_contato']?.toString().split('T').first ?? '—'}'),
             if(p['data_batismo']!=null)Text('Batismo: ${p['data_batismo']}'),

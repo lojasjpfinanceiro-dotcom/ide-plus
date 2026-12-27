@@ -14,6 +14,7 @@ router.use(autenticar, exigirNivel(1, 2, 3, 4), (req, res, next) => {
 });
 
 const {situacaoBatismo}=require('../batismo');
+const {contaDaPessoa}=require('../pessoa_identidade');
 const CAMPOS = ['congregacao_id','nome','foto','cpf','telefone','email','nascimento','endereco','numero','bairro','observacao',
   'como_chegou_id','data_conversao','autoriza_dados','local_conversao'];
 
@@ -22,14 +23,15 @@ router.get('/', async (req, res) => {
   const escopo = escopoPessoa(u);
   const cidade = req.query.cidade_id ? id(req.query.cidade_id, 'Cidade') : null;
   const busca = req.query.busca ? `%${String(req.query.busca).trim()}%` : null;
-  const status = ['CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES','BATISMO_PENDENTE'].includes(req.query.status) ? req.query.status : null;
+  const status = ['CADASTRO','CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','FUNIL_DISCIPULADO','FUNIL_BATIZADO','CONVERSAO_MES','BATISMO_MES','BATISMO_PENDENTE'].includes(req.query.status) ? req.query.status : null;
   const { rows } = await db.query(
-    `SELECT p.id, p.nome, p.foto, p.telefone, p.email, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,
+    `SELECT p.id, p.nome, p.foto, p.telefone, p.email, p.status, p.data_conversao, p.data_batismo, p.congregacao_id,p.usuario_id,ua.nivel AS nivel_acesso,
             p.etapa_antes_afastar, p.data_afastamento,
             g.nome AS congregacao, ci.nome AS como_chegou,
             COALESCE((SELECT json_agg(json_build_object('turma_id',t.id::text,'turma',t.nome,'status',i.status,'turma_status',t.status) ORDER BY t.nome,i.id) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id),'[]'::json) AS matriculas,
             CASE WHEN p.status='DISCIPULADO' AND bc.id IS NOT NULL THEN CASE WHEN p.batismo_inscricao_id IS DISTINCT FROM bc.id OR p.batismo_autorizado_em IS NULL THEN 'AGUARDANDO' WHEN p.batismo_previsto IS NULL THEN 'AUTORIZADO' ELSE 'AGENDADO' END END AS preparacao_batismo
        FROM pessoas p
+       LEFT JOIN usuarios ua ON ua.id=p.usuario_id AND ua.denominacao_id=p.denominacao_id
        LEFT JOIN congregacoes g ON g.id = p.congregacao_id
        LEFT JOIN config_itens ci ON ci.id = p.como_chegou_id
        LEFT JOIN LATERAL (SELECT i.id FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.pessoa_id=p.id AND t.denominacao_id=p.denominacao_id AND t.cidade_id=p.cidade_id AND i.status='CONCLUIDO' AND i.data_conclusao IS NOT NULL ORDER BY i.data_conclusao DESC,i.id DESC LIMIT 1) bc ON TRUE
@@ -75,20 +77,21 @@ async function limpar(req, b, cidadeId, atual=null, client=db) {
   const v = {};
   for (const k of CAMPOS) v[k] = b[k] === undefined ? (atual?.[k]??null) : b[k] === '' ? null : b[k];
   v.autoriza_dados = v.autoriza_dados === true;
-  const OBRIG = { nome: 'Nome completo', data_conversao: 'Data da conversão', congregacao_id: 'Congregação',
+  const geral=atual?.status==='CADASTRO';
+  const OBRIG = geral?{nome:'Nome completo'}:{ nome: 'Nome completo', data_conversao: 'Data da conversão', congregacao_id: 'Congregação',
     como_chegou_id: 'Como chegou', endereco: 'Endereço', numero: 'Número' };
   const faltando = Object.keys(OBRIG).filter((k) => !v[k] || !String(v[k]).trim());
   if (faltando.length) throw Object.assign(new Error('Preencha os campos obrigatórios: ' + faltando.map((k) => OBRIG[k]).join(', ') + '.'), { status: 400 });
   for(const [campo,max] of Object.entries({nome:160,telefone:30,endereco:200,numero:20,bairro:100,observacao:4000,local_conversao:200})){
-    v[campo]=texto(v[campo],max,campo,['nome','endereco','numero'].includes(campo));
+    v[campo]=texto(v[campo],max,campo,(geral?['nome']:['nome','endereco','numero']).includes(campo));
   }
   v.email=texto(v.email,180,'E-mail')?.toLowerCase() || null;
   if(v.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email))throw erro(400,'E-mail inválido.');
   if(v.cpf){v.cpf=String(v.cpf).replace(/\D/g,'');if(!/^\d{11}$/.test(v.cpf))throw erro(400,'CPF precisa ter 11 dígitos.');}
-  v.data_conversao=data(v.data_conversao,'Data da conversão',true);
+  v.data_conversao=geral?null:data(v.data_conversao,'Data da conversão',true);
   v.nascimento=data(v.nascimento,'Nascimento');
   const hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Recife'});
-  if(v.data_conversao>hoje||v.nascimento>v.data_conversao||atual?.data_batismo&&v.data_conversao>atual.data_batismo||atual?.data_afastamento&&v.data_conversao>atual.data_afastamento)throw erro(400,'Confira as datas do cadastro.');
+  if(v.nascimento&&v.nascimento>hoje||v.data_conversao&&v.data_conversao>hoje||v.nascimento&&v.data_conversao&&v.nascimento>v.data_conversao||atual?.data_batismo&&v.data_conversao>atual.data_batismo||atual?.data_afastamento&&v.data_conversao>atual.data_afastamento)throw erro(400,'Confira as datas do cadastro.');
   if(v.foto&&(typeof v.foto!=='string'||v.foto.length>2800000||!/^data:image\/(jpeg|png|webp);base64,/i.test(v.foto)))throw erro(400,'Foto inválida.');
   if (v.congregacao_id) {
     const ok = (await client.query('SELECT 1 FROM congregacoes WHERE id = $1 AND cidade_id = $2 AND denominacao_id = $3', [v.congregacao_id, cidadeId, req.usuario.denominacao_id])).rowCount;
@@ -116,11 +119,15 @@ router.post('/', async (req, res) => {
       if(anterior)return anterior;
     }
     const v=await limpar(req,req.body,cidadeId,null,client);
-    // CPF informado: evita duplicar um cadastro já existente na cidade.
+    // Reaproveita a ficha geral de um usuário que se tornou novo convertido.
+    let fichaGeral=null;
     if (v.cpf) {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.denominacao_id + ':' + cidadeId + ':' + v.cpf]);
-      if ((await client.query('SELECT 1 FROM pessoas WHERE denominacao_id=$1 AND cidade_id=$2 AND regexp_replace(cpf,\'[^0-9]\',\'\',\'g\')=$3',
-        [u.denominacao_id,cidadeId,v.cpf])).rowCount) throw erro(409,'Já existe uma pessoa com este CPF. Busque o cadastro para vinculá-lo à campanha.');
+      const matches=(await client.query("SELECT id,status,cidade_id FROM pessoas WHERE denominacao_id=$1 AND regexp_replace(cpf,'[^0-9]','','g')=$2 FOR UPDATE",[u.denominacao_id,v.cpf])).rows;
+      if(matches.length){
+        if(matches.length===1&&matches[0].status==='CADASTRO'&&String(matches[0].cidade_id)===String(cidadeId))fichaGeral=matches[0];
+        else throw erro(409,'Já existe uma pessoa com este CPF na denominação. Aproveite o cadastro existente.');
+      }
     }
     const campanhaId = id(req.body.campanha_id, 'Campanha', true);
     if (campanhaId) {
@@ -130,10 +137,12 @@ router.post('/', async (req, res) => {
         [campanhaId,u.denominacao_id,cidadeId,u.nivel===4 ? u.id : null]);
       if (!camp.rowCount) throw erro(400,'Campanha indisponível para este cadastro.');
     }
-    const { rows } = await client.query(
+    const { rows } = fichaGeral?await client.query(`UPDATE pessoas SET ${CAMPOS.map((k,i)=>k+'=$'+(i+2)).join(',')},status='CONVERTIDO' WHERE id=$1 RETURNING id`,[fichaGeral.id,...CAMPOS.map(k=>v[k])]):await client.query(
     `INSERT INTO pessoas (denominacao_id, cidade_id, criado_por, ${CAMPOS.join(', ')})
      VALUES ($1, $2, $3, ${CAMPOS.map((_, i) => '$' + (i + 4)).join(', ')}) RETURNING id`,
     [u.denominacao_id, cidadeId, u.id, ...CAMPOS.map(k => v[k])]);
+    const pessoaCriada=(await client.query('SELECT * FROM pessoas WHERE id=$1',[rows[0].id])).rows[0];
+    await contaDaPessoa(client,pessoaCriada,u.id);
     if (campanhaId) await client.query('INSERT INTO campanha_pessoas (campanha_id,pessoa_id,registrado_por) VALUES ($1,$2,$3)',
       [campanhaId,rows[0].id,u.id]);
     if(chave)await client.query('INSERT INTO pessoa_cadastro_offline_recibos(denominacao_id,usuario_id,chave,pessoa_id) VALUES($1,$2,$3,$4)',[u.denominacao_id,u.id,chave,rows[0].id]);
@@ -147,6 +156,8 @@ router.put('/:id', async (req, res) => {
   await transacao(async client=>{
     const p=await pessoa(req.usuario,req.params.id,client);
     const v=await limpar(req,req.body,p.cidade_id,p,client);
+    // Os dados da conta são editados no Meu perfil ou por um gestor autorizado de usuários.
+    if(p.usuario_id)for(const k of ['nome','cpf','email','telefone','foto','nascimento'])v[k]=p[k];
     if(v.cpf&&v.cpf!==String(p.cpf??'').replace(/\D/g,'')){
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[p.denominacao_id+':'+p.cidade_id+':'+v.cpf]);
       if((await client.query(`SELECT 1 FROM pessoas WHERE denominacao_id=$1 AND cidade_id=$2 AND regexp_replace(cpf,'[^0-9]','','g')=$3 AND id<>$4`,[p.denominacao_id,p.cidade_id,v.cpf,p.id])).rowCount)throw erro(409,'Já existe uma pessoa com este CPF nesta cidade.');

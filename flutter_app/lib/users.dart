@@ -115,6 +115,10 @@ class _UsersPageState extends State<UsersPage> {
         Text(level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
         if(canManage && level<4) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
       ]),
+      if(canManage)OutlinedButton.icon(onPressed:loading?null:()async{
+        final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>UnassignedPeopleDialog(read:widget.read,request:widget.request,profile:widget.profile));
+        if(mounted&&saved==true)await reload();
+      },icon:const Icon(Icons.person_add_alt_1,color:Colors.green),label:const Text('Pessoas sem nível • Definir acesso')),
       if(level == 1) ...[
         const SizedBox(height:12),
         Wrap(spacing:8,runSpacing:8,children:[
@@ -203,7 +207,7 @@ class _ExistingPersonPickerState extends State<ExistingPersonPicker> {
         if(account == null) throw Exception('Esta pessoa já possui usuário fora da sua área de gestão.');
         Navigator.pop(context,account);
       } else {
-        Navigator.pop(context,{for(final k in ['nome','cpf','telefone','foto','cidade_id','nascimento']) k:p[k]});
+        Navigator.pop(context,{'pessoa_id':p['id'],for(final k in ['nome','cpf','telefone','foto','cidade_id','nascimento']) k:p[k]});
       }
     } catch(e) { if(mounted) setState(() { error = e.toString(); choosing = false; }); }
   }
@@ -259,7 +263,7 @@ class _UserFormState extends State<UserForm> {
   int get manager => userLevel(widget.profile['nivel']);
   bool get editing => account['id'] != null;
   bool get own => editing && userId(account['id']) == userId(widget.profile['id']);
-  List<int> get levels => editing ? [userLevel(account['nivel'])] : [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
+  List<int> get levels => editing ? (own?[userLevel(account['nivel'])]:[1,2,3,4,5].where((n)=>manager==1||n>manager).toList()) : [1,2,3,4].where((n) => manager == 1 ? n <= 2 : n == manager + 1).toList();
   List<Map<String,dynamic>> get availableCargos => roleRows.where((c) =>
     (userLevel(c['nivel']) == selectedLevel && (c['cidade_id'] == null || userId(c['cidade_id']) == city) && c['ativo'] != false) ||
     (editing && userId(c['id']) == cargo && userId(c['id']) == userId(account['cargo_id']) &&
@@ -306,6 +310,10 @@ class _UserFormState extends State<UserForm> {
   }
   Future<void> submit() async {
     if(saving || checking || photoBusy) return;
+    if(editing&&selectedLevel!=userLevel(account['nivel'])){
+      final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Alterar nível de acesso?'),content:Text("Mudar ${account['nome']} de nível ${account['nivel']} para nível $selectedLevel — ${userRoles[selectedLevel]}. Login, pessoa e histórico serão preservados; as permissões passam a seguir o novo nível e cargo."),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar mudança'))]));
+      if(!mounted||accepted!=true)return;
+    }
     setState(() { saving = true; error = null; });
     try {
       if(!await checkCpf() || !mounted) return;
@@ -315,7 +323,7 @@ class _UserFormState extends State<UserForm> {
       if(selectedLevel >= 2 && city == null) throw Exception('Selecione a cidade de atuação.');
       final body = <String,dynamic>{
         for(final e in fields.entries) if(e.key != 'senha' || e.value.text.isNotEmpty) e.key:e.key == 'senha' ? e.value.text : e.value.text.trim(),
-        'nivel':selectedLevel,'cidade_id':city,'cargo_id':cargo,'foto':account['foto'],'fora_do_brasil':outside,'ativo':active,
+        'nivel':selectedLevel,'cidade_id':city,'cargo_id':selectedLevel==5?null:cargo,if(!editing&&account['pessoa_id']!=null)'pessoa_id':account['pessoa_id'],'foto':account['foto'],'fora_do_brasil':outside,'ativo':active,
       };
       await widget.request(editing ? '/usuarios/${account['id']}' : '/usuarios',editing ? 'PUT' : 'POST',body);
       if(mounted) Navigator.pop(context,true);
@@ -712,4 +720,97 @@ class _UserPurgeDialogState extends State<UserPurgeDialog>{
       actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancelar')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.red),onPressed:busy||p==null||confirmation.text.trim()!=phrase||password.text.isEmpty?null:execute,child:const Text('Excluir definitivamente'))],
     ));
   }
+}
+
+class UnassignedPeopleDialog extends StatefulWidget{
+ const UnassignedPeopleDialog({super.key,required this.read,required this.request,required this.profile});
+ final UserList read;
+ final UserRequest request;
+ final Map<String,dynamic> profile;
+ @override State<UnassignedPeopleDialog> createState()=>_UnassignedPeopleDialogState();
+}
+class _UnassignedPeopleDialogState extends State<UnassignedPeopleDialog>{
+ List<Map<String,dynamic>> rows=[];
+ String query='';
+ String? error;
+ bool loading=true;
+ @override void initState(){super.initState();load();}
+ Future<void> load()async{
+  setState(()=>loading=true);
+  try{final data=await widget.read('/usuarios/pessoas-sem-nivel');if(mounted)setState(()=>rows=data);}
+  catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>loading=false);}
+ }
+ @override Widget build(BuildContext context)=>AlertDialog(title:const Text('Pessoas sem nível de acesso'),content:SizedBox(width:500,child:Column(mainAxisSize:MainAxisSize.min,children:[
+  TextField(onChanged:(s)=>setState(()=>query=s.toLowerCase()),decoration:const InputDecoration(labelText:'Pesquisar pessoa')),
+  if(loading)const LinearProgressIndicator(),
+  if(error!=null)Text(error!),
+  Flexible(child:SizedBox(height:300,child:ListView(children:[
+   if(!loading&&rows.isEmpty)const Text('Nenhuma pessoa sem nível nesta área.'),
+   for(final p in rows.where((x)=>'${x['nome']} ${x['cidade']}'.toLowerCase().contains(query)))ListTile(title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Text(p['cidade']?.toString()??''),trailing:const Icon(Icons.person_add_alt_1),onTap:()async{
+    final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>DefinePersonAccessDialog(personId:p['id'].toString(),request:widget.request,read:widget.read,profile:widget.profile));
+    if(mounted&&done==true)Navigator.pop(context,true);
+   }),
+  ]))),
+ ])),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Fechar'))]);
+}
+
+class DefinePersonAccessDialog extends StatefulWidget{
+ const DefinePersonAccessDialog({super.key,required this.personId,required this.request,required this.read,required this.profile});
+ final String personId;
+ final UserRequest request;
+ final UserList read;
+ final Map<String,dynamic> profile;
+ @override State<DefinePersonAccessDialog> createState()=>_DefinePersonAccessDialogState();
+}
+class _DefinePersonAccessDialogState extends State<DefinePersonAccessDialog>{
+ Map<String,dynamic>? person;
+ List<Map<String,dynamic>> cargos=[];
+ late int level;
+ String? cargo,error;
+ final password=TextEditingController();
+ bool busy=true;
+ int get manager=>userLevel(widget.profile['nivel']);
+ List<int> get levels=>[1,2,3,4,5].where((n)=>manager==1||n>manager).toList();
+ bool get hasAccount=>person?['tem_usuario']==true;
+ String get path=>'/usuarios/pessoas/${widget.personId}/acesso';
+ @override void initState(){super.initState();level=manager==1?5:manager+1;load();}
+ @override void dispose(){password.dispose();super.dispose();}
+ Future<void> load()async{
+  try{
+   final r=await widget.request(path,'GET',null),c=manager<=3?await widget.read('/cargos'):<Map<String,dynamic>>[];
+   if(mounted)setState((){
+    person=r;cargos=c;
+    final current=userLevel(r['nivel']);if(levels.contains(current))level=current;
+    cargo=userId(r['cargo_id']);
+   });
+  }catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> save()async{
+  if(busy||person?['gerenciavel']!=true)return;
+  if(!hasAccount&&password.text.length<6){setState(()=>error='Informe uma senha provisória de pelo menos 6 caracteres.');return;}
+  setState((){busy=true;error=null;});
+  try{
+   await widget.request(path,'POST',{'nivel':level,'cargo_id':level==5?null:cargo,if(!hasAccount)'senha':password.text});
+   if(mounted)Navigator.pop(context,true);
+  }catch(e){if(mounted)setState(()=>error=e.toString());}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context){
+  final roles=cargos.where((r)=>userLevel(r['nivel'])==level&&r['ativo']!=false&&(r['cidade_id']==null||userId(r['cidade_id'])==userId(person?['cidade_id']))).toList();
+  return PopScope(canPop:!busy,child:AlertDialog(title:const Text('Definir nível e acesso'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Text(person?['nome']?.toString()??'',style:const TextStyle(fontWeight:FontWeight.bold)),
+   if(busy)const LinearProgressIndicator(),
+   if(person?['gerenciavel']==false)const Text('Esta conta pertence a outro nível de responsabilidade.'),
+   if(person?['gerenciavel']==true)...[
+    Text(hasAccount?'A mesma conta e o histórico serão preservados.':'Cria o acesso desta pessoa, sem novo cadastro de pessoa.'),
+    const SizedBox(height:12),
+    DropdownButtonFormField<int>(key:ValueKey(level),initialValue:level,decoration:const InputDecoration(labelText:'Nível de acesso'),items:[for(final n in levels)DropdownMenuItem(value:n,child:Text('$n · ${userRoles[n]}'))],onChanged:busy?null:(n)=>setState((){level=n??level;cargo=null;})),
+    if(level!=5&&roles.isNotEmpty)DropdownButtonFormField<String>(key:ValueKey('cargo-$level-$cargo'),initialValue:roles.any((r)=>userId(r['id'])==cargo)?cargo:null,decoration:const InputDecoration(labelText:'Cargo / função (opcional)'),items:[const DropdownMenuItem(value:null,child:Text('Sem seleção')),for(final c in roles)DropdownMenuItem(value:userId(c['id']),child:Text(c['nome'].toString()))],onChanged:busy?null:(v)=>setState(()=>cargo=v)),
+    if(!hasAccount)...[const SizedBox(height:12),TextField(controller:password,enabled:!busy,obscureText:false,decoration:const InputDecoration(labelText:'Senha provisória *',helperText:'A pessoa deverá trocá-la ao entrar.'))],
+   ],
+   if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+  ]))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancelar')),FilledButton(onPressed:busy||person?['gerenciavel']!=true?null:save,child:const Text('Salvar nível e acesso'))]));
+ }
 }

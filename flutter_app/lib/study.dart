@@ -765,7 +765,7 @@ class EnrollmentForm extends StatefulWidget{
 class _EnrollmentFormState extends State<EnrollmentForm>{
   final search=TextEditingController();
   List<Map<String,dynamic>> rows=[];
-  bool loading=true,saving=false;
+  bool loading=true,saving=false,onlyConverted=false;
   int sequence=0;
   String? error;
   @override
@@ -776,8 +776,8 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
     final current=++sequence;
     setState((){loading=true;error=null;});
     try{
-      final q=Uri(queryParameters:{'busca':search.text.trim(),if(widget.city!=null)'cidade_id':widget.city!}).query;
-      final data=await widget.read('/pessoas?$q');
+      final q=Uri(queryParameters:{'busca':search.text.trim(),if(widget.city!=null)'cidade_id':widget.city!,'filtro':onlyConverted?'CONVERTIDOS':'TODOS'}).query;
+      final data=widget.request!=null&&widget.turmaId!=null?studyRows((await widget.request!('/nivel4/turmas/${widget.turmaId}/candidatos?$q','GET',null))['candidatos']):await widget.read('/pessoas?$q');
       if(mounted&&sequence==current){setState(()=>rows=data);}
     }catch(e){if(mounted&&sequence==current){setState(()=>error=e.toString());}}
     finally{if(mounted&&sequence==current){setState(()=>loading=false);}}
@@ -795,7 +795,7 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
     if(!mounted||saved!=true||id==null)return;
     search.clear();await load();
     if(!mounted)return;
-    final person=rows.where((p)=>userId(p['id'])==id).firstOrNull;
+    final person=rows.where((p)=>userId(p['pessoa_id']??p['id'])==id).firstOrNull;
     if(person!=null){await enroll(person);}
   }
   List<Map<String,dynamic>> matriculas(Map<String,dynamic> p) => (p['matriculas'] is List ? p['matriculas'] as List : const []).whereType<Map>().map((m)=>Map<String,dynamic>.from(m)).toList();
@@ -803,13 +803,16 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
   bool mesmaTurma(Map<String,dynamic> p)=>widget.turmaId!=null&&matriculas(p).any((m)=>userId(m['turma_id'])==widget.turmaId);
   String situacao(Map<String,dynamic> m)=>ativa(m)?'Matriculado': m['turma_status']=='CANCELADA'?'Turma cancelada':const {'CONCLUIDO':'Concluído','DESISTENTE':'Desistente','TRANSFERIDO':'Transferido'}[m['status']]??'Inativa';
   Widget pessoaTile(Map<String,dynamic> p){
-    final ms=matriculas(p), ja=mesmaTurma(p), matriculado=ms.any(ativa);
+    final ms=matriculas(p), ja=mesmaTurma(p), matriculado=ms.any(ativa), blocked=p['ambigua']==true||p['status']=='AFASTADO';
     return ListTile(contentPadding:EdgeInsets.zero,title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(p['congregacao']?.toString()??''),
+      if(p['congregacao']!=null)Text(p['congregacao'].toString()),
+      Text(p['usuario_id']!=null?'Conta existente · Nível ${p['nivel']}${p['ativo']==false?' · Inativa':''}':p['status']=='CONVERTIDO'?'Novo convertido':'Pessoa cadastrada',style:const TextStyle(color:Color(0xFF175DA8))),
+      if(p['ambigua']==true)const Text('Vínculo precisa ser revisado pelo gestor.',style:TextStyle(color:Colors.orange)),
+      if(p['status']=='AFASTADO')const Text('Registre o retorno para matricular.',style:TextStyle(color:Colors.orange)),
       Text(matriculado?'Matriculado':'Sem matrícula ativa',style:TextStyle(fontWeight:FontWeight.bold,color:matriculado?const Color(0xFF26733C):Theme.of(context).colorScheme.onSurfaceVariant)),
       for(final m in ms)Text('Turma: ${m['turma']} · ${situacao(m)}'),
       if(ja)const Text('Já possui matrícula nesta turma',style:TextStyle(fontWeight:FontWeight.bold)),
-    ]),trailing:ja?const Icon(Icons.check_circle,color:Color(0xFF26733C)):null,onTap:saving||ja?null:()=>enroll(p));
+    ]),trailing:ja?const Icon(Icons.check_circle,color:Color(0xFF26733C)):null,onTap:saving||ja||blocked?null:()=>enroll(p));
   }
   Future<void> enroll(Map<String,dynamic> p)async{
     if(mesmaTurma(p))return;
@@ -818,13 +821,18 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
       TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Matricular'))]));
     if(!mounted||ok!=true||saving)return;
     setState((){saving=true;error=null;});
-    try{await widget.save(p['id'].toString());if(mounted)Navigator.pop(context,true);}
+    try{
+      if(widget.turmaId!=null&&widget.request!=null){await widget.request!('/nivel4/turmas/${widget.turmaId}/alunos','POST',{'pessoa_id':p['pessoa_id']??p['id'],'usuario_id':p['usuario_id']});}
+      else {await widget.save((p['pessoa_id']??p['id']).toString());}
+      if(mounted)Navigator.pop(context,true);
+    }
     catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
-    title:const Text('Matricular pessoa existente'),
+    title:const Text('Matricular pessoas e usuários'),
     content:SizedBox(width:500,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Wrap(spacing:8,children:[ChoiceChip(label:const Text('Todos'),selected:!onlyConverted,onSelected:saving?null:(_){setState(()=>onlyConverted=false);load();}),ChoiceChip(label:const Text('Somente novos convertidos'),selected:onlyConverted,onSelected:saving?null:(_){setState(()=>onlyConverted=true);load();})]),
       TextField(controller:search,enabled:!saving,onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'Nome, CPF ou telefone',suffixIcon:IconButton(onPressed:saving?null:load,icon:const Icon(Icons.search)))),
       if(widget.request!=null&&canQuick(widget.profile,'pessoas.cadastrar',maxLevel:4))quickButton('Cadastrar novo aluno / convertido',saving||loading?null:createPerson),
       if(loading||saving)const LinearProgressIndicator(),

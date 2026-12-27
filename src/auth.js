@@ -45,7 +45,7 @@ async function autenticar(req, res, next) {
     identidadeSQL+' WHERE u.id=$1', [dados.id]);
   let u = rows[0];
   if (!u || !u.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
-  if ((u.nivel===0||u.nivel===1) && (dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
+  if ((dados.sv ?? 0)!==u.sessao_versao) return res.status(401).json({erro:'Sessão expirada. Entre novamente.'});
   if (u.nivel > 0 && u.denominacao_status !== 'ATIVO') {
     return res.status(403).json({ erro: 'Acesso suspenso. Fale com o administrador do IDE+.' });
   }

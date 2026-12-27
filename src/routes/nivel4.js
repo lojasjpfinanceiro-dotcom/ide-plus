@@ -6,6 +6,7 @@ const router = express.Router();
 const db = require('../db');
 const { autenticar, pode, exigirNivel } = require('../auth');
 const { erro, id, transacao, data, texto } = require('../acompanhamento');
+const {pessoaDaConta,contaDaPessoa}=require('../pessoa_identidade');
 
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 
@@ -137,21 +138,21 @@ router.get('/professor/painel',async(req,res)=>{
 // Área pessoal: nunca aceita um identificador de aluno informado pelo cliente.
 router.post('/aluno/me/aulas/:aulaId/participar',async(req,res)=>{
   const u=req.usuario;
-  if(u.nivel!==5)throw erro(403,'Acesso exclusivo do aluno.');
+  if(u.nivel<1||u.nivel>5)throw erro(403,'Acesso restrito.');
   const aulaId=id(req.params.aulaId), matriculaId=id(req.body.matricula_id);
   await transacao(async client=>{
     const aula=(await client.query(`SELECT a.id,i.id AS inscricao_id FROM aulas_ministradas a
       JOIN turmas t ON t.id=a.turma_id JOIN inscricoes_turma i ON i.turma_id=t.id
       JOIN pessoas p ON p.id=i.pessoa_id
       WHERE a.id=$1 AND i.id=$2 AND i.usuario_aluno_id=$3 AND t.denominacao_id=$4
-      AND p.denominacao_id=$4 AND t.cidade_id=$5 AND p.cidade_id=t.cidade_id
+      AND p.denominacao_id=$4 AND ($5::bigint IS NULL OR t.cidade_id=$5) AND p.cidade_id=t.cidade_id
       AND i.status IN ('INSCRITO','ATIVO') AND t.status='ATIVA'
       AND a.tipo_aula='HIBRIDA' AND NOT a.professora_confirmou
       AND a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date
       AND NULLIF(TRIM(a.link_live),'') IS NOT NULL
       AND (a.hora_inicio IS NULL OR a.hora_inicio <= (NOW() AT TIME ZONE 'America/Recife')::time)
       AND (a.hora_fim IS NULL OR a.hora_fim >= (NOW() AT TIME ZONE 'America/Recife')::time)
-      FOR UPDATE OF i,a`,[aulaId,matriculaId,u.id,u.denominacao_id,u.cidade_id])).rows[0];
+      FOR UPDATE OF i,a`,[aulaId,matriculaId,u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rows[0];
     if(!aula)throw erro(409,'Aula híbrida indisponível neste horário.');
     await client.query(`INSERT INTO presenca_aulas(aula_id,inscricao_id,presente,presenca_automatica)
       VALUES ($1,$2,TRUE,TRUE) ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET presente=TRUE,presenca_automatica=TRUE`,[aula.id,aula.inscricao_id]);
@@ -160,19 +161,19 @@ router.post('/aluno/me/aulas/:aulaId/participar',async(req,res)=>{
 });
 router.post('/aluno/me/aulas/:aulaId/entrega',async(req,res)=>{
   const u=req.usuario;
-  if(u.nivel!==5)throw erro(403,'Acesso exclusivo do aluno.');
+  if(u.nivel<1||u.nivel>5)throw erro(403,'Acesso restrito.');
   const resposta=String(req.body.resposta??'').trim();
   if(!resposta||resposta.length>10000)throw erro(400,'Informe uma resposta de até 10000 caracteres.');
   const result=await db.query(`INSERT INTO entregas_aula(aula_id,inscricao_id,resposta)
     SELECT a.id,i.id,$6 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
     JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
     WHERE a.id=$1 AND i.id=$2 AND i.usuario_aluno_id=$3 AND t.denominacao_id=$4
-    AND p.denominacao_id=$4 AND t.cidade_id=$5 AND p.cidade_id=t.cidade_id
+    AND p.denominacao_id=$4 AND ($5::bigint IS NULL OR t.cidade_id=$5) AND p.cidade_id=t.cidade_id
     AND i.status IN ('INSCRITO','ATIVO') AND t.status='ATIVA'
     AND a.tipo_aula IN ('ONLINE','HIBRIDA') AND NOT a.professora_confirmou
     AND a.data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date
     ON CONFLICT(aula_id,inscricao_id) DO UPDATE SET resposta=EXCLUDED.resposta,entregue_em=NOW()
-    RETURNING entregue_em`,[id(req.params.aulaId),id(req.body.matricula_id),u.id,u.denominacao_id,u.cidade_id,resposta]);
+    RETURNING entregue_em`,[id(req.params.aulaId),id(req.body.matricula_id),u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id,resposta]);
   if(!result.rowCount)throw erro(409,'Aula indisponível para entrega.');
   res.json({ok:true,entregue_em:result.rows[0].entregue_em});
 });
@@ -264,7 +265,7 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     let conta=contas[0];
     if(conta&&limparCpf(conta.cpf)!==cpf)throw erro(409,'E-mail vinculado a outro CPF. Corrija o cadastro do aluno.');
     if(conta){
-      if(conta.nivel!==5||String(conta.denominacao_id)!==String(u.denominacao_id)||String(conta.cidade_id)!==String(t.cidade_id)||(emailValido&&String(conta.email).trim().toLowerCase()!==email&&String(conta.email)!==`aluno-${cpf}@acesso.ide.invalid`))throw erro(409,'Conta incompatível. Procure a administração.');
+      if(conta.nivel<1||conta.nivel>5||String(conta.denominacao_id)!==String(u.denominacao_id)||(String(conta.cidade_id)!==String(t.cidade_id)&&!(conta.nivel===1&&!conta.cidade_id))||(emailValido&&String(conta.email).trim().toLowerCase()!==email&&String(conta.email)!==`aluno-${cpf}@acesso.ide.invalid`))throw erro(409,'Conta incompatível. Procure a administração.');
       if((await client.query('SELECT 1 FROM inscricoes_turma WHERE usuario_aluno_id=$1 AND pessoa_id<>$2 LIMIT 1',[conta.id,p.id])).rowCount)throw erro(409,'Conta vinculada a outra pessoa.');
       if(emailValido&&!conta.ativo&&String(conta.email)===`aluno-${cpf}@acesso.ide.invalid`){await client.query('UPDATE usuarios SET email=$2 WHERE id=$1',[conta.id,email]);conta.email=email;}
     }else{
@@ -272,6 +273,9 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
         VALUES($1,5,$2,$3,$4,$5,TRUE,$6,$7,$8,FALSE) RETURNING id,ativo,email`,[u.denominacao_id,p.nome,cpf,emailConta,await bcrypt.hash(crypto.randomBytes(32).toString('hex'),12),t.cidade_id,p.telefone,u.id])).rows[0];
     }
     if(i.usuario_aluno_id&&String(i.usuario_aluno_id)!==String(conta.id))throw erro(409,'Matrícula vinculada a outra conta.');
+    if(conta.nivel!==undefined&&conta.nivel!==5&&!conta.ativo)throw erro(409,'Solicite ao gestor a reativação da conta existente.');
+    const vinculo=await pessoaDaConta(client,conta.id,u.denominacao_id,t.cidade_id,u.id,false);
+    if(!vinculo.p||String(vinculo.p.id)!==String(p.id))throw erro(409,'A conta pertence a outro cadastro de pessoa.');
     await client.query('UPDATE inscricoes_turma SET usuario_aluno_id=$1 WHERE id=$2',[conta.id,i.id]);
     if(conta.ativo)return {ok:true,ativo:true};
     const codigo=crypto.randomBytes(32).toString('hex');
@@ -507,37 +511,75 @@ router.get('/turmas/:id/alunos', async (req, res) => {
   res.json({ alunos: rows, turma: { id: turma.id, nome: turma.nome, status: turma.status } });
 });
 
-// Inscrever aluno na turma
+// Lista unificada por identidade. Não replica cadastros nem usa login de outra denominação.
+router.get('/turmas/:id/candidatos',async(req,res)=>{
+ const u=req.usuario,t=await carregarTurma(u,req.params.id);
+ if(!t)throw erro(404,'Turma não encontrada.');
+ if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para matricular.');
+ const busca='%'+String(req.query.busca||'').trim().slice(0,100)+'%',somente=req.query.filtro==='CONVERTIDOS';
+ const rows=(await db.query(`WITH contas AS (
+ SELECT id,nome,nivel,cpf,telefone,ativo FROM usuarios WHERE denominacao_id=$1 AND nivel BETWEEN 1 AND 5
+ AND (cidade_id=$2 OR nivel=1 AND cidade_id IS NULL)
+ ), lig AS (
+ SELECT DISTINCT x.id AS usuario_id,p.id AS pessoa_id,p.cidade_id FROM contas x JOIN pessoas p ON p.denominacao_id=$1
+ AND (p.usuario_id=x.id OR (x.cpf IS NOT NULL AND regexp_replace(p.cpf,'[^0-9]','','g')=x.cpf)
+ OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=x.id))
+ ), totais AS (SELECT usuario_id,count(*)::int AS n FROM lig GROUP BY usuario_id),
+ pessoas_lista AS (
+ SELECT p.id AS pessoa_id,x.id AS usuario_id,COALESCE(x.nome,p.nome) AS nome,p.status,x.nivel,x.ativo,
+ g.nome AS congregacao,COALESCE(m.n,0)>1 OR COALESCE(m.max_lig,0)>1 AS ambigua,
+ p.cpf,p.telefone
+ FROM pessoas p LEFT JOIN congregacoes g ON g.id=p.congregacao_id
+ LEFT JOIN LATERAL (SELECT min(l.usuario_id) AS usuario_id,count(*) AS n,max(t.n) AS max_lig FROM lig l JOIN totais t ON t.usuario_id=l.usuario_id WHERE l.pessoa_id=p.id) m ON TRUE
+ LEFT JOIN contas x ON x.id=m.usuario_id
+ WHERE p.denominacao_id=$1 AND p.cidade_id=$2
+ ), uniao AS (
+ SELECT * FROM pessoas_lista
+ UNION ALL SELECT NULL::bigint,x.id,x.nome,'CADASTRO',x.nivel,x.ativo,NULL,COALESCE(t.n,0)>0,x.cpf,x.telefone
+ FROM contas x LEFT JOIN totais t ON t.usuario_id=x.id
+ WHERE NOT EXISTS(SELECT 1 FROM lig l WHERE l.usuario_id=x.id AND l.cidade_id=$2)
+ )
+ SELECT r.pessoa_id,r.usuario_id,r.nome,r.status,r.nivel,r.ativo,r.congregacao,r.ambigua,
+ COALESCE((SELECT json_agg(json_build_object('turma_id',t.id::text,'turma',t.nome,'status',i.status,'turma_status',t.status) ORDER BY t.nome,i.id)
+ FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE t.denominacao_id=$1 AND t.cidade_id=$2 AND (i.pessoa_id=r.pessoa_id OR i.usuario_aluno_id=r.usuario_id)),'[]'::json) AS matriculas
+ FROM uniao r WHERE (NOT $4::boolean OR r.status='CONVERTIDO') AND (r.nome ILIKE $3 OR r.cpf ILIKE $3 OR r.telefone ILIKE $3)
+ ORDER BY r.nome,r.pessoa_id NULLS LAST,r.usuario_id`,[u.denominacao_id,t.cidade_id,busca,somente])).rows;
+ res.json({candidatos:rows});
+});
+
+// Matricular pessoa ou conta existente, vinculando o login sem criar outro usuário.
 router.post('/turmas/:id/alunos', async (req, res) => {
-  const u = req.usuario;
-  const turma = await carregarTurma(u, req.params.id);
-  if (!turma) return res.status(404).json({ erro: 'Turma não encontrada.' });
-  
-  if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para matricular.');
-  if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para novas matrículas.');
-  const { pessoa_id } = req.body;
-  if (!pessoa_id) return res.status(400).json({ erro: 'Informe a pessoa.' });
-  if (!(await db.query(`SELECT 1 FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3
-    AND ($4::bigint IS NULL OR criado_por=$4 OR responsavel_id=$4)`,
-    [pessoa_id,u.denominacao_id,turma.cidade_id,u.nivel===4?u.id:null])).rowCount) throw erro(400,'Pessoa indisponível para esta turma.');
-  
-  try {
-    const { rows } = await transacao(async client => {
-      const pessoa = (await client.query('SELECT status FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[pessoa_id,u.denominacao_id,turma.cidade_id])).rows[0];
-      if(!pessoa || pessoa.status==='AFASTADO')throw erro(409,'Registre o retorno da pessoa antes de matricular.');
-      const inscricao = await client.query(`INSERT INTO inscricoes_turma (turma_id, pessoa_id, data_inscricao, status)
-       VALUES ($1, $2, CURRENT_DATE, 'INSCRITO') RETURNING id`,[turma.id,pessoa_id]);
-      if(pessoa.status==='CONVERTIDO'){
-        await client.query("UPDATE pessoas SET status='DISCIPULADO' WHERE id=$1",[pessoa_id]);
-        await client.query("INSERT INTO pessoa_acompanhamentos (pessoa_id,usuario_id,tipo,observacao) VALUES ($1,$2,'ETAPA',$3)",[pessoa_id,u.id,'Etapa atualizada automaticamente: CONVERTIDO → DISCIPULADO (matrícula na turma '+turma.nome+').']);
-      }
-      return inscricao;
-    });
-    res.status(201).json({ id: rows[0].id, status: 'INSCRITO' });
-  } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ erro: 'Aluno já inscrito nesta turma.' });
-    throw e;
-  }
+ const u=req.usuario,turma=await carregarTurma(u,req.params.id);
+ if(!turma)throw erro(404,'Turma não encontrada.');
+ if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para matricular.');
+ if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para novas matrículas.');
+ const pessoaId=id(req.body.pessoa_id,'Pessoa',true),usuarioId=id(req.body.usuario_id,'Usuário',true);
+ if(!pessoaId&&!usuarioId)throw erro(400,'Selecione a pessoa ou o usuário.');
+ try{
+  const result=await transacao(async c=>{
+   await c.query('SELECT pg_advisory_xact_lock($1::bigint)',[u.denominacao_id]);
+   let p,conta;
+   if(usuarioId){
+    const vinculo=await pessoaDaConta(c,usuarioId,u.denominacao_id,turma.cidade_id,u.id);
+    p=vinculo.p;conta=vinculo.u;
+    if(pessoaId&&String(p.id)!==String(pessoaId))throw erro(409,'Conta vinculada a outra pessoa.');
+   }else{
+    p=(await c.query('SELECT * FROM pessoas WHERE id=$1 AND denominacao_id=$2 AND cidade_id=$3 FOR UPDATE',[pessoaId,u.denominacao_id,turma.cidade_id])).rows[0];
+    if(!p)throw erro(404,'Pessoa indisponível nesta cidade.');
+    conta=await contaDaPessoa(c,p,u.id);
+   }
+   if(p.status==='AFASTADO')throw erro(409,'Registre o retorno da pessoa antes de matricular.');
+   if(conta&&(await c.query('SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 AND usuario_aluno_id=$2',[turma.id,conta.id])).rowCount)throw erro(409,'Usuário já inscrito nesta turma.');
+   const inscricao=(await c.query(`INSERT INTO inscricoes_turma(turma_id,pessoa_id,usuario_aluno_id,data_inscricao,status)
+   VALUES($1,$2,$3,CURRENT_DATE,'INSCRITO') RETURNING id`,[turma.id,p.id,conta?.id||null])).rows[0];
+   if(p.status==='CONVERTIDO'){
+    await c.query("UPDATE pessoas SET status='DISCIPULADO' WHERE id=$1",[p.id]);
+    await c.query("INSERT INTO pessoa_acompanhamentos(pessoa_id,usuario_id,tipo,observacao) VALUES($1,$2,'ETAPA',$3)",[p.id,u.id,'Etapa atualizada automaticamente: CONVERTIDO → DISCIPULADO (matrícula na turma '+turma.nome+').']);
+   }
+   return {id:inscricao.id,status:'INSCRITO',pessoa_id:p.id,usuario_aluno_id:conta?.id||null};
+  });
+  res.status(201).json(result);
+ }catch(e){if(e.code==='23505')throw erro(409,'Aluno já inscrito nesta turma.');throw e;}
 });
 
 // Atualizar status do aluno

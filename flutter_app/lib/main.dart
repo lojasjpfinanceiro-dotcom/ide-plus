@@ -645,6 +645,12 @@ class _SessionPageState extends State<SessionPage> {
     ]))));
   Widget menuSection(String label)=>Padding(padding:const EdgeInsets.fromLTRB(16,12,12,4),child:Text(label.toUpperCase(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1,color:Color(0xFF64748B))));
   void openHome(){setState(resetContextViews);loadSummary();}
+  void openStudentRole({bool closeDrawer=false}){
+    if(level<1||level>4)return;
+    if(closeDrawer)Navigator.pop(context);
+    final session=api.token;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Minhas aulas como aluno')),body:SafeArea(child:StudentArea(embedded:true,resolve:api.resolveMaterial,request:(path,method,body){if(api.token!=session)throw const ApiFailure('Sessão alterada.');return api.request(path,method:method,body:body);})))));
+  }
   void openMyProfile({bool closeDrawer=false}){if(delegated)return;if(closeDrawer)Navigator.pop(context);setState((){resetContextViews();profileMode=true;});}
   Widget profileShortcut({required double size,bool closeDrawer=false}){
     final avatar=PhotoAvatar(photo:profile?['foto'],size:size);
@@ -823,6 +829,7 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; }); }),
     if(level>=1&&level<=4)menuSection('Gestão e estrutura'),
+    if(level>=1&&level<=4)ListTile(leading:const Icon(Icons.school_outlined),title:const Text('Minhas aulas como aluno'),onTap:()=>openStudentRole(closeDrawer:!desktop)),
     if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes','usuarios'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,

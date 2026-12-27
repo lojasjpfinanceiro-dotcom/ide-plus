@@ -176,8 +176,8 @@ CREATE TABLE IF NOT EXISTS pessoas (
   bairro VARCHAR(100),
   observacao TEXT,
   como_chegou_id BIGINT REFERENCES config_itens(id) ON DELETE SET NULL,
-  status VARCHAR(20) NOT NULL DEFAULT 'CONVERTIDO' CHECK (status IN ('CONVERTIDO','DISCIPULADO','BATIZADO')),
-  data_conversao DATE NOT NULL DEFAULT CURRENT_DATE,
+  status VARCHAR(20) NOT NULL DEFAULT 'CONVERTIDO' CHECK (status IN ('CONVERTIDO','DISCIPULADO','BATIZADO','CADASTRO')),
+  data_conversao DATE DEFAULT CURRENT_DATE,
   data_batismo DATE,
   batizado_por BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
   autoriza_dados BOOLEAN NOT NULL DEFAULT FALSE,
@@ -299,7 +299,7 @@ DROP INDEX IF EXISTS usuarios_cpf_unq;
 
 -- ============ Afastados ============
 ALTER TABLE pessoas DROP CONSTRAINT IF EXISTS pessoas_status_check;
-ALTER TABLE pessoas ADD CONSTRAINT pessoas_status_check CHECK (status IN ('CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO'));
+ALTER TABLE pessoas ADD CONSTRAINT pessoas_status_check CHECK (status IN ('CONVERTIDO','DISCIPULADO','BATIZADO','AFASTADO','CADASTRO'));
 ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS etapa_antes_afastar VARCHAR(20);  -- etapa em que estava quando se afastou
 ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS data_afastamento DATE;
 ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS motivo_afastamento TEXT;
@@ -917,4 +917,40 @@ CREATE TABLE IF NOT EXISTS ide_usuario_exclusao_auditoria (
  id BIGSERIAL PRIMARY KEY, denominacao_id BIGINT NOT NULL, ator_id BIGINT NOT NULL,
  gestor_id BIGINT NOT NULL, alvo_id BIGINT NOT NULL, nivel_alvo SMALLINT NOT NULL,
  contagem JSONB NOT NULL, criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Pessoas e contas representam a mesma identidade. O vínculo não muda o nível de acesso.
+ALTER TABLE pessoas ADD COLUMN IF NOT EXISTS usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL;
+ALTER TABLE pessoas ALTER COLUMN data_conversao DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS pessoas_usuario_unq ON pessoas(usuario_id) WHERE usuario_id IS NOT NULL;
+-- Não mesclar registros ambíguos. Vínculos explícitos de matrícula ou CPF único na
+-- mesma denominação e cidade podem ser recuperados sem criar cadastros novos.
+WITH candidatos AS (
+ SELECT DISTINCT p.id AS pessoa_id,u.id AS usuario_id FROM pessoas p JOIN usuarios u
+ ON u.denominacao_id=p.denominacao_id AND (u.cidade_id=p.cidade_id OR u.nivel=1 AND u.cidade_id IS NULL)
+ AND u.nivel BETWEEN 1 AND 5
+ AND (EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=u.id) OR
+ (u.cpf IS NOT NULL AND regexp_replace(p.cpf,'[^0-9]','','g')=u.cpf))
+ WHERE p.usuario_id IS NULL AND NOT EXISTS(SELECT 1 FROM pessoas x WHERE x.usuario_id=u.id)
+), unicos AS (
+ SELECT c.* FROM candidatos c WHERE
+ (SELECT count(*) FROM candidatos x WHERE x.usuario_id=c.usuario_id)=1
+ AND (SELECT count(*) FROM candidatos x WHERE x.pessoa_id=c.pessoa_id)=1
+)
+UPDATE pessoas p SET usuario_id=u.usuario_id FROM unicos u WHERE p.id=u.pessoa_id AND p.usuario_id IS NULL;
+-- Usuários sem ficha pastoral passam a ter uma ficha geral, sem registrar conversão.
+-- Os casos com possível vínculo histórico não são duplicados nem mesclados automaticamente.
+INSERT INTO pessoas(denominacao_id,cidade_id,usuario_id,nome,cpf,email,telefone,foto,nascimento,criado_por,status,data_conversao)
+SELECT u.denominacao_id,u.cidade_id,u.id,u.nome,u.cpf,u.email,u.telefone,u.foto,u.nascimento,COALESCE(u.criado_por,u.id),'CADASTRO',NULL
+FROM usuarios u JOIN cidades c ON c.id=u.cidade_id AND c.denominacao_id=u.denominacao_id
+WHERE u.nivel BETWEEN 1 AND 5 AND NOT EXISTS(
+ SELECT 1 FROM pessoas p WHERE p.denominacao_id=u.denominacao_id AND
+ (p.usuario_id=u.id OR (u.cpf IS NOT NULL AND regexp_replace(p.cpf,'[^0-9]','','g')=u.cpf)
+ OR (u.email IS NOT NULL AND lower(p.email)=lower(u.email))
+ OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=u.id))
+);
+CREATE TABLE IF NOT EXISTS ide_usuario_nivel_auditoria (
+ id BIGSERIAL PRIMARY KEY,denominacao_id BIGINT NOT NULL,ator_id BIGINT NOT NULL,usuario_id BIGINT NOT NULL,
+ nivel_anterior SMALLINT NOT NULL,nivel_novo SMALLINT NOT NULL,cargo_id BIGINT,
+ criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
