@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ide_plus_flutter/main.dart';
 
 void main() {
   testWidgets('Exibe formulário e valida campos vazios', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(const IdeApp());
+    await tester.pumpAndSettle();
     expect(find.text('CPF ou e-mail'), findsOneWidget);
     expect(find.text('Senha'), findsOneWidget);
     await tester.tap(find.text('Entrar'));
