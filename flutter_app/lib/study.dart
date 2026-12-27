@@ -835,7 +835,24 @@ class LessonSchedule extends StatefulWidget{
   @override
   State<LessonSchedule> createState()=>_LessonScheduleState();
 }
-class _LessonScheduleState extends State<LessonSchedule>{
+class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObserver{
+  final pasteKey=GlobalKey();
+  bool returningFromMeet=false;
+  void revealPaste(){
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted)return;
+      final target=pasteKey.currentContext;
+      if(target!=null)Scrollable.ensureVisible(target,alignment:0.35);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed&&returningFromMeet){
+      returningFromMeet=false;
+      if(mounted){setState((){});revealPaste();}
+    }
+  }
   List<Map<String,dynamic>> options=[];
   String? selected,error;
   final local=TextEditingController(),link=TextEditingController(),content=TextEditingController();
@@ -846,9 +863,9 @@ class _LessonScheduleState extends State<LessonSchedule>{
   String clock(TimeOfDay t)=>'${t.hour.toString().padLeft(2,'0')}:${t.minute.toString().padLeft(2,'0')}';
   bool loading=true,saving=false;
   @override
-  void initState(){super.initState();load();}
+  void initState(){super.initState();WidgetsBinding.instance.addObserver(this);load();}
   @override
-  void dispose(){local.dispose();link.dispose();content.dispose();super.dispose();}
+  void dispose(){WidgetsBinding.instance.removeObserver(this);local.dispose();link.dispose();content.dispose();super.dispose();}
   Future<void> load()async{
     try{
       final r=await widget.request('/discipulado/curriculos/${widget.curriculum}','GET',null);
@@ -891,11 +908,16 @@ class _LessonScheduleState extends State<LessonSchedule>{
         const SizedBox(height:8),
         const Text('Crie uma reunião no Google Meet, copie o link e cole abaixo. O aluno poderá entrar diretamente pelo IDE+.'),
         OutlinedButton.icon(onPressed:saving?null:()async{
-          try{if(!await launchUrl(Uri.parse('https://meet.google.com/'),mode:LaunchMode.externalApplication,webOnlyWindowName:'_blank'))throw Exception('Não foi possível abrir o Google Meet.');}
-          catch(e){if(mounted)setState(()=>error=e.toString());}
+          FocusScope.of(context).unfocus();
+          returningFromMeet=true;
+          try{
+            if(!await launchUrl(Uri.parse('https://meet.google.com/'),mode:LaunchMode.platformDefault,webOnlyWindowName:'_blank'))throw Exception('Não foi possível abrir o Google Meet.');
+            if(mounted)revealPaste();
+          }catch(e){returningFromMeet=false;if(mounted)setState(()=>error=e.toString());}
         },icon:const Icon(Icons.video_call),label:const Text('Criar reunião no Google Meet')),
         const SizedBox(height:12),
         FilledButton.icon(
+          key:pasteKey,
           onPressed:saving?null:()async{
             try{
               final data=await Clipboard.getData(Clipboard.kTextPlain);
