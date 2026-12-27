@@ -317,7 +317,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void initState(){
     super.initState();
-    if(kReleaseMode){prewarmLogin();}
+    // Não iniciar requisições enquanto a primeira tela recebe foco e texto.
   }
 
   @override
@@ -513,11 +513,11 @@ class _SessionPageState extends State<SessionPage> {
       child: Form(key: form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         brand(), const SizedBox(height: 32),
         if (api.token == null) ...[
-          TextFormField(controller: login, enabled: !busy,onTap:prewarmLogin,onChanged:(_)=>prewarmLogin(), decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
+          TextFormField(controller: login, enabled: !busy,enableInteractiveSelection:true, decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
             autocorrect: false, autofillHints: const [AutofillHints.username],
             textInputAction: TextInputAction.next, validator: (v) => (v ?? '').trim().isEmpty ? 'Informe seu CPF ou e-mail.' : null),
           const SizedBox(height: 16),
-          TextFormField(controller: password, enabled: !busy,onTap:prewarmLogin,onChanged:(_)=>prewarmLogin(), obscureText: !visible, autofillHints: const [AutofillHints.password],
+          TextFormField(controller: password, enabled: !busy,enableInteractiveSelection:true, obscureText: !visible, autocorrect:false, enableSuggestions:false, autofillHints: const [AutofillHints.password],
             onFieldSubmitted: (_) => signIn(),
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
