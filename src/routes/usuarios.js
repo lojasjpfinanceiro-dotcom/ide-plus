@@ -41,7 +41,7 @@ router.get('/', async (req, res) => {
 router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
   const eu=req.usuario;
   if (!podeGerenciar(eu)) return res.status(403).json({erro:'Sem permissão para consultar usuários.'});
-  const e=eu.nivel===1 ? {sql:'u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5',params:[eu.denominacao_id]} : escopo(eu);
+  const e=escopo(eu);
   res.set('Cache-Control','no-store');
   const {rows}=await db.query(`
     SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cargo_id,u.cpf,u.criado_por,

@@ -55,7 +55,7 @@ class _UsersPageState extends State<UsersPage> {
   int get level => userLevel(widget.profile['nivel']);
   bool get canManage => level == 1 || (widget.profile['permissoes'] is List && (widget.profile['permissoes'] as List).contains('usuarios.gerenciar'));
   @override
-  void initState() { super.initState(); reload(); }
+  void initState() { super.initState(); geral=level==1; reload(); }
   @override
   void dispose() { search.dispose(); super.dispose(); }
   Future<void> reload() async {
@@ -110,14 +110,14 @@ class _UsersPageState extends State<UsersPage> {
       [u['nome'],u['cidade'],u['cargo'],u['telefone'],u['cpf'],u['cpf_mascarado'],u['email']].any((v) => v != null && v.toString().toLowerCase().contains(q))).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-        Text(level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
-        if(canManage && !geral && level<4) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
+        Text(level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
+        if(canManage && level<4) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
       ]),
       if(level == 1) ...[
         const SizedBox(height:12),
         Wrap(spacing:8,runSpacing:8,children:[
-          ChoiceChip(label:const Text('Lista de usuários'),selected:!geral,onSelected:(_)=>setState(()=>geral=false)),
-          ChoiceChip(label:const Text('Cadastro geral da denominação'),selected:geral,onSelected:(_)=>setState(()=>geral=true)),
+          ChoiceChip(label:const Text('Cadastro geral • Todos'),selected:geral,onSelected:(_)=>setState(()=>geral=true)),
+          ChoiceChip(label:const Text('Lista de cartões'),selected:!geral,onSelected:(_)=>setState(()=>geral=false)),
         ]),
       ],
       if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
@@ -498,7 +498,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     finally{if(mounted)setState(()=>loading=false);}
   }
   String value(Map<String,dynamic> u,String k){
-    final v=u[k];if(v==null)return k=='cpf'&&u['tem_cpf']==true?(u['cpf_mascarado']?.toString()??'Protegido'):'';
+    final v=u[k];if(v==null)return k=='cidade'?'Sem cidade':k=='cpf'&&u['tem_cpf']==true?(u['cpf_mascarado']?.toString()??'Protegido'):'';
     if(k=='cpf'){final digits=v.toString().replaceAll(RegExp(r'\D'),'');if(digits.length==11)return '${digits.substring(0,3)}.${digits.substring(3,6)}.${digits.substring(6,9)}-${digits.substring(9)}';}
     if(k=='nivel'){final n=userLevel(v);return n==5?'5 — Aluno':n>=0&&n<userRoles.length?'$n — ${userRoles[n]}':v.toString();}
     if(k=='ativo')return v==true?'Ativo':'Inativo';
@@ -599,12 +599,27 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
       Text(userLevel(widget.profile['nivel'])==2?'Cadastro geral da gestão local':'Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
-      Text(userLevel(widget.profile['nivel'])==2?'Usuários dos níveis 3 a 5 da sua cidade.':'Gerencie os usuários dos níveis 1 a 5 da denominação. Toque no nome ou no menu de ações para alterar ou desativar.'),
+      Text(userLevel(widget.profile['nivel'])==2?'Usuários dos níveis 3 a 5 da sua cidade.':'Todos os usuários dos níveis 1 a 5, de todas as cidades desta denominação, inclusive inativos e sem cidade definida.'),
       const SizedBox(height:12),
+      if(userLevel(widget.profile['nivel'])==1&&!loading&&error==null)...[
+        Card(color:const Color(0xFFE3ECF7),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${rows.length} usuários cadastrados',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:19,color:Color(0xFF175DA8))),
+          Wrap(spacing:8,runSpacing:4,children:[
+            Text('${rows.where((u)=>u['ativo']==true).length} ativos',style:const TextStyle(color:Color(0xFF176B42),fontWeight:FontWeight.bold)),
+            Text('${rows.where((u)=>u['ativo']!=true).length} inativos',style:const TextStyle(color:Color(0xFFB42318))),
+            Text('${rows.where((u)=>u['trocar_senha']==true).length} com senha provisória',style:const TextStyle(color:Color(0xFF9A4C08))),
+          ]),
+        ]))),
+        Wrap(spacing:5,runSpacing:4,children:[
+          ChoiceChip(label:const Text('Todos os níveis'),selected:(filters['nivel']??'').isEmpty,onSelected:(_)=>setState(()=>filters.remove('nivel'))),
+          for(final n in [1,2,3,4,5]) ChoiceChip(label:Text('Nível $n · ${rows.where((u)=>userLevel(u['nivel'])==n).length}'),selected:filters['nivel']=='$n — ${userRoles[n]}',onSelected:(_)=>setState(()=>filters['nivel']='$n — ${userRoles[n]}')),
+        ]),
+        const SizedBox(height:12),
+      ],
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
-        for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort()),
+        for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,k=='nivel'&&userLevel(widget.profile['nivel'])==1?[for(final n in [1,2,3,4,5])'$n — ${userRoles[n]}']:(rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort())),
         filter('cpf_status','CPF',['Com CPF','Sem CPF']),
         filter('aniv','Aniversariantes',['Hoje','Próximos 7 dias','Mês']),
         TextButton(onPressed:(){setState((){filters.clear();search.clear();});},child:const Text('Limpar filtros')),

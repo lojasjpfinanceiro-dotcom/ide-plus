@@ -1027,3 +1027,21 @@ test('Todos os níveis editam o próprio perfil sem alterar escopo; aluno atuali
  assert.equal((await api('/auth/me',aluno,'PUT',{foto:null})).status,200);
  assert.equal((await api('/auth/me',aluno)).data.nome,'Aluno atualizado');
 });
+
+test('Cadastro geral presidencial retorna exatamente todos os usuários da denominação, inclusive inativos e sem cidade',async()=>{
+ const hash=await bcrypt.hash('senha-fixture',4);
+ const ids=[];
+ for(let n=1;n<=5;n++){
+  const x=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash,ativo) VALUES($1,$2,$3,$4,$5,$6,$7)",[fixture.d,n,n===1?null:fixture.other,'Diretório '+n,'todos-'+n+'@fixture.invalid',hash,n!==5]);
+  ids.push(x);
+ }
+ const a=await api('/usuarios',fixture.president),b=await api('/usuarios/cadastro-geral',fixture.president);
+ assert.equal(a.status,200);assert.equal(b.status,200);
+ const expected=(await db.query('SELECT id FROM usuarios WHERE denominacao_id=$1 AND nivel BETWEEN 1 AND 5 ORDER BY id',[fixture.d])).rows.map(x=>String(x.id)).sort();
+ assert.deepEqual(a.data.map(x=>String(x.id)).sort(),expected);
+ assert.deepEqual(b.data.map(x=>String(x.id)).sort(),expected);
+ assert.ok(ids.every(id=>b.data.some(x=>x.id===id)));
+ assert.equal(b.data.find(x=>x.id===ids[0]).cidade_id,null);
+ assert.equal(b.data.find(x=>x.id===ids[4]).ativo,false);
+ assert.ok(!b.data.some(x=>x.id===fixture.external));
+});

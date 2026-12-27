@@ -817,7 +817,7 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; }); }),
     if(level>=1&&level<=4)menuSection('Gestão e estrutura'),
-    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes','usuarios'), selected: usersMode,
+    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes','usuarios'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { rolesMode = true; peopleMode = false; usersMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
@@ -881,6 +881,7 @@ class _SessionPageState extends State<SessionPage> {
                 ])),
               ]),
               if(level==1)Padding(padding:const EdgeInsets.only(top:8),child:FilledButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Alternar níveis 1 a 5'))),
+              if(level==1) Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(onPressed:()=>setState((){resetContextViews();usersMode=true;}),icon:const Icon(Icons.groups_outlined),label:const Text('Todos os usuários'))),
               if(level>=1&&level<=3)Wrap(spacing:6,runSpacing:4,children:[
                 TextButton.icon(onPressed:openGuide,icon:const Icon(Icons.checklist_outlined,size:17),label:const Text('Primeiros passos'),style:TextButton.styleFrom(visualDensity:VisualDensity.compact)),
               ])
