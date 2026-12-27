@@ -222,6 +222,7 @@ class _SessionPageState extends State<SessionPage> {
   bool restrictedOffline=false;
   static const offlineSessionKey='ide_offline_session_v2';
   Future<void> rememberOfflineSession() async {
+    if(widget.api!=null)return;
     try {
       if(offlinePeople==null||profile==null||api.token==null){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
       final p=profile!;
@@ -515,7 +516,7 @@ class _SessionPageState extends State<SessionPage> {
       setState(()=>pushBusy=false);
     }
     sessionGeneration++;
-    try{await offlineSessionStorage.delete(key:offlineSessionKey);}catch(_){/* Storage unavailable. */}
+    if(widget.api==null){try{await offlineSessionStorage.delete(key:offlineSessionKey);}catch(_){/* Storage unavailable. */}}
     restrictedOffline=false;
     stopOffline();
     api.token = null;
