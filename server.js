@@ -97,7 +97,7 @@ app.get('/ide-offline-worker.js',(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!versionedPath)return res.sendStatus(503);
   const walk=(dir)=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(x=>x.isDirectory()?walk(path.join(dir,x.name)):[path.join(dir,x.name)]);
-  const urls=walk(flutterDir).map(x=>path.relative(flutterDir,x).split(path.sep).join('/')).filter(x=>!x.endsWith('.map')&&!x.endsWith('index.html')&&!x.endsWith('flutter_service_worker.js')).map(x=>versionedPath+x.split('/').map(encodeURIComponent).join('/'));
+  const urls=walk(flutterDir).map(x=>path.relative(flutterDir,x).split(path.sep).join('/')).filter(x=>!x.split('/').some(part=>part.startsWith('.'))&&!x.endsWith('.map')&&!x.endsWith('index.html')&&!x.endsWith('flutter_service_worker.js')).map(x=>versionedPath+x.split('/').map(encodeURIComponent).join('/'));
   res.type('application/javascript').send(`const CACHE='ide-shell-${buildId}', URLS=${JSON.stringify(urls)};
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(CACHE);
