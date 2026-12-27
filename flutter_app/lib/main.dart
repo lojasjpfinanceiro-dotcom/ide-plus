@@ -222,6 +222,8 @@ class _SessionPageState extends State<SessionPage> {
   final offlineSessionStorage=const FlutterSecureStorage();
   bool restrictedOffline=false;
   bool restoringOffline=false;
+  bool offlineSessionVerified=false;
+  String? offlinePreparationError;
   Future<void> openSavedOffline() async {
     if(restoringOffline||busy)return;
     setState(()=>restoringOffline=true);
@@ -231,10 +233,14 @@ class _SessionPageState extends State<SessionPage> {
   Future<void> rememberOfflineSession() async {
     if(widget.api!=null)return;
     try {
-      if(offlinePeople==null||profile==null||api.token==null){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
+      if(offlinePeople==null||profile==null||api.token==null){offlineSessionVerified=false;await offlineSessionStorage.delete(key:offlineSessionKey);return;}
+      final generation=sessionGeneration;
       final p=profile!;
-      await offlineSessionStorage.write(key:offlineSessionKey,value:jsonEncode({'token':api.token,'expires':DateTime.now().add(const Duration(hours:24)).millisecondsSinceEpoch,'profile':{for(final k in ['id','denominacao_id','nivel','cidade_id','permissoes','nome']) k:p[k]}}));
-    }catch(_){if(mounted)setState(()=>error='Não foi possível salvar a sessão para acesso offline.');}
+      final encoded=jsonEncode({'token':api.token,'expires':DateTime.now().add(const Duration(hours:24)).millisecondsSinceEpoch,'profile':{for(final k in ['id','denominacao_id','nivel','cidade_id','permissoes','nome']) k:p[k]}});
+      await offlineSessionStorage.write(key:offlineSessionKey,value:encoded);
+      final verified=await offlineSessionStorage.read(key:offlineSessionKey)==encoded;
+      if(mounted&&generation==sessionGeneration)setState((){offlineSessionVerified=verified;offlinePreparationError=verified?null:'Não foi possível confirmar a sessão local.';});
+    }catch(_){if(mounted)setState((){offlineSessionVerified=false;offlinePreparationError='Não foi possível salvar a sessão para acesso offline.';});}
   }
   Future<void> restoreOfflineSession() async {
     if(widget.api!=null||inviteCode!=null)return;
@@ -248,10 +254,10 @@ class _SessionPageState extends State<SessionPage> {
       final n=int.tryParse('${p['nivel']}')??-1;
       if(n<1||n>4||p['id']==null||p['denominacao_id']==null||(n!=1&&!(p['permissoes'] is List&&(p['permissoes'] as List).contains('pessoas.cadastrar'))))return;
       api.token=data['token'] as String;api.bindIdentity(p['id']);
-      setState((){profile=p;restrictedOffline=true;});
+      setState((){profile=p;restrictedOffline=true;offlineSessionVerified=true;error=null;});
       prepareOffline();
       unawaited(loadProfile());
-    }catch(_){/* Login remains available. */}
+    }catch(_){if(mounted&&generation==sessionGeneration)setState(()=>offlinePreparationError='Não foi possível recuperar a sessão local neste aparelho.');}
   }
   Widget offlineScreen()=>Scaffold(appBar:AppBar(title:const Text('IDE+ · Cadastro offline'),actions:[IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:'Sair')]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
     const Icon(Icons.cloud_off_outlined,size:52,color:Colors.orange),
@@ -526,6 +532,8 @@ class _SessionPageState extends State<SessionPage> {
     sessionGeneration++;
     if(widget.api==null){try{await offlineSessionStorage.delete(key:offlineSessionKey);}catch(_){/* Storage unavailable. */}}
     restrictedOffline=false;
+    offlineSessionVerified=false;
+    offlinePreparationError=null;
     stopOffline();
     api.token = null;
     presidentToken = null;
@@ -575,7 +583,8 @@ class _SessionPageState extends State<SessionPage> {
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
-          if(widget.api==null)OutlinedButton.icon(onPressed:busy||restoringOffline?null:openSavedOffline,icon:const Icon(Icons.cloud_off),label:const Text('Acessar cadastro offline')),
+          if(widget.api==null&&offlinePreparationError!=null)Text(offlinePreparationError!,style:const TextStyle(color:Colors.red)),
+          if(widget.api==null)const Text('Após o primeiro acesso com internet, o cadastro offline abre automaticamente quando a sessão local estiver preparada.',textAlign:TextAlign.center),
           if(busy&&loginStage!=null)Padding(padding:const EdgeInsets.only(top:8,bottom:10),child:Text(loginStage!,textAlign:TextAlign.center,style:const TextStyle(color:navy,fontWeight:FontWeight.w600))),
           message(error), action('Entrar', signIn),
           const SizedBox(height: 20),
@@ -847,7 +856,7 @@ class _SessionPageState extends State<SessionPage> {
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
       drawer: desktop ? null : Drawer(child: navigation(desktop: false)),
-      bottomNavigationBar: delegatedBanner(),
+      bottomNavigationBar: offlinePeople==null?delegatedBanner():SafeArea(child:Material(color:offlineSessionVerified&&offlinePeople!.ready?Colors.green.shade50:Colors.orange.shade50,child:ListTile(dense:true,leading:Icon(offlineSessionVerified&&offlinePeople!.ready?Icons.check_circle:Icons.warning_amber,color:offlineSessionVerified&&offlinePeople!.ready?Colors.green:Colors.orange),title:Text(offlineSessionVerified&&offlinePeople!.ready?'Acesso offline preparado':'Acesso offline não preparado'),subtitle:Text(offlinePreparationError??offlinePeople!.issue??'${offlinePeople!.pending} cadastro(s) aguardando envio'),trailing:IconButton(tooltip:'Preparar acesso offline',onPressed:()async{await rememberOfflineSession();await offlinePeople?.refresh();},icon:const Icon(Icons.refresh))))),
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
@@ -908,8 +917,8 @@ class _SessionPageState extends State<SessionPage> {
     if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
     if (profile == null && restoringOffline) return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[CircularProgressIndicator(),SizedBox(height:16),Text('Verificando acesso salvo no aparelho…')])));
     if (profile == null) return loginScreen();
-    if(restrictedOffline||offlinePeople?.online==false)return offlineScreen();
     if (forcePassword) return passwordScreen();
+    if(restrictedOffline||offlinePeople?.online==false)return offlineScreen();
     if(level==5){
       return Scaffold(appBar:AppBar(title:const Text('IDE+ · Aluno'),bottom:newsBanner(),actions:[
       if(!delegated)IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),
