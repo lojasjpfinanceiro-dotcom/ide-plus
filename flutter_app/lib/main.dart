@@ -351,7 +351,7 @@ class _SessionPageState extends State<SessionPage> {
       if(route=='gestor-local'&&level==1){await chooseLocalManager();return;}
       if(route=='configuracoes'&&level>=1&&level<=4&&!delegated){setState((){resetContextViews();settingsMode=true;auxiliaryMode=false;});return;}
       if(route=='cadastros-auxiliares'&&level>=1&&level<=4){setState((){resetContextViews();settingsMode=true;auxiliaryMode=true;});return;}
-      if(route=='usuarios'&&level>=1&&level<=3){setState((){resetContextViews();usersMode=true;});return;}
+      if(route=='usuarios'&&level>=1&&level<=4){setState((){resetContextViews();usersMode=true;});return;}
     }finally{if(mounted)setState(()=>openingNews=false);}
   }
   PreferredSizeWidget? newsBanner()=>unreadNews==0?null:PreferredSize(preferredSize:const Size.fromHeight(40),child:Material(color:const Color(0xFFFFE7A3),child:SizedBox(height:40,width:double.infinity,child:TextButton.icon(onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome,size:19),label:Text('$unreadNews novidade(s) para conhecer',overflow:TextOverflow.ellipsis),style:TextButton.styleFrom(foregroundColor:const Color(0xFF604000))))));
@@ -817,7 +817,7 @@ class _SessionPageState extends State<SessionPage> {
     if (level >= 1 && level <= 4) ListTile(leading: const Icon(Icons.calendar_month_outlined), title: const Text('Agenda'), selected: agendaMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { initialAgendaToday=false; initialAgendaType='TODOS'; avisosNavigation++; agendaMode = true; peopleMode = false; usersMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; }); }),
     if(level>=1&&level<=4)menuSection('Gestão e estrutura'),
-    if (level >= 1 && level <= 3) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 3 ? 'Usuários / Professores' : 'Usuários e equipes','usuarios'), selected: usersMode,
+    if (level >= 1 && level <= 4) ListTile(tileColor:newsTile('usuarios'),leading: const Icon(Icons.groups_outlined), title: newsTitle(level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes','usuarios'), selected: usersMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { usersMode = true; peopleMode = false; rolesMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),
     if (level >= 1 && level <= 3) ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Cargos e funções'), selected: rolesMode,
       onTap: () { if (!desktop) Navigator.pop(context); setState(() { rolesMode = true; peopleMode = false; usersMode = false; structureMode = false; studyMode = false; campaignsMode = false; reportsMode = false; settingsMode = false; auxiliaryMode=false; profileMode = false; followMode = false; vendorMode = false; agendaMode = false; }); }),

@@ -5,23 +5,11 @@ const db = require('../db');
 const { autenticar, exigirNivel, pode, BASE_POR_NIVEL, JOIN_DO_CARGO, SQL_DO_CARGO } = require('../auth');
 const { limparCpf, cpfValido, mascararCpf } = require('../cpf');
 const exclusao = require('../usuario_exclusao');
+const {escopoUsuarios:escopo}=require('../usuario_escopo');
 
-router.use(autenticar, exigirNivel(1, 2, 3));
+router.use(autenticar, exigirNivel(1, 2, 3, 4));
 
 const podeGerenciar = (u) => u.nivel === 1 || pode(u, 'usuarios.gerenciar');
-
-// Administração de contas: somente o próximo nível e a responsabilidade direta.
-function escopo(u, alias = 'u') {
-  if (u.nivel === 1) return {
-    sql: `${alias}.denominacao_id = $1 AND (${alias}.id = $2 OR (${alias}.nivel IN (1,2) AND ${alias}.criado_por = $2))`,
-    params: [u.denominacao_id, u.id]
-  };
-  if(u.nivel===3)return {sql:`${alias}.denominacao_id=$1 AND ${alias}.cidade_id=$2 AND ${alias}.nivel IN (4,5)`,params:[u.denominacao_id,u.cidade_id]};
-  return {
-    sql: `${alias}.denominacao_id = $1 AND ${alias}.cidade_id = $2 AND ${alias}.nivel = $3 AND (${alias}.criado_por = $4 OR (${alias}.nivel = 3 AND EXISTS (SELECT 1 FROM cidades c WHERE c.id = $2 AND c.denominacao_id = $1 AND c.responsavel_id = $4) AND NOT EXISTS (SELECT 1 FROM usuarios gestor WHERE gestor.id = ${alias}.criado_por AND gestor.denominacao_id = $1 AND gestor.cidade_id = $2 AND gestor.nivel = 2)))`,
-    params: [u.denominacao_id, u.cidade_id, u.nivel + 1, u.id]
-  };
-}
 
 router.get('/', async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão para gerenciar usuários.' });
@@ -31,10 +19,14 @@ router.get('/', async (req, res) => {
   const { rows } = await db.query(
     `SELECT (${e.sql}) AS gerenciavel, u.id, u.nivel, u.nome, u.email, u.telefone, u.foto, u.cidade_id, u.cargo_id, u.ativo,
             u.cpf, u.fora_do_brasil, u.trocar_senha, u.criado_por, u.nascimento::text AS nascimento,
+            COALESCE(NULLIF(trim(u.telefone),''),p.telefone) AS whatsapp,
             c.nome AS cidade, cg.nome AS cargo
        FROM usuarios u
        LEFT JOIN cidades c ON c.id = u.cidade_id
        LEFT JOIN cargos cg ON cg.id = u.cargo_id
+       LEFT JOIN LATERAL (SELECT pe.telefone FROM pessoas pe WHERE pe.denominacao_id=u.denominacao_id AND pe.cidade_id IS NOT DISTINCT FROM u.cidade_id
+         AND ((u.cpf IS NOT NULL AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf) OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=pe.id AND i.usuario_aluno_id=u.id))
+         AND NULLIF(trim(pe.telefone),'') IS NOT NULL ORDER BY pe.id LIMIT 1) p ON TRUE
       WHERE ${where}
       ORDER BY u.nivel, u.nome`, e.params);
   res.json(rows.map(({ cpf, criado_por, ...u }) => u.gerenciavel ? ({
@@ -53,7 +45,7 @@ router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
   res.set('Cache-Control','no-store');
   const {rows}=await db.query(`
     SELECT u.id,u.nome,u.nivel,u.email,u.telefone,u.foto,u.ativo,u.criado_em,u.cidade_id,u.cargo_id,u.cpf,u.criado_por,
-      u.fora_do_brasil,u.trocar_senha,
+      u.fora_do_brasil,u.trocar_senha,COALESCE(NULLIF(trim(u.telefone),''),p.telefone) AS whatsapp,
       COALESCE(u.nascimento,p.nascimento)::text AS nascimento,
       EXTRACT(YEAR FROM age(CURRENT_DATE,COALESCE(u.nascimento,p.nascimento)))::int AS idade,
       c.nome AS cidade,c.estado,c.pais,cg.nome AS cargo,d.nome AS denominacao,
@@ -65,9 +57,9 @@ router.get('/cadastro-geral', exigirNivel(1,2), async (req,res) => {
     LEFT JOIN cidades c ON c.id=u.cidade_id AND c.denominacao_id=u.denominacao_id
     LEFT JOIN cargos cg ON cg.id=u.cargo_id AND cg.denominacao_id=u.denominacao_id
     LEFT JOIN usuarios autor ON autor.id=u.criado_por AND autor.denominacao_id=u.denominacao_id
-    LEFT JOIN LATERAL (SELECT pe.nascimento,pe.congregacao_id,pe.bairro,pe.endereco,pe.numero FROM pessoas pe
-      WHERE pe.denominacao_id=u.denominacao_id AND u.cpf IS NOT NULL
-        AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf
+    LEFT JOIN LATERAL (SELECT pe.nascimento,pe.congregacao_id,pe.bairro,pe.endereco,pe.numero,pe.telefone FROM pessoas pe
+      WHERE pe.denominacao_id=u.denominacao_id AND pe.cidade_id IS NOT DISTINCT FROM u.cidade_id
+        AND ((u.cpf IS NOT NULL AND regexp_replace(pe.cpf,'[^0-9]','','g')=u.cpf) OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=pe.id AND i.usuario_aluno_id=u.id))
       ORDER BY pe.id LIMIT 1) p ON TRUE
     WHERE ${e.sql} ORDER BY u.nome,u.id`,e.params);
   res.json(rows.map(({cpf,criado_por,...u})=>({...u,gerenciavel:true,tem_cpf:!!cpf,cpf_mascarado:mascararCpf(cpf),cpf:eu.nivel===1||String(criado_por)===String(eu.id)?cpf:null})));
@@ -81,8 +73,8 @@ async function validar(req, dados, atual) {
   const u = req.usuario;
   const nivel = Number(dados.nivel);
   if (!Number.isInteger(nivel)||!(nivel >= 1 && nivel <= (atual ? 5 : 4))) return 'Escolha o nível do usuário.';
-  // Edição presidencial de conta existente, incluindo docentes e alunos, sem converter o papel.
-  if (atual && ((u.nivel===1 && atual.nivel>=3)||(u.nivel===3 && atual.nivel===5))) {
+  // Toda edição mantém o nível existente; as permissões individuais são editadas separadamente.
+  if (atual) {
     if(nivel!==atual.nivel)return 'Altere as permissões da conta sem mudar seu nível.';
     if(nivel===5 && String(dados.cidade_id??'')!==String(atual.cidade_id??''))return 'A cidade do aluno está vinculada à matrícula.';
   } else if (u.nivel === 1 ? ![1,2].includes(nivel) : nivel !== u.nivel + 1) return 'Você só pode cadastrar usuários do seu nível de responsabilidade direta.';
@@ -120,7 +112,7 @@ function duplicado(e, res) {
 }
 
 // Busca de pessoas para aproveitar cadastro, restrita à área do gestor.
-router.get('/pessoas-existentes', async (req, res) => {
+router.get('/pessoas-existentes', exigirNivel(1,2,3), async (req, res) => {
   const u = req.usuario;
   if (!podeGerenciar(u)) return res.status(403).json({ erro: 'Sem permissão para cadastrar usuários.' });
   if (u.nivel !== 1 && !u.cidade_id) return res.status(403).json({ erro: 'Cidade não definida.' });
@@ -138,7 +130,7 @@ router.get('/pessoas-existentes', async (req, res) => {
   res.json(rows);
 });
 
-router.get('/pessoas-existentes/:id', async (req, res) => {
+router.get('/pessoas-existentes/:id', exigirNivel(1,2,3), async (req, res) => {
   const u = req.usuario;
   if (!podeGerenciar(u) || (u.nivel !== 1 && !u.cidade_id)) return res.status(403).json({ erro: 'Sem permissão.' });
   if (!/^[1-9]\d*$/.test(req.params.id)) return res.status(400).json({ erro: 'Pessoa inválida.' });
@@ -158,7 +150,7 @@ router.get('/pessoas-existentes/:id', async (req, res) => {
 });
 
 // Localiza conta existente sem divulgar dados fora do escopo de gestão.
-router.post('/localizar-cpf', async (req, res) => {
+router.post('/localizar-cpf', exigirNivel(1,2,3), async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Sem permissão.' });
   const cpf = limparCpf(req.body.cpf);
   if (!cpf || !cpfValido(cpf)) return res.status(400).json({ erro: 'Informe um CPF válido.' });
@@ -177,7 +169,7 @@ router.post('/localizar-cpf', async (req, res) => {
     cpf: req.usuario.nivel === 1 || String(criado_por) === String(req.usuario.id) ? documento : null } });
 });
 
-router.post('/', async (req, res) => {
+router.post('/', exigirNivel(1,2,3), async (req, res) => {
   if (!podeGerenciar(req.usuario)) return res.status(403).json({ erro: 'Você não tem permissão para cadastrar usuários.' });
   const b = { ...req.body };
   const erro = await validar(req, b);
@@ -196,9 +188,7 @@ router.post('/', async (req, res) => {
 
 async function buscarNoEscopo(req, id) {
   const u=req.usuario;
-  const e = u.nivel===1
-    ? {sql:'u.denominacao_id=$1 AND u.nivel BETWEEN 1 AND 5',params:[u.denominacao_id]}
-    : escopo(u);
+  const e = escopo(u);
   const { rows } = await db.query(`SELECT * FROM usuarios u WHERE ${e.sql} AND u.id = $${e.params.length + 1}`, [...e.params, id]);
   return rows[0];
 }
@@ -245,6 +235,7 @@ router.delete('/:id', async (req, res) => {
   if (String(req.params.id) === String(req.usuario.id)) return res.status(400).json({ erro: 'Você não pode excluir o seu próprio usuário.' });
   const alvo = await buscarNoEscopo(req, req.params.id);
   if (!alvo) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+  if(req.usuario.nivel===4&&(await db.query('SELECT 1 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.usuario_aluno_id=$1 AND t.professor_id<>$2 AND t.co_professor_id IS DISTINCT FROM $2 LIMIT 1',[alvo.id,req.usuario.id])).rowCount)return res.status(409).json({erro:'Este aluno também está vinculado a outro professor. Solicite ao coordenador.'});
   // Inativar em vez de apagar vínculos de aulas, autoria e acompanhamento.
   await db.query('UPDATE usuarios SET ativo=FALSE WHERE id = $1', [alvo.id]);
   res.json({ ok: true });

@@ -437,7 +437,7 @@ test('Protege estrutura, formação e cargos de outra cidade',async()=>{
   const cargo=await insert("INSERT INTO cargos(denominacao_id,cidade_id,nivel,nome) VALUES($1,$2,4,'Cargo da outra cidade')",[fixture.d,fixture.other]);
   const user=await api('/usuarios',fixture.pastor,'POST',{nome:'Cargo incompatível',nivel:4,fora_do_brasil:true,email:'cargo-teste@fixture.invalid',senha:'senha-fixture',cargo_id:cargo});
   assert.equal(user.status,400,JSON.stringify(user.data));
-  assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'PUT',{permissoes:[]})).status,404);
+  assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor,'GET')).status,200);
   const malformed=await api('/usuarios/'+fixture.coordinator+'/permissoes',fixture.pastor,'PUT',{permissoes:[{codigo:'inexistente',individual:true}]});
   assert.equal(malformed.status,400,JSON.stringify(malformed.data));
 });
@@ -708,17 +708,18 @@ test('Novidades: destinatários por nível e ciência persistente apenas para o 
  assert.ok((await api('/auth/me',fixture.president)).data.novidades.find(n=>n.id===id).ciente_em);
  assert.equal((await api('/auth/novidades',fixture.pastor)).data.find(n=>n.id===id).ciente_em,null);
 });
-test('Gestão de usuários: não expõe níveis indiretos nem permite alterar permissões fora da equipe',async()=>{
+test('Gestão de usuários: hierarquia completa dentro da denominação e cidade',async()=>{
  const p=await api('/usuarios',fixture.president);
  const g=await api('/usuarios',fixture.pastor);
  const c=await api('/usuarios',fixture.coordinator);
  assert.equal(p.status,200);assert.equal(g.status,200);assert.equal(c.status,200);
  assert.ok(p.data.some(n=>n.id===fixture.pastor));
- assert.ok(!p.data.some(n=>n.id===fixture.coordinator||n.id===fixture.leader));
+ assert.ok(p.data.some(n=>n.id===fixture.coordinator)&&p.data.some(n=>n.id===fixture.leader));
  assert.ok(g.data.some(n=>n.id===fixture.coordinator));
- assert.ok(!g.data.some(n=>n.id===fixture.leader));
+ assert.ok(g.data.some(n=>n.id===fixture.leader));
  assert.ok(c.data.some(n=>n.id===fixture.leader));
- assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor)).status,404);
+ assert.equal((await api('/usuarios/'+fixture.leader+'/permissoes',fixture.pastor)).status,200);
+ assert.equal((await api('/usuarios/'+fixture.president+'/permissoes',fixture.pastor)).status,404);
 });
 
 test('Diretório estrutural retorna somente nomes e vínculos, sem dados de login',async()=>{
@@ -931,7 +932,7 @@ test('Coordenador exclui professor inativo e aluno com prévia, senha e históri
  const path=id=>'/usuarios/'+id+'/exclusao';
  assert.equal((await api(path(other)+'/previa',fixture.coordinator,'POST',{})).status,404);
  assert.equal((await api(path(fixture.pastor)+'/previa',fixture.coordinator,'POST',{})).status,404);
- assert.equal((await api(path(teacher)+'/previa',fixture.leader,'POST',{})).status,403);
+ assert.equal((await api(path(teacher)+'/previa',fixture.leader,'POST',{})).status,404);
  let p=await api(path(teacher)+'/previa',fixture.coordinator,'POST',{});
  assert.equal(p.status,200,JSON.stringify(p.data));assert.equal(p.data.contagem.turmas,1);assert.equal(p.data.contagem.inscricoes_turma,1);assert.equal(p.data.contagem.aulas_ministradas,1);assert.equal(p.data.contagem.presenca_aulas,1);assert.equal(p.data.contagem.turmas_auxiliar,1);
  const body=()=>({chave:p.data.chave,confirmacao:p.data.frase,senha:'senha-fixture'});
@@ -957,4 +958,38 @@ test('Coordenador exclui professor inativo e aluno com prévia, senha e históri
  assert.equal((await db.query('SELECT 1 FROM pessoas WHERE id=$1',[fixture.own])).rowCount,1);
  assert.equal((await db.query('SELECT 1 FROM licoes WHERE id=$1',[lesson])).rowCount,1);
  assert.equal((await db.query('SELECT 1 FROM ide_usuario_exclusao_auditoria WHERE alvo_id IN ($1,$2)',[teacher,student])).rowCount,2);
+});
+
+test('Matriz 1 a 4 gerencia subordinados e usa telefone da pessoa vinculada',async()=>{
+ const hash=await bcrypt.hash('senha-fixture',4);
+ const make=(nivel,city,email)=>insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,$2,$3,'Conta hierarquia',$4,$5)",[fixture.d,nivel,city,email,hash]);
+ const p=await make(1,null,'presidente-hierarquia@fixture.invalid');
+ const coord=await make(3,fixture.city,'coordenador-hierarquia@fixture.invalid');
+ const aluno=await make(5,fixture.city,'aluno-hierarquia@fixture.invalid');
+ const outro=await make(5,fixture.city,'aluno-outra-turma@fixture.invalid');
+ const pe=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,telefone) VALUES($1,$2,'Aluno telefone','81999999999')",[fixture.d,fixture.city]);
+ const cur=await insert("INSERT INTO curriculos(denominacao_id,nome) VALUES($1,'Currículo hierarquia')",[fixture.d]);
+ const turma=await insert("INSERT INTO turmas(denominacao_id,cidade_id,curriculo_id,nome,professor_id) VALUES($1,$2,$3,'Turma hierarquia',$4)",[fixture.d,fixture.city,cur,fixture.leader]);
+ await insert("INSERT INTO inscricoes_turma(turma_id,pessoa_id,usuario_aluno_id) VALUES($1,$2,$3)",[turma,pe,aluno]);
+ const list=await api('/usuarios',fixture.leader);
+ assert.equal(list.status,200);assert.equal(list.data.find(x=>x.id===aluno).whatsapp,'81999999999');
+ assert.ok(!list.data.some(x=>x.id===outro||x.id===coord||x.id===fixture.leader));
+ const general=await api('/usuarios/cadastro-geral',fixture.pastor);
+ assert.equal(general.data.find(x=>x.id===aluno).whatsapp,'81999999999');
+ assert.ok(general.data.some(x=>x.id===outro));
+ assert.equal((await api('/usuarios/'+aluno,fixture.leader,'PUT',{nivel:5,nome:'Aluno editado',email:'aluno-hierarquia@fixture.invalid',cidade_id:fixture.city})).status,200);
+ const path=id=>'/usuarios/'+id+'/exclusao';
+ assert.equal((await api(path(outro)+'/previa',fixture.leader,'POST',{})).status,404);
+ assert.equal((await api(path(fixture.pastor)+'/previa',fixture.pastor,'POST',{})).status,400);
+ assert.equal((await api(path(fixture.president)+'/previa',fixture.president,'POST',{})).status,400);
+ for(const [manager,target] of [[fixture.leader,aluno],[fixture.pastor,coord],[fixture.president,p]]){
+  const prev=await api(path(target)+'/previa',manager,'POST',{});
+  assert.equal(prev.status,200,JSON.stringify(prev.data));
+  const done=await api(path(target)+'/executar',manager,'POST',{chave:prev.data.chave,confirmacao:prev.data.frase,senha:'senha-fixture'});
+  assert.equal(done.status,200,JSON.stringify(done.data));
+  assert.equal((await db.query('SELECT 1 FROM usuarios WHERE id=$1',[target])).rowCount,0);
+ }
+ assert.equal((await db.query('SELECT 1 FROM pessoas WHERE id=$1',[pe])).rowCount,1);
+ assert.equal((await db.query('SELECT 1 FROM turmas WHERE id=$1',[turma])).rowCount,1);
+ assert.equal((await db.query('SELECT 1 FROM usuarios WHERE id=$1',[outro])).rowCount,1);
 });

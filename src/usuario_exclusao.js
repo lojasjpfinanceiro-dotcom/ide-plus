@@ -4,15 +4,17 @@ const db=require('./db');
 const bcrypt=require('bcryptjs');
 const {randomUUID}=require('node:crypto');
 const {erro}=require('./acompanhamento');
+const {escopoUsuarios}=require('./usuario_escopo');
 const frase='EXCLUIR DEFINITIVAMENTE';
 const ator=u=>u.delegacao?.presidente_id||u.id;
 async function alvo(c,u,id){
  if(!/^[1-9][0-9]*$/.test(String(id)))throw erro(400,'Conta inválida.');
- if(![1,3].includes(u.nivel)||u.nivel===3&&!u.cidade_id)throw erro(403,'Acesso não autorizado.');
- const x=(await c.query(`SELECT id,nome,nivel,denominacao_id,cidade_id,ativo FROM usuarios
-   WHERE id=$1 AND denominacao_id=$2 AND nivel IN (4,5) AND ($3::bigint IS NULL OR cidade_id=$3) FOR UPDATE`,
-   [id,u.denominacao_id,u.nivel===1?null:u.cidade_id])).rows[0];
+ if(![1,2,3,4].includes(u.nivel)||u.nivel>1&&!u.cidade_id)throw erro(403,'Acesso não autorizado.');
+ if(String(id)===String(u.id)||String(id)===String(ator(u)))throw erro(400,'Não é possível excluir a própria conta em uso.');
+ const e=escopoUsuarios(u,'x');
+ const x=(await c.query(`SELECT x.id,x.nome,x.nivel,x.denominacao_id,x.cidade_id,x.ativo FROM usuarios x WHERE ${e.sql} AND x.id=${e.params.length+1} FOR UPDATE OF x`,[...e.params,id])).rows[0];
  if(!x)throw erro(404,'Usuário não encontrado na sua área de gestão.');
+ if(u.nivel===4&&(await c.query('SELECT 1 FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.usuario_aluno_id=$1 AND t.professor_id<>$2 AND t.co_professor_id IS DISTINCT FROM $2 LIMIT 1',[x.id,u.id])).rowCount)throw erro(409,'Este aluno também possui histórico com outro professor. O coordenador pode realizar a exclusão.');
  return x;
 }
 const T='SELECT id FROM turmas WHERE professor_id=$1';
@@ -32,6 +34,10 @@ const plano=[
  ['visitas','id','usuario_id=$1 AND pessoa_id IN (SELECT id FROM pessoas WHERE denominacao_id=$2 AND cidade_id=$3)'],
  ['pessoa_acompanhamentos','id','usuario_id=$1 AND pessoa_id IN (SELECT id FROM pessoas WHERE denominacao_id=$2 AND cidade_id=$3)'],
  ['turmas_auxiliar','id','co_professor_id=$1 AND professor_id<>$1'],
+ ['cidades_responsaveis','id','responsavel_id=$1'],
+ ['congregacoes_responsaveis','id','responsavel_id=$1 OR dirigente_id=$1'],
+ ['usuarios_subordinados','id','criado_por=$1'],
+ ['ide_congregacao_solicitacoes','id','pastor_id=$1'],
  ['usuarios','id','id=$1'],
 ];
 const params=(where,x)=>where.includes('$3')?[x.id,x.denominacao_id,x.cidade_id]:[x.id];
@@ -44,7 +50,7 @@ async function contar(c,x){
  await verificarVinculos(c,x);
  const out={};
  for(const [nome,chave,where] of plano){
-   const t=nome==='turmas_auxiliar'?'turmas':nome;
+   const t=({turmas_auxiliar:'turmas',cidades_responsaveis:'cidades',congregacoes_responsaveis:'congregacoes',usuarios_subordinados:'usuarios'})[nome]||nome;
    const r=(await c.query(`SELECT count(*)::int AS n,md5(COALESCE(string_agg((${chave})::text,',' ORDER BY (${chave})::text),'')) AS hash FROM ${t} WHERE ${where}`,params(where,x))).rows[0];
    out[nome]=r;
  }

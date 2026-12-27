@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'geo_fields.dart';
 import 'offline_people.dart';
 import 'quick_create.dart';
-import 'users.dart' show UserRequest,userId;
+import 'users.dart' show UserRequest,userId,shareIdeWhatsApp;
 import 'photos.dart';
 
 typedef ReadList = Future<List<Map<String, dynamic>>> Function(String path);
@@ -299,7 +299,7 @@ class _PersonFormState extends State<PersonForm> {
       if(president&&widget.request!=null&&widget.initial==null)quickButton('Cadastrar cidade',saving||loading?null:()=>addLinked('cidade')),
       if (!president && city == null && !loading) const Text('Sua cidade não está configurada.'),
       PhotoEditor(photo:photo,enabled:!saving,onChanged:(v)=>setState(()=>photo=v),onBusy:(v)=>setState(()=>photoBusy=v)),
-      field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), field('email','E-mail (necessário para acesso do aluno)'), field('cpf','CPF'),
+      field('nome','Nome completo *',required:true), field('telefone','Telefone / WhatsApp'), OutlinedButton.icon(onPressed:()=>shareIdeWhatsApp(context,fields['telefone']!.text),icon:const Icon(Icons.chat,color:Colors.green),label:const Text('Enviar link do IDE+ pelo WhatsApp')), field('email','E-mail (necessário para acesso do aluno)'), field('cpf','CPF'),
       OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: birth != null ? const Color(0xFFE5F5E8) : Colors.white), onPressed: saving ? null : () => pick(true), child: Text('Nascimento: ${birth == null ? 'Selecionar' : brDate(birth!)}')),
       OutlinedButton(style: OutlinedButton.styleFrom(backgroundColor: const Color(0xFFE5F5E8)), onPressed: saving ? null : () => pick(false), child: Text('Conversão: ${brDate(conversion)}')),
       const SizedBox(height: 12),
@@ -466,6 +466,7 @@ class _PersonDetailState extends State<PersonDetail> {
             Text('Cidade: ${p['cidade'] ?? '—'}'),
             Text('Congregação: ${p['congregacao'] ?? '—'}'),
             Text('Telefone: ${p['telefone'] ?? '—'}'),
+            OutlinedButton.icon(onPressed:()=>shareIdeWhatsApp(context,p['telefone']),icon:const Icon(Icons.chat,color:Colors.green),label:const Text('Enviar link IDE+ pelo WhatsApp')),
             Text('E-mail: ${p['email'] ?? '—'}'),
             Text('Responsável: ${p['responsavel_nome'] ?? '—'}'),
             Text('Próxima ação: ${p['proxima_acao'] ?? '—'}'),
