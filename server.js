@@ -65,7 +65,29 @@ const abrirFlutter = (req,res) => {
 app.get('/',(req,res)=>{
   res.set('Cache-Control','no-store, must-revalidate');
   if(!versionedPath||!fs.existsSync(flutterIndex))return res.status(503).type('text/plain').send('IDE+ ainda não compilado.');
-  const html=fs.readFileSync(flutterIndex,'utf8').replace('</body>',"<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/ide-offline-worker.js').catch(console.warn);}</script></body>");
+  const setup = `<script>
+(function(){
+  if(!('serviceWorker' in navigator))return;
+  const status=document.createElement('div');
+  status.setAttribute('role','status');
+  status.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:2147483647;background:#fff4df;color:#743b00;padding:8px;text-align:center;font:13px system-ui;pointer-events:none';
+  status.textContent='Preparando abertura offline…';
+  document.body.appendChild(status);
+  navigator.serviceWorker.register('/ide-offline-worker.js',{scope:'/'}).then(reg=>{
+    function check(){
+      if(reg.active && navigator.serviceWorker.controller){
+        const channel=new MessageChannel();
+        channel.port1.onmessage=e=>{if(e.data==='ready'){status.textContent='Abertura offline preparada';status.style.background='#dcfce7';setTimeout(()=>status.remove(),6000);}};
+        reg.active.postMessage('check-shell',[channel.port2]);
+      }
+    }
+    navigator.serviceWorker.addEventListener('controllerchange',check);
+    navigator.serviceWorker.ready.then(check);
+    setTimeout(()=>{if(status.isConnected&&status.textContent!=='Abertura offline preparada')status.textContent='Abertura offline ainda não preparada. Mantenha a conexão.';},30000);
+  }).catch(()=>{status.textContent='Não foi possível preparar abertura offline neste navegador.';});
+})();
+</script>`;
+  const html=fs.readFileSync(flutterIndex,'utf8').replace('</body>',setup+'</body>');
   res.type('html').send(html);
 });
 app.get(['/index.html','/flutter','/flutter/','/flutter/index.html','/antigo','/antigo/','/antigo/index.html','/index-old.html','/nivel4.html','/proto-completo.html','/ide-app'],abrirFlutter);
@@ -75,10 +97,20 @@ app.get('/ide-offline-worker.js',(req,res)=>{
   const walk=(dir)=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(x=>x.isDirectory()?walk(path.join(dir,x.name)):[path.join(dir,x.name)]);
   const urls=walk(flutterDir).map(x=>path.relative(flutterDir,x).split(path.sep).join('/')).filter(x=>!x.endsWith('.map')&&!x.endsWith('index.html')&&!x.endsWith('flutter_service_worker.js')).map(x=>versionedPath+x.split('/').map(encodeURIComponent).join('/'));
   res.type('application/javascript').send(`const CACHE='ide-shell-${buildId}', URLS=${JSON.stringify(urls)};
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(['/',...URLS]);await self.skipWaiting();})()));
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+ const c=await caches.open(CACHE);
+ const shell=await fetch('/',{cache:'reload'});
+ if(!shell.ok)throw Error('shell');
+ await c.put('/',shell);
+ const essential=URLS.filter(u=>!u.endsWith('.txt')&&!u.endsWith('.json')||u.includes('/assets/'));
+ for(let i=0;i<essential.length;i+=6)await Promise.all(essential.slice(i,i+6).map(async u=>{const r=await fetch(u,{cache:'reload'});if(!r.ok)throw Error(u);await c.put(u,r);}));
+ await c.put('/__ide_shell_ready__',new Response('ready'));
+ await self.skipWaiting();
+})()));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('message',e=>{if(e.data==='check-shell'&&e.ports[0])e.waitUntil(caches.open(CACHE).then(async c=>{if(await c.match('/__ide_shell_ready__'))e.ports[0].postMessage('ready');}));});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
-if(e.request.mode==='navigate'&&u.pathname==='/'){e.respondWith(fetch(e.request).catch(async()=>await caches.open(CACHE).then(c=>c.match('/'))||Response.error()));return;}
+if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(async()=>await caches.open(CACHE).then(c=>c.match('/'))||Response.error()));return;}
 if(u.pathname.startsWith('/ide-app/'))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});
 `);
 });
