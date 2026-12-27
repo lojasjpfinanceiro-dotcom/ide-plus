@@ -23,7 +23,7 @@ IdeApi fixtureApi(int level,List<String> calls){
       case '/api/auth/me':
         expect(req.headers['Authorization'],'Bearer fixture-token-$level');
         result={'id':'10','nome':'Usuário de validação','nivel':level,'cidade_id':level==0?null:'20','cidade':'Recife','denominacao':'Igreja fictícia',
-          'trocar_senha':false,'permissoes':level<=1?null:['pessoas.cadastrar','acompanhamento.registrar']};
+          'trocar_senha':false,'permissoes':level<=1?null:['pessoas.cadastrar','acompanhamento.registrar','usuarios.gerenciar']};
       case '/api/fornecedor/resumo':
         expect(level,0);
         result={'clientes_ativos':2,'clientes':3,'a_receber':'12345678.90','vencido':'10.00','recebido_mes':'1000.00'};
@@ -32,7 +32,12 @@ IdeApi fixtureApi(int level,List<String> calls){
         expect(req.url.queryParameters['compacto'],'1');
         result={'funil':{'convertidos':123456789,'discipulados':10,'batizados':5,'afastados':2,'convertidos_mes':1,'batizados_mes':0}};
       case '/api/pessoas':
+      case '/api/usuarios/pessoas-sem-nivel':
         result=[{'id':'101','nome':'Pessoa fictícia','status':'CONVERTIDO','congregacao':'Sede'}];
+      case '/api/usuarios':
+      case '/api/usuarios/cadastro-geral':
+      case '/api/cargos':
+      case '/api/estrutura/cidades':
       case '/api/fornecedor/clientes':
       case '/api/fornecedor/planos':
       case '/api/fornecedor/cobrancas':

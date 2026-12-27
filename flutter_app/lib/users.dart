@@ -39,16 +39,20 @@ bool canPurgeUser(Map<String,dynamic> profile,Map<String,dynamic> u){
   return userId(profile['id'])!=userId(u['id'])&&target>=1&&target<=5&&(manager==1||manager>=2&&manager<=4&&target>manager);
 }
 
+Map<String,dynamic> normalizeUnassigned(Map<String,dynamic> p)=>{...p,'pessoa_id':p['id'],'id':null,'nivel':null,'sem_nivel':true,'ativo':null};
+
 class UsersPage extends StatefulWidget {
-  const UsersPage({super.key,required this.read,required this.request,required this.profile});
+  const UsersPage({super.key,required this.read,required this.request,required this.profile,this.onPastoral,this.onNewPerson,this.onEditPerson});
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
+  final VoidCallback? onPastoral,onNewPerson;
+  final Future<bool> Function(String)? onEditPerson;
   @override
   State<UsersPage> createState() => _UsersPageState();
 }
 class _UsersPageState extends State<UsersPage> {
-  List<Map<String,dynamic>> users = [], cities = [], cargos = [];
+  List<Map<String,dynamic>> users = [], cities = [], cargos = [], unassigned=[];
   final search = TextEditingController();
   bool loading = true;
   String? error;
@@ -63,9 +67,9 @@ class _UsersPageState extends State<UsersPage> {
   Future<void> reload() async {
     setState(() { loading = true; error = null; });
     try {
-      final data = await Future.wait([widget.read('/usuarios'),level==4?Future.value(<Map<String,dynamic>>[]):widget.read('/cargos'),widget.read('/estrutura/cidades')]);
+      final data = await Future.wait([widget.read('/usuarios'),level==4?Future.value(<Map<String,dynamic>>[]):widget.read('/cargos'),widget.read('/estrutura/cidades'),widget.onPastoral==null?Future.value(<Map<String,dynamic>>[]):widget.read('/usuarios/pessoas-sem-nivel')]);
       if (!mounted) return;
-      setState(() { users = data[0]; cargos = data[1]; cities = data[2]; });
+      setState(() { users = data[0]; cargos = data[1]; cities = data[2]; unassigned=data[3].map((p)=>normalizeUnassigned(p)).toList(); });
     } catch(e) { if(mounted) setState(() { error = e.toString(); }); }
     finally { if(mounted) setState(() { loading = false; }); }
   }
@@ -91,6 +95,11 @@ class _UsersPageState extends State<UsersPage> {
     await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => IndividualPermissions(user:u,request:widget.request));
   }
   Future<void> accountAction(String action,Map<String,dynamic> u)async{
+    if(action=='define'){
+      final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>DefinePersonAccessDialog(personId:u['pessoa_id'].toString(),request:widget.request,read:widget.read,profile:widget.profile));
+      if(mounted&&done==true)await reload();return;
+    }
+    if(action=='personEdit'&&widget.onEditPerson!=null){if(await widget.onEditPerson!(u['pessoa_id'].toString())&&mounted)await reload();return;}
     if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u),denominacaoId:widget.profile['denominacao_id']);return;}
     if(action=='edit'){await openForm(u);return;}
     if(action=='permissions'){await openPermissions(u);return;}
@@ -108,14 +117,15 @@ class _UsersPageState extends State<UsersPage> {
   @override
   Widget build(BuildContext context) {
     final q = search.text.trim().toLowerCase();
-    final results = users.where((u) => (filterLevel == null || userLevel(u['nivel']) == filterLevel) &&
+    final results = [...users,...unassigned].where((u) => (filterLevel == null || userLevel(u['nivel']) == filterLevel) &&
       [u['nome'],u['cidade'],u['cargo'],u['telefone'],u['cpf'],u['cpf_mascarado'],u['email']].any((v) => v != null && v.toString().toLowerCase().contains(q))).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-        Text(level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
-        if(canManage && level<4) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(level==3?'Cadastrar professor':'Novo usuário')),
+        Text(widget.onPastoral!=null?'Cadastro de pessoas':level == 1 ? 'Todos os usuários' : level == 4 ? 'Meus alunos' : level == 3 ? 'Professores e alunos' : 'Usuários e equipes',style:Theme.of(context).textTheme.headlineSmall),
+        if(canManage && level<4) FilledButton.icon(onPressed:loading || error != null ? null : choosePerson,icon:const Icon(Icons.person_add_alt),label:Text(widget.onPastoral!=null?'Cadastrar com nível de acesso':level==3?'Cadastrar professor':'Novo usuário')),
       ]),
-      if(canManage)OutlinedButton.icon(onPressed:loading?null:()async{
+      if(widget.onNewPerson!=null||widget.onPastoral!=null)Wrap(spacing:8,children:[if(widget.onNewPerson!=null)OutlinedButton.icon(onPressed:widget.onNewPerson,icon:const Icon(Icons.person_add),label:const Text('Novo convertido sem nível')),if(widget.onPastoral!=null)OutlinedButton.icon(onPressed:widget.onPastoral,icon:const Icon(Icons.favorite_outline),label:const Text('Acompanhamento pastoral'))]),
+      if(canManage&&widget.onPastoral==null)OutlinedButton.icon(onPressed:loading?null:()async{
         final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>UnassignedPeopleDialog(read:widget.read,request:widget.request,profile:widget.profile));
         if(mounted&&saved==true)await reload();
       },icon:const Icon(Icons.person_add_alt_1,color:Colors.green),label:const Text('Pessoas sem nível • Definir acesso')),
@@ -126,7 +136,7 @@ class _UsersPageState extends State<UsersPage> {
           ChoiceChip(label:const Text('Lista de cartões'),selected:!geral,onSelected:(_)=>setState(()=>geral=false)),
         ]),
       ],
-      if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload) else ...[
+      if((level==1 && geral)||level==2) DenominationDirectory(read:widget.read, request:widget.request, profile:widget.profile, managed:users, onEdit:openForm, onPermissions:openPermissions, onChanged:reload,includePeople:widget.onPastoral!=null,onEditPerson:widget.onEditPerson) else ...[
       const SizedBox(height:12),
       Text(level==4?'Gerencie os alunos vinculados às suas turmas.':level==3?'Gerencie os professores e alunos da sua cidade.':level==2?'Gerencie os níveis 3 a 5 da sua cidade.':'Gerencie os níveis 1 a 5 da denominação.'),
       const SizedBox(height:16),
@@ -134,6 +144,7 @@ class _UsersPageState extends State<UsersPage> {
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         ChoiceChip(label:const Text('Todos'),selected:filterLevel == null,onSelected:(_) => setState(() { filterLevel = null; })),
+        if(widget.onPastoral!=null)ChoiceChip(label:const Text('Sem nível / sem acesso'),selected:filterLevel == -1,onSelected:(_)=>setState(()=>filterLevel=-1)),
         for(final n in [1,2,3,4,5].where((n) => level == 1 || n>level))
           ChoiceChip(label:Text(level==3 && n==4 ? 'Professores · Nível 4' : level==3 && n==5 ? 'Alunos · Nível 5' : userRoles[n]),selected:filterLevel == n,onSelected:(_) => setState(() { filterLevel = n; })),
       ]),
@@ -146,19 +157,20 @@ class _UsersPageState extends State<UsersPage> {
         if(results.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.'))),
         ...results.map((u) {
           final n = userLevel(u['nivel']);
+          final sem=u['sem_nivel']==true;
           final editable=canManage && u['gerenciavel']!=false;
           return Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
             leading:PhotoAvatar(photo:u['foto'],fallback:u['ativo'] == false ? Icons.person_off_outlined : Icons.person_outline),
             title:Text(u['nome']?.toString() ?? 'Usuário'),
-            subtitle:Text([if(n >= 1 && n <= 5) userRoles[n],if(!editable) 'Consulta',u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
-            trailing:editable ? PopupMenuButton<String>(tooltip:'Ações do usuário',icon:const Icon(Icons.more_vert,color:Colors.blue),onSelected:(action)=>accountAction(action,u),itemBuilder:(_)=>[
+            subtitle:Text([if(sem) 'Sem nível / sem acesso',if(n >= 1 && n <= 5) userRoles[n],if(!editable) 'Consulta',u['cargo'],u['cidade'],if(u['ativo'] == false) 'Inativo',if(u['trocar_senha'] == true) 'Senha provisória',u['cpf_mascarado'] ?? u['email']].where((x) => x != null && x.toString().isNotEmpty).join(' · ')),
+            trailing:sem?PopupMenuButton<String>(tooltip:'Ações da pessoa',icon:const Icon(Icons.more_vert,color:Colors.blue),onSelected:(action)=>accountAction(action,u),itemBuilder:(_)=>[const PopupMenuItem(value:'define',child:Text('Definir nível e acesso')),if(widget.onEditPerson!=null)const PopupMenuItem(value:'personEdit',child:Text('Alterar pessoa')),const PopupMenuItem(value:'share',child:Text('Enviar link IDE+ pelo WhatsApp'))]):editable ? PopupMenuButton<String>(tooltip:'Ações do usuário',icon:const Icon(Icons.more_vert,color:Colors.blue),onSelected:(action)=>accountAction(action,u),itemBuilder:(_)=>[
               const PopupMenuItem(value:'edit',child:Text('Alterar dados / reativar')),
               if(n>1&&n<5&&userId(u['id'])!=userId(widget.profile['id']))const PopupMenuItem(value:'permissions',child:Text('Alterar permissões')),
               if(u['ativo']==true&&userId(u['id'])!=userId(widget.profile['id']))const PopupMenuItem(value:'deactivate',child:Text('Desativar acesso')),
               const PopupMenuItem(value:'share',child:Text('Enviar link IDE+ pelo WhatsApp')),
               if(canPurgeUser(widget.profile,u))const PopupMenuItem(value:'purge',child:Text('Excluir definitivamente',style:TextStyle(color:Colors.red))),
             ]) : null,
-            onTap:editable ? () => openForm(u) : null,
+            onTap:sem?()=>accountAction('define',u):editable ? () => openForm(u) : null,
           )));
         }),
       ],
@@ -476,13 +488,15 @@ class _IndividualPermissionsState extends State<IndividualPermissions>{
 }
 
 class DenominationDirectory extends StatefulWidget {
-  const DenominationDirectory({super.key,required this.read,this.request,this.profile=const {},this.managed=const [],this.onEdit,this.onPermissions,this.onChanged});
+  const DenominationDirectory({super.key,required this.read,this.request,this.profile=const {},this.managed=const [],this.onEdit,this.onPermissions,this.onChanged,this.includePeople=false,this.onEditPerson});
   final UserList read;
   final UserRequest? request;
   final Map<String,dynamic> profile;
   final List<Map<String,dynamic>> managed;
   final Future<void> Function(Map<String,dynamic>)? onEdit,onPermissions;
   final Future<void> Function()? onChanged;
+  final bool includePeople;
+  final Future<bool> Function(String)? onEditPerson;
   @override
   State<DenominationDirectory> createState()=>_DenominationDirectoryState();
 }
@@ -503,11 +517,12 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   void dispose(){search.dispose();horizontal.dispose();super.dispose();}
   Future<void> load()async{
     setState((){loading=true;error=null;});
-    try{final data=await widget.read('/usuarios/cadastro-geral');if(mounted)setState(()=>rows=data);}
+    try{final data=await widget.read('/usuarios/cadastro-geral');final pessoas=widget.includePeople?await widget.read('/usuarios/pessoas-sem-nivel'):<Map<String,dynamic>>[];if(mounted)setState(()=>rows=[...data,...pessoas.map(normalizeUnassigned)]);}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>loading=false);}
   }
   String value(Map<String,dynamic> u,String k){
+    if(u['sem_nivel']==true){if(k=='nivel')return 'Sem nível';if(k=='ativo')return 'Sem acesso';if(k=='id')return 'Pessoa #${u['pessoa_id']}';}
     final v=u[k];if(v==null)return k=='cidade'?'Sem cidade':k=='cpf'&&u['tem_cpf']==true?(u['cpf_mascarado']?.toString()??'Protegido'):'';
     if(k=='cpf'){final digits=v.toString().replaceAll(RegExp(r'\D'),'');if(digits.length==11)return '${digits.substring(0,3)}.${digits.substring(3,6)}.${digits.substring(6,9)}-${digits.substring(9)}';}
     if(k=='nivel'){final n=userLevel(v);return n==5?'5 — Aluno':n>=0&&n<userRoles.length?'$n — ${userRoles[n]}':v.toString();}
@@ -545,6 +560,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     return SizedBox(width:180,child:DropdownButtonFormField<String>(key:ValueKey('$k-$selected'),initialValue:options.contains(selected)?selected:'',isExpanded:true,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('Todos')),for(final s in options)DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))],onChanged:(v)=>setState(()=>filters[k]=v??'')));
   }
   Map<String,dynamic>? managedUser(Map<String,dynamic> u){
+    if(u['sem_nivel']==true)return null;
     if(userLevel(widget.profile['nivel'])==1 && u['gerenciavel']==true)return u;
     for(final m in widget.managed){if(userId(m['id'])==userId(u['id']))return m;}
     return null;
@@ -553,6 +569,8 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   bool changing=false;
   Future<void> runAction(String action,Map<String,dynamic> u) async {
     if(action=='view'){ficha(u);return;}
+    if(action=='define'&&widget.request!=null){final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>DefinePersonAccessDialog(personId:u['pessoa_id'].toString(),request:widget.request!,read:widget.read,profile:widget.profile));if(mounted&&done==true){await widget.onChanged?.call();if(mounted)await load();}return;}
+    if(action=='personEdit'&&widget.onEditPerson!=null){if(await widget.onEditPerson!(u['pessoa_id'].toString())&&mounted)await load();return;}
     if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u),denominacaoId:widget.profile['denominacao_id']);return;}
     final m=managedUser(u);
     if(m==null||changing)return;
@@ -581,6 +599,12 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     finally{if(mounted)setState(()=>changing=false);}
   }
   List<PopupMenuEntry<String>> actionItems(Map<String,dynamic> u,{bool includeView=true}){
+    if(u['sem_nivel']==true)return [
+      if(includeView)const PopupMenuItem(value:'view',child:Text('Visualizar pessoa')),
+      const PopupMenuItem(value:'define',child:Text('Definir nível e acesso')),
+      if(widget.onEditPerson!=null)const PopupMenuItem(value:'personEdit',child:Text('Alterar pessoa')),
+      const PopupMenuItem(value:'share',child:Text('Enviar link IDE+ pelo WhatsApp')),
+    ];
     final allowed=managedUser(u)!=null;
     final other=!ownAccount(u);
     final canDisable=allowed&&other&&u['ativo']==true&&widget.request!=null;
@@ -608,20 +632,22 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
     final result=filtered..sort(compareRows);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:12),
-      Text(userLevel(widget.profile['nivel'])==2?'Cadastro geral da gestão local':'Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
+      Text(widget.includePeople?'Pessoas • Cadastro geral':userLevel(widget.profile['nivel'])==2?'Cadastro geral da gestão local':'Cadastro geral da denominação',style:Theme.of(context).textTheme.titleLarge),
       Text(userLevel(widget.profile['nivel'])==2?'Usuários dos níveis 3 a 5 da sua cidade.':'Todos os usuários dos níveis 1 a 5, de todas as cidades desta denominação, inclusive inativos e sem cidade definida.'),
       const SizedBox(height:12),
       if(userLevel(widget.profile['nivel'])==1&&!loading&&error==null)...[
         Card(color:const Color(0xFFE3ECF7),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text('${rows.length} usuários cadastrados',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:19,color:Color(0xFF175DA8))),
+          Text(widget.includePeople?'${rows.length} pessoas cadastradas':'${rows.length} usuários cadastrados',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:19,color:Color(0xFF175DA8))),
           Wrap(spacing:8,runSpacing:4,children:[
             Text('${rows.where((u)=>u['ativo']==true).length} ativos',style:const TextStyle(color:Color(0xFF176B42),fontWeight:FontWeight.bold)),
-            Text('${rows.where((u)=>u['ativo']!=true).length} inativos',style:const TextStyle(color:Color(0xFFB42318))),
+            Text('${rows.where((u)=>u['ativo']==false).length} inativos',style:const TextStyle(color:Color(0xFFB42318))),
+            if(widget.includePeople)Text('${rows.where((u)=>u['sem_nivel']==true).length} sem nível / sem acesso'),
             Text('${rows.where((u)=>u['trocar_senha']==true).length} com senha provisória',style:const TextStyle(color:Color(0xFF9A4C08))),
           ]),
         ]))),
         Wrap(spacing:5,runSpacing:4,children:[
           ChoiceChip(label:const Text('Todos os níveis'),selected:(filters['nivel']??'').isEmpty,onSelected:(_)=>setState(()=>filters.remove('nivel'))),
+          if(widget.includePeople)ChoiceChip(label:Text('Sem nível · ${rows.where((u)=>u['sem_nivel']==true).length}'),selected:filters['nivel']=='Sem nível',onSelected:(_)=>setState(()=>filters['nivel']='Sem nível')),
           for(final n in [1,2,3,4,5]) ChoiceChip(label:Text('Nível $n · ${rows.where((u)=>userLevel(u['nivel'])==n).length}'),selected:filters['nivel']=='$n — ${userRoles[n]}',onSelected:(_)=>setState(()=>filters['nivel']='$n — ${userRoles[n]}')),
         ]),
         const SizedBox(height:12),
@@ -629,7 +655,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Pesquisar usuário',prefixIcon:Icon(Icons.search))),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
-        for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,k=='nivel'&&userLevel(widget.profile['nivel'])==1?[for(final n in [1,2,3,4,5])'$n — ${userRoles[n]}']:(rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort())),
+        for(final k in ['nivel','cargo','pais','estado','cidade','ativo']) filter(k,labels[k]!,k=='nivel'&&userLevel(widget.profile['nivel'])==1?[if(widget.includePeople)'Sem nível',for(final n in [1,2,3,4,5])'$n — ${userRoles[n]}']:(rows.map((u)=>value(u,k)).where((s)=>s.isNotEmpty).toSet().toList()..sort())),
         filter('cpf_status','CPF',['Com CPF','Sem CPF']),
         filter('aniv','Aniversariantes',['Hoje','Próximos 7 dias','Mês']),
         TextButton(onPressed:(){setState((){filters.clear();search.clear();});},child:const Text('Limpar filtros')),
@@ -639,7 +665,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       if(!loading&&error==null)...[
         const SizedBox(height:12),
-        Text('${result.length} de ${rows.length} usuários · ${result.where((u)=>u['ativo']==true).length} ativos · ${result.map((u)=>u['cidade_id']).where((x)=>x!=null).toSet().length} cidades'),
+        Text('${result.length} de ${rows.length} ${widget.includePeople?'pessoas':'usuários'} · ${result.where((u)=>u['ativo']==true).length} ativos · ${result.map((u)=>u['cidade_id']).where((x)=>x!=null).toSet().length} cidades'),
         if(result.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nenhum usuário encontrado.')),
         Text('CPF: ${result.where(hasCpf).length} informado(s) · ${result.where((u)=>!hasCpf(u)).length} não informado(s)',style:const TextStyle(fontWeight:FontWeight.w600)),
         const SizedBox(height:6),
@@ -749,7 +775,7 @@ class _UnassignedPeopleDialogState extends State<UnassignedPeopleDialog>{
    if(!loading&&rows.isEmpty)const Text('Nenhuma pessoa sem nível nesta área.'),
    for(final p in rows.where((x)=>'${x['nome']} ${x['cidade']}'.toLowerCase().contains(query)))ListTile(title:Text(p['nome']?.toString()??'Pessoa'),subtitle:Text(p['cidade']?.toString()??''),trailing:const Icon(Icons.person_add_alt_1),onTap:()async{
     final done=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>DefinePersonAccessDialog(personId:p['id'].toString(),request:widget.request,read:widget.read,profile:widget.profile));
-    if(mounted&&done==true)Navigator.pop(context,true);
+    if(context.mounted&&done==true)Navigator.pop(context,true);
    }),
   ]))),
  ])),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Fechar'))]);
@@ -779,11 +805,11 @@ class _DefinePersonAccessDialogState extends State<DefinePersonAccessDialog>{
  Future<void> load()async{
   try{
    final r=await widget.request(path,'GET',null),c=manager<=3?await widget.read('/cargos'):<Map<String,dynamic>>[];
-   if(mounted)setState((){
+   if(mounted){setState((){
     person=r;cargos=c;
     final current=userLevel(r['nivel']);if(levels.contains(current))level=current;
     cargo=userId(r['cargo_id']);
-   });
+   });}
   }catch(e){if(mounted)setState(()=>error=e.toString());}
   finally{if(mounted)setState(()=>busy=false);}
  }

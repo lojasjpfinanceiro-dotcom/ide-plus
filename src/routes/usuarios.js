@@ -223,7 +223,7 @@ function escopoPessoaAcesso(u){
 router.get('/pessoas-sem-nivel',async(req,res)=>{
  const eu=req.usuario;if(!podeGerenciar(eu))throw falha(403,'Sem permissão.');
  const e=escopoPessoaAcesso(eu);
- res.json((await db.query(`SELECT p.id,p.nome,p.status,p.telefone,p.email, c.nome AS cidade
+ res.json((await db.query(`SELECT p.id,p.nome,p.status,p.telefone,p.email,p.foto,p.cpf,p.nascimento::text AS nascimento,p.bairro,p.endereco,p.numero,c.nome AS cidade,c.estado,c.pais
  FROM pessoas p JOIN cidades c ON c.id=p.cidade_id WHERE ${e.sql} AND p.usuario_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND (x.cpf IS NOT NULL AND x.cpf=regexp_replace(p.cpf,'[^0-9]','','g') OR EXISTS(SELECT 1 FROM inscricoes_turma i WHERE i.pessoa_id=p.id AND i.usuario_aluno_id=x.id)))
  ORDER BY p.nome,p.id`,e.params)).rows);
