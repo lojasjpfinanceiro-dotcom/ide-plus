@@ -1045,3 +1045,54 @@ test('Cadastro geral presidencial retorna exatamente todos os usuários da denom
  assert.equal(b.data.find(x=>x.id===ids[4]).ativo,false);
  assert.ok(!b.data.some(x=>x.id===fixture.external));
 });
+
+test('Identidades iguais em denominações distintas não vazam nem geram conflito; login exige código quando ambíguo',async()=>{
+ const outside=(await db.query('SELECT denominacao_id,cidade_id FROM usuarios WHERE id=$1',[fixture.external])).rows[0];
+ const hashA=await bcrypt.hash('senha-conta-a',4),hashB=await bcrypt.hash('senha-conta-b',4);
+ const cpf='11144477735',email='mesmo-login@fixture.invalid';
+ const a=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,1,$2,'Presidente A','pres-a-isolado@fixture.invalid',$3)",[fixture.d,fixture.city,hashA]);
+ const b=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,cpf,senha_hash) VALUES($1,1,$2,'Presidente B',$3,$4,$5)",[outside.denominacao_id,outside.cidade_id,email,cpf,hashB]);
+ const busca=await api('/usuarios/localizar-cpf',a,'POST',{cpf});
+ assert.equal(busca.status,200);assert.deepEqual(busca.data,{encontrado:false,indisponivel:false});
+ const p=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,cpf) VALUES($1,$2,'Pessoa A isolada',$3)",[fixture.d,fixture.city,cpf]);
+ const existentes=await api('/usuarios/pessoas-existentes?busca=Pessoa A isolada',a);
+ assert.equal(existentes.data.find(x=>x.id===p).tem_usuario,false);
+ const detalhe=await api('/usuarios/pessoas-existentes/'+p,a);
+ assert.equal(detalhe.data.tem_usuario,undefined);
+ // CPF da pessoa acima não deve ser apropriado por outra conta. O CPF será informado ao perfil antes de criar outra pessoa.
+ await db.query('DELETE FROM pessoas WHERE id=$1',[p]);
+ assert.equal((await api('/auth/me',a,'PUT',{email,cpf,senha_atual:'senha-conta-a'})).status,200);
+ assert.equal((await api('/auth/me',b)).data.email,email);
+ const c=await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,senha_hash) VALUES($1,1,$2,'Presidente C','pres-c-isolado@fixture.invalid',$3)",[fixture.d,fixture.city,hashA]);
+ assert.equal((await api('/auth/me',c,'PUT',{email,senha_atual:'senha-conta-a'})).status,409);
+ assert.equal((await api('/auth/me',c,'PUT',{cpf,senha_atual:'senha-conta-a'})).status,409);
+ assert.equal((await api('/auth/login',null,'POST',{login:email,senha:'senha-conta-a'})).status,401);
+ assert.equal((await api('/auth/login',null,'POST',{login:cpf,senha:'senha-conta-b'})).status,401);
+ for(const [den,senha,id] of [[fixture.d,'senha-conta-a',a],[outside.denominacao_id,'senha-conta-b',b]]){
+   const login=await api('/auth/login',null,'POST',{login:email,senha,denominacao_id:den});
+   assert.equal(login.status,200,JSON.stringify(login.data));
+   const me=await apiToken('/auth/me',login.data.token);
+   assert.equal(me.data.id,id);assert.equal(me.data.denominacao_id,den);
+   const rows=await apiToken('/usuarios/cadastro-geral',login.data.token);
+   assert.ok(rows.data.some(u=>u.id===id));assert.ok(!rows.data.some(u=>u.id===(id===a?b:a)));
+ }
+ assert.equal((await api('/auth/login',null,'POST',{login:email,senha:'senha-conta-b',denominacao_id:fixture.d})).status,401);
+ // A migração deve poder ser reaplicada mesmo depois de criar identificadores repetidos entre denominações.
+ await db.query(fs.readFileSync('db/schema.sql','utf8'));
+ assert.equal((await api('/auth/me',a,'PUT',{email:'',senha_atual:'senha-conta-a'})).status,200);
+ assert.equal((await api('/auth/me',a)).data.email,null);
+ assert.equal((await api('/auth/me',b)).data.email,email);
+ assert.equal((await api('/auth/login',null,'POST',{login:cpf,senha:'senha-conta-a',denominacao_id:fixture.d})).status,200);
+ assert.equal((await api('/auth/me',c,'PUT',{email:'',senha_atual:'senha-conta-a'})).status,400);
+ // O convite de aluno também ignora dados de outras denominações.
+ const cpfAluno='39053344705',emailAluno='mesmo-aluno@fixture.invalid';
+ await insert("INSERT INTO usuarios(denominacao_id,nivel,cidade_id,nome,email,cpf,senha_hash) VALUES($1,5,$2,'Aluno externo',$3,$4,$5)",[outside.denominacao_id,outside.cidade_id,emailAluno,cpfAluno,hashB]);
+ const pessoa=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,nome,cpf,email) VALUES($1,$2,'Aluno local',$3,$4)",[fixture.d,fixture.city,cpfAluno,emailAluno]);
+ const cur=await insert("INSERT INTO curriculos(denominacao_id,nome) VALUES($1,'Isolamento convite')",[fixture.d]);
+ const turma=await insert("INSERT INTO turmas(denominacao_id,cidade_id,curriculo_id,nome,professor_id) VALUES($1,$2,$3,'Turma isolada',$4)",[fixture.d,fixture.city,cur,fixture.leader]);
+ const ins=await insert("INSERT INTO inscricoes_turma(turma_id,pessoa_id) VALUES($1,$2)",[turma,pessoa]);
+ const convite=await api('/nivel4/alunos/'+ins+'/acesso',fixture.leader,'POST',{});
+ assert.equal(convite.status,201,JSON.stringify(convite.data));assert.ok(convite.data.codigo);
+ const conta=(await db.query('SELECT u.denominacao_id,u.email,u.cpf FROM usuarios u JOIN inscricoes_turma i ON i.usuario_aluno_id=u.id WHERE i.id=$1',[ins])).rows[0];
+ assert.equal(conta.denominacao_id,fixture.d);assert.equal(conta.email,emailAluno);assert.equal(conta.cpf,cpfAluno);
+});

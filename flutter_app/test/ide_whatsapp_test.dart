@@ -9,6 +9,7 @@ void main(){
    expect(uri.queryParameters['text'],contains('https://ide-plus.onrender.com/'));
    expect(ideWhatsAppLink('+351 912 345 678')?.path,'/351912345678');
    expect(ideWhatsAppLink('9999'),isNull);
+   expect(ideWhatsAppLink('81999999999',denominacaoId:42)?.queryParameters['text'],contains('https://ide-plus.onrender.com/?denominacao=42'));
    expect(ideWhatsAppNumber('5581999999999'),'5581999999999');
  });
 }

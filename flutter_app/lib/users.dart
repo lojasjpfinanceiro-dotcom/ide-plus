@@ -20,13 +20,15 @@ String? ideWhatsAppNumber(dynamic raw){
   if((digits.length==12||digits.length==13)&&digits.startsWith('55'))return digits;
   return null;
 }
-Uri? ideWhatsAppLink(dynamic phone){
+Uri? ideWhatsAppLink(dynamic phone,{dynamic denominacaoId}){
   final n=ideWhatsAppNumber(phone);
   if(n==null)return null;
-  return Uri.https('wa.me','/$n',{'text':'Olá! Acesse o IDE+ • Fazendo discípulos em todo lugar: https://ide-plus.onrender.com/'});
+  final code=denominacaoId?.toString()??'';
+  final link=Uri.https('ide-plus.onrender.com','/',RegExp(r'^[1-9][0-9]*$').hasMatch(code)?{'denominacao':code}:null);
+  return Uri.https('wa.me','/$n',{'text':'Olá! Acesse o IDE+ • Fazendo discípulos em todo lugar: $link'});
 }
-Future<void> shareIdeWhatsApp(BuildContext context,dynamic phone)async{
-  final uri=ideWhatsAppLink(phone);
+Future<void> shareIdeWhatsApp(BuildContext context,dynamic phone,{dynamic denominacaoId})async{
+  final uri=ideWhatsAppLink(phone,denominacaoId:denominacaoId);
   if(uri==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Informe um telefone válido com DDD ou código do país.')));return;}
   try{if(!await launchUrl(uri,mode:LaunchMode.externalApplication,webOnlyWindowName:'_blank'))throw Exception('Não foi possível abrir o WhatsApp.');}
   catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
@@ -89,7 +91,7 @@ class _UsersPageState extends State<UsersPage> {
     await showDialog<bool>(context:context,barrierDismissible:false,builder:(_) => IndividualPermissions(user:u,request:widget.request));
   }
   Future<void> accountAction(String action,Map<String,dynamic> u)async{
-    if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u));return;}
+    if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u),denominacaoId:widget.profile['denominacao_id']);return;}
     if(action=='edit'){await openForm(u);return;}
     if(action=='permissions'){await openPermissions(u);return;}
     if(action=='purge'){
@@ -359,12 +361,12 @@ class _UserFormState extends State<UserForm> {
       CheckboxListTile(contentPadding:EdgeInsets.zero,value:outside,onChanged:saving || checking ? null : (v) => setState(() { outside = v ?? false; }),title:const Text('Mora fora do Brasil')),
       field('email','E-mail',validate:(v){
         final s=(v??'').trim();
-        if((selectedLevel==1||outside)&&s.isEmpty)return 'Informe o e-mail.';
+        if(s.isEmpty&&fields['cpf']!.text.trim().isEmpty&&account['tem_cpf']!=true)return 'Informe CPF ou e-mail para o login.';
         if(s.isNotEmpty&&!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(s))return 'Informe um e-mail válido.';
         return null;
       }),
       field('telefone','Telefone / WhatsApp'),
-      OutlinedButton.icon(onPressed:()=>shareIdeWhatsApp(context,fields['telefone']!.text.trim().isNotEmpty?fields['telefone']!.text:userWhatsApp(account)),icon:const Icon(Icons.chat,color:Colors.green),label:const Text('Enviar link do IDE+ pelo WhatsApp')),
+      OutlinedButton.icon(onPressed:()=>shareIdeWhatsApp(context,fields['telefone']!.text.trim().isNotEmpty?fields['telefone']!.text:userWhatsApp(account),denominacaoId:widget.profile['denominacao_id']),icon:const Icon(Icons.chat,color:Colors.green),label:const Text('Enviar link do IDE+ pelo WhatsApp')),
       Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(
         controller:fields['nascimento'],readOnly:true,enabled:!saving&&!checking,
         decoration:InputDecoration(labelText:'Nascimento (AAAA-MM-DD)',suffixIcon:IconButton(
@@ -543,7 +545,7 @@ class _DenominationDirectoryState extends State<DenominationDirectory>{
   bool changing=false;
   Future<void> runAction(String action,Map<String,dynamic> u) async {
     if(action=='view'){ficha(u);return;}
-    if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u));return;}
+    if(action=='share'){await shareIdeWhatsApp(context,userWhatsApp(u),denominacaoId:widget.profile['denominacao_id']);return;}
     final m=managedUser(u);
     if(m==null||changing)return;
     if(action=='purge'&&widget.request!=null){

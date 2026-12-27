@@ -259,7 +259,7 @@ router.post('/alunos/:alunoId/acesso',async(req,res)=>{
     const celularValido=/^[1-9][1-9]9\d{8}$/.test(telefone);
     if(!emailValido&&!celularValido)throw erro(400,'Informe celular válido com DDD ou e-mail válido no cadastro do aluno.');
     const emailConta=emailValido?email:`aluno-${cpf}@acesso.ide.invalid`;
-    const contas=(await client.query(`SELECT id,nivel,denominacao_id,cidade_id,ativo,email,cpf FROM usuarios WHERE regexp_replace(COALESCE(cpf,''),'[^0-9]','','g')=$1 OR lower(trim(email))=$2 ORDER BY id FOR UPDATE`,[cpf,emailConta])).rows;
+    const contas=(await client.query(`SELECT id,nivel,denominacao_id,cidade_id,ativo,email,cpf FROM usuarios WHERE denominacao_id=$3 AND (regexp_replace(COALESCE(cpf,''),'[^0-9]','','g')=$1 OR lower(trim(email))=$2) ORDER BY id FOR UPDATE`,[cpf,emailConta,u.denominacao_id])).rows;
     if(contas.length>1)throw erro(409,'CPF e e-mail pertencem a contas diferentes. Procure a administração.');
     let conta=contas[0];
     if(conta&&limparCpf(conta.cpf)!==cpf)throw erro(409,'E-mail vinculado a outro CPF. Corrija o cadastro do aluno.');

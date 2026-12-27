@@ -86,7 +86,7 @@ async function validar(req, dados, atual) {
   dados.email = String(dados.email || '').trim().toLowerCase() || null;
   if (dados.cpf && dados.cpf!==atual?.cpf && !cpfValido(dados.cpf)) return 'CPF inválido. Confira os números.';
   if (nivel >= 2 && nivel<=4 && !dados.fora_do_brasil && !dados.cpf && !(atual && atual.email && dados.email)) return 'Informe o CPF: é com ele que a pessoa entra no sistema.';
-  if ((nivel === 1 || dados.fora_do_brasil) && !dados.email) return nivel === 1 ? 'Informe o e-mail do Pastor Presidente.' : 'Quem mora fora do Brasil entra com e-mail. Informe o e-mail.';
+  if (!dados.email && !dados.cpf) return 'Mantenha um CPF válido ou e-mail para acessar o IDE+.';
   if (dados.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(dados.email)) return 'E-mail inválido.';
 
   if (!atual && String(dados.senha || '').length < 6) return 'A senha provisória precisa ter ao menos 6 caracteres.';
@@ -108,7 +108,7 @@ async function validar(req, dados, atual) {
 
 function duplicado(e, res) {
   if (e.code !== '23505') throw e;
-  return res.status(409).json({ erro: /cpf/.test(e.constraint || '') ? 'Este CPF já está cadastrado.' : 'Este e-mail já está em uso.' });
+  return res.status(409).json({ erro: /cpf/.test(e.constraint || '') ? 'Este CPF já está cadastrado nesta denominação.' : 'Este e-mail já está em uso nesta denominação.' });
 }
 
 // Busca de pessoas para aproveitar cadastro, restrita à área do gestor.
@@ -120,7 +120,7 @@ router.get('/pessoas-existentes', exigirNivel(1,2,3), async (req, res) => {
   const digitos = busca.replace(/\D/g, '');
   const { rows } = await db.query(
     `SELECT p.id, p.nome, p.cidade_id, c.nome AS cidade, p.telefone, p.status,
-       EXISTS (SELECT 1 FROM usuarios x WHERE x.cpf = NULLIF(regexp_replace(p.cpf, '[^0-9]', '', 'g'), '')) AS tem_usuario
+       EXISTS (SELECT 1 FROM usuarios x WHERE x.denominacao_id=p.denominacao_id AND x.cpf = NULLIF(regexp_replace(p.cpf, '[^0-9]', '', 'g'), '')) AS tem_usuario
      FROM pessoas p LEFT JOIN cidades c ON c.id = p.cidade_id
      WHERE p.denominacao_id = $1 AND ($2::bigint IS NULL OR p.cidade_id = $2)
        AND ($3 = '' OR p.nome ILIKE '%' || $3 || '%' OR
@@ -140,7 +140,7 @@ router.get('/pessoas-existentes/:id', exigirNivel(1,2,3), async (req, res) => {
   if (!p) return res.status(404).json({ erro: 'Pessoa não encontrada.' });
   const cpf = limparCpf(p.cpf);
   if (cpf) {
-    const existente = (await db.query('SELECT id FROM usuarios WHERE cpf = $1', [cpf])).rows[0];
+    const existente = (await db.query('SELECT id FROM usuarios WHERE cpf = $1 AND denominacao_id=$2', [cpf,u.denominacao_id])).rows[0];
     if (existente) {
       const alvo = await buscarNoEscopo(req, existente.id);
       return res.json({ tem_usuario: true, usuario_id: alvo ? alvo.id : null });
@@ -161,7 +161,7 @@ router.post('/localizar-cpf', exigirNivel(1,2,3), async (req, res) => {
        FROM usuarios u WHERE ${e.sql} AND u.cpf = $${e.params.length + 1}`, [...e.params, cpf]);
   const alvo = rows[0];
   if (!alvo) {
-    const existe = (await db.query('SELECT 1 FROM usuarios WHERE cpf = $1', [cpf])).rowCount;
+    const existe = (await db.query('SELECT 1 FROM usuarios WHERE cpf = $1 AND denominacao_id=$2', [cpf,req.usuario.denominacao_id])).rowCount;
     return res.json({ encontrado: false, indisponivel: !!existe });
   }
   const { cpf: documento, criado_por, ...dados } = alvo;

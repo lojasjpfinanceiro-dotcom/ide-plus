@@ -95,7 +95,11 @@ CREATE TABLE IF NOT EXISTS usuarios (
   criado_por BIGINT,
   criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS usuarios_email_unq ON usuarios (LOWER(email));
+-- Identidade de acesso é única dentro de cada denominação. O fornecedor tem escopo próprio.
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_email_den_unq ON usuarios (denominacao_id,LOWER(email)) WHERE denominacao_id IS NOT NULL AND email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_email_fornecedor_unq ON usuarios (LOWER(email)) WHERE denominacao_id IS NULL AND email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS usuarios_email_login_idx ON usuarios (LOWER(email)) WHERE email IS NOT NULL;
+DROP INDEX IF EXISTS usuarios_email_unq;
 
 DO $$ BEGIN
   ALTER TABLE cidades ADD CONSTRAINT cidades_resp_fk FOREIGN KEY (responsavel_id) REFERENCES usuarios(id) ON DELETE SET NULL;
@@ -288,7 +292,10 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS fora_do_brasil BOOLEAN NOT NULL DE
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS trocar_senha BOOLEAN NOT NULL DEFAULT FALSE;   -- senha provisória
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS tentativas_login SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_ate TIMESTAMPTZ;
-CREATE UNIQUE INDEX IF NOT EXISTS usuarios_cpf_unq ON usuarios (cpf) WHERE cpf IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_cpf_den_unq ON usuarios (denominacao_id,cpf) WHERE denominacao_id IS NOT NULL AND cpf IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_cpf_fornecedor_unq ON usuarios (cpf) WHERE denominacao_id IS NULL AND cpf IS NOT NULL;
+CREATE INDEX IF NOT EXISTS usuarios_cpf_login_idx ON usuarios (cpf) WHERE cpf IS NOT NULL;
+DROP INDEX IF EXISTS usuarios_cpf_unq;
 
 -- ============ Afastados ============
 ALTER TABLE pessoas DROP CONSTRAINT IF EXISTS pessoas_status_check;

@@ -35,11 +35,17 @@ router.post('/login', async (req, res) => {
   if (!ident || !senha) return res.status(400).json({ erro: 'Informe o CPF (ou e-mail) e a senha.' });
   const porEmail = ident.includes('@');
   const valor = porEmail ? ident.toLowerCase() : limparCpf(ident);
+  const codigo=String(req.body.denominacao_id??'').trim();
+  if(codigo&&!/^(0|[1-9][0-9]{0,17})$/.test(codigo))return res.status(400).json({erro:'Informe o código numérico da denominação.'});
   const { rows } = await consultaLogin(
-    `SELECT id,ativo,senha_hash,bloqueado_ate,tentativas_login,trocar_senha,sessao_versao FROM usuarios WHERE ${porEmail?'LOWER(email)':'cpf'} = $1`, [valor]);
-  const u = rows[0];
-  const errado = () => res.status(401).json({ erro: porEmail ? 'E-mail ou senha incorretos.' : 'CPF ou senha incorretos.' });
-  if (!u || !u.ativo) return errado();
+    `SELECT id,denominacao_id,ativo,senha_hash,bloqueado_ate,tentativas_login,trocar_senha,sessao_versao
+      FROM usuarios WHERE ${porEmail?'LOWER(email)':'cpf'} = $1
+      ${codigo?'AND COALESCE(denominacao_id,0)=$2::bigint':''} ORDER BY id LIMIT 2`,codigo?[valor,codigo]:[valor]);
+  const errado=()=>res.status(401).json({erro:'Não foi possível entrar. Confira CPF ou e-mail, senha e, quando necessário, o código da denominação.'});
+  // Nunca escolhemos automaticamente entre contas com o mesmo login, nem
+  // revelamos quais são as denominações. O código delimita a identidade antes da senha.
+  if(rows.length!==1||!rows[0].ativo)return errado();
+  const u=rows[0];
 
   if (u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date()) {
     const min = Math.ceil((new Date(u.bloqueado_ate) - new Date()) / 60000);
@@ -251,7 +257,7 @@ router.put('/me', autenticar, async (req, res) => {
     }
     const novo={...atual,...dados};
     const loginMudou=['email','cpf','fora_do_brasil'].some(k=>has(k)&&novo[k]!==atual[k]);
-    if(loginMudou&&((u.nivel<=1||novo.fora_do_brasil)&&!novo.email||!novo.cpf&&!novo.email))throw erro(400,'Mantenha um CPF ou e-mail válido para entrar.');
+    if(loginMudou&&((u.nivel===0&&!novo.email)||(!novo.email&&!cpfValido(novo.cpf))))throw erro(400,'Para retirar o e-mail, informe primeiro um CPF válido para entrar. O fornecedor precisa manter o e-mail.');
     if(atual.trocar_senha&&!senha_nova)throw erro(400,'Crie a sua nova senha.');
     if(atual.trocar_senha&&loginMudou)throw erro(400,'Primeiro crie sua senha pessoal.');
     if(senha_nova||loginMudou){
@@ -286,7 +292,7 @@ router.put('/me', autenticar, async (req, res) => {
     }
     if(u.nivel===0&&(senha_nova||loginMudou))await c.query('UPDATE fornecedor_recuperacao SET usado=TRUE WHERE usuario_id=$1',[u.id]);
     await c.query('COMMIT');res.json({ok:true});
-  }catch(e){await c.query('ROLLBACK');if(e.code==='23505')return res.status(409).json({erro:'CPF ou e-mail já cadastrado em outra conta.'});if(e.status)return res.status(e.status).json({erro:e.message});throw e;}
+  }catch(e){await c.query('ROLLBACK');if(e.code==='23505')return res.status(409).json({erro:'CPF ou e-mail já cadastrado nesta denominação.'});if(e.status)return res.status(e.status).json({erro:e.message});throw e;}
   finally{c.release();}
 });
 

@@ -77,7 +77,7 @@ class IdeApi {
     return pending.whenComplete((){if(identical(_loginWarmup,pending)){_loginWarmup=null;}});
   }
 
-  Future<Map<String,dynamic>> authenticate(String login,String password,{void Function(String)? onStage})async{
+  Future<Map<String,dynamic>> authenticate(String login,String password,{String denominationCode='',void Function(String)? onStage})async{
     onStage?.call('Conectando ao servidor…');
     if(!await prepareLogin()&&!await prepareLogin(force:true)){
       throw const ApiFailure('O servidor ainda não conseguiu se conectar ao banco. Tente novamente em instantes.',503);
@@ -85,7 +85,7 @@ class IdeApi {
     onStage?.call('Validando seu acesso…');
     // Uma única tentativa com as credenciais. Repetir um POST poderia
     // contar uma senha incorreta duas vezes e bloquear a conta.
-    return request('/auth/login',method:'POST',body:{'login':login.trim(),'senha':password});
+    return request('/auth/login',method:'POST',body:{'login':login.trim(),'senha':password,if(denominationCode.trim().isNotEmpty)'denominacao_id':denominationCode.trim()});
   }
 
   Uri endpoint(String path) {
@@ -252,6 +252,7 @@ class _SessionPageState extends State<SessionPage> {
       if((data['expires'] as int)<=DateTime.now().millisecondsSinceEpoch){await offlineSessionStorage.delete(key:offlineSessionKey);return;}
       final p=Map<String,dynamic>.from(data['profile'] as Map);
       final n=int.tryParse('${p['nivel']}')??-1;
+      if(denominationCode.text.trim().isNotEmpty&&denominationCode.text.trim()!='${p['denominacao_id']}')return;
       if(n<1||n>4||p['id']==null||p['denominacao_id']==null||(n!=1&&!(p['permissoes'] is List&&(p['permissoes'] as List).contains('pessoas.cadastrar'))))return;
       api.token=data['token'] as String;api.bindIdentity(p['id']);
       setState((){profile=p;restrictedOffline=true;offlineSessionVerified=true;error=null;});
@@ -291,6 +292,8 @@ class _SessionPageState extends State<SessionPage> {
   bool pushBusy=false;
   String? inviteCode=kIsWeb?Uri.base.queryParameters['convite']:null;
   final login = TextEditingController();
+  final denominationCode=TextEditingController(text:kIsWeb?Uri.base.queryParameters['denominacao']??'':'');
+  bool showDenomCode=kIsWeb&&Uri.base.queryParameters.containsKey('denominacao');
   final password = TextEditingController();
   final newPassword = TextEditingController();
   final confirmPassword = TextEditingController();
@@ -382,6 +385,7 @@ class _SessionPageState extends State<SessionPage> {
     devicePush.dispose();
     if(widget.api==null)api.client.close();
     login.dispose();
+    denominationCode.dispose();
     password.dispose();
     newPassword.dispose();
     confirmPassword.dispose();
@@ -402,7 +406,7 @@ class _SessionPageState extends State<SessionPage> {
     final generation = ++sessionGeneration;
     setState(() { busy = true; error = null; });
     try {
-      final data = await api.authenticate(login.text,password.text,onStage:(stage){
+      final data = await api.authenticate(login.text,password.text,denominationCode:denominationCode.text,onStage:(stage){
         if(mounted&&generation==sessionGeneration){setState(()=>loginStage=stage);}
       });
       final token = data['token'];
@@ -413,7 +417,7 @@ class _SessionPageState extends State<SessionPage> {
       forcePassword = data['trocar_senha'] == true;
       await loadProfile();
     } on ApiFailure catch (e) {
-      if (mounted && generation == sessionGeneration) setState(() { error = e.message; });
+      if (mounted && generation == sessionGeneration) setState(() { error = e.message;if(e.status==401)showDenomCode=true; });
     } catch (_) {
       if (mounted && generation == sessionGeneration) setState(() { error = 'Falha inesperada ao entrar.'; });
     } finally {
@@ -584,6 +588,8 @@ class _SessionPageState extends State<SessionPage> {
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
+          TextButton.icon(onPressed:busy?null:()=>setState(()=>showDenomCode=!showDenomCode),icon:Icon(showDenomCode?Icons.expand_less:Icons.expand_more),label:const Text('Código da denominação (opcional)')),
+          if(showDenomCode) TextFormField(controller:denominationCode,enabled:!busy,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Código da denominação',prefixIcon:Icon(Icons.church_outlined),helperText:'Encontre o código no Meu perfil. Fornecedor: código 0.',helperMaxLines:2),validator:(v)=>(v??'').trim().isNotEmpty&&!RegExp(r'^(0|[1-9][0-9]{0,17})$').hasMatch(v!.trim())?'Informe o código numérico.':null),
           if(widget.api==null&&offlinePreparationError!=null)Text(offlinePreparationError!,style:const TextStyle(color:Colors.red)),
           if(widget.api==null)const Text('Após o primeiro acesso com internet, o cadastro offline abre automaticamente quando a sessão local estiver preparada.',textAlign:TextAlign.center),
           if(busy&&loginStage!=null)Padding(padding:const EdgeInsets.only(top:8,bottom:10),child:Text(loginStage!,textAlign:TextAlign.center,style:const TextStyle(color:navy,fontWeight:FontWeight.w600))),
@@ -878,6 +884,7 @@ class _SessionPageState extends State<SessionPage> {
                   Text('Olá, ${profile?['nome'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy),maxLines:2,overflow:TextOverflow.ellipsis),
                   Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]} · conta #${profile?['id']??''}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
                   Text([profile?['denominacao'],profile?['cidade']].where((x)=>x!=null&&x.toString().isNotEmpty).join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+                  if(profile?['denominacao_id']!=null) Text('Código da denominação: ${profile?['denominacao_id']}',style:const TextStyle(fontSize:12,color:Color(0xFF175DA8),fontWeight:FontWeight.w600)),
                 ])),
               ]),
               if(level==1)Padding(padding:const EdgeInsets.only(top:8),child:FilledButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Alternar níveis 1 a 5'))),
