@@ -908,6 +908,7 @@ class _LessonScheduleState extends State<LessonSchedule>{
                 setState(()=>error='Copie o link da reunião no Google Meet e toque novamente em Colar link.');
                 return;
               }
+              if(!context.mounted)return;
               FocusScope.of(context).unfocus();
               setState((){link.text=value;error=null;});
             }catch(e){if(mounted)setState(()=>error='Não foi possível ler a área de transferência. Cole o link manualmente no campo abaixo.');}
