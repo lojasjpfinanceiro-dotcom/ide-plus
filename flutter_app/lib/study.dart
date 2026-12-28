@@ -61,7 +61,7 @@ class StudyPage extends StatefulWidget {
 class _StudyPageState extends State<StudyPage>{
   List<Map<String,dynamic>> curricula=[],classes=[],teacherRoster=[];
   bool loading=true,canCreate=false,teacherRegistered=false,registeringTeacher=false;
-  int section=0;
+  late int section=userLevel(widget.profile['nivel'])==4?5:0;
   bool get closedClassFilter=>section==4;
   List<Map<String,dynamic>> get programs=>curricula.where((c)=>c['nome']!='Biblioteca de aulas').toList();
   List<Map<String,dynamic>> get library=>curricula.where((c)=>c['nome']=='Biblioteca de aulas').toList();
@@ -91,7 +91,7 @@ class _StudyPageState extends State<StudyPage>{
     setState(()=>registeringTeacher=true);
     try{
       final confirmed=await ensureStudyTeacher(context,widget.request);
-      if(mounted&&confirmed)setState(()=>teacherRegistered=true);
+      if(mounted&&confirmed){setState(()=>teacherRegistered=true);await reload();}
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>registeringTeacher=false);}
   }
@@ -256,7 +256,7 @@ class _StudyPageState extends State<StudyPage>{
           OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>CommunicationSent(request:widget.request)),icon:const Icon(Icons.outbox_outlined),label:const Text('Comunicados enviados')),
         ]else if(section==5)...[
           if(teacherError!=null)...[Text(teacherError!),OutlinedButton(onPressed:reload,child:const Text('Recarregar painel'))]
-          else TeacherDashboard(data:teacherPanel,onClass:(id){final row=classes.where((c)=>userId(c['id'])==id).firstOrNull;if(row!=null)openClass(row);},onLesson:(lesson)async{final row=classes.where((c)=>userId(c['id'])==userId(lesson['turma_id'])).firstOrNull;if(row!=null)await openClass(row);},onRefresh:reload),
+          else TeacherDashboard(data:teacherPanel,onClass:(id){final row=classes.where((c)=>userId(c['id'])==id).firstOrNull;if(row!=null)openClass(row);},onLesson:(lesson)async{final row=classes.where((c)=>userId(c['id'])==userId(lesson['turma_id'])).firstOrNull;if(row!=null)await openClass(row,initialTab:2);},onRefresh:reload,onQuick:(target)async{final active=classes.where((c)=>!closed(c)&&(userId(c['professor_id'])==userId(widget.profile['id'])||userId(c['co_professor_id'])==userId(widget.profile['id']))).toList();if(target==1){setState(()=>section=1);}else if(target==2){await chooseClass(active,2);}else if(target==3){await chooseClass(active,3);}else if(target==4){await chooseClass(active,4);}else if(target==5){await chooseClass(classes.where((c)=>userId(c['professor_id'])==userId(widget.profile['id'])||userId(c['co_professor_id'])==userId(widget.profile['id'])).toList(),5);}},onRegister:teacherRegistered?null:registerTeacher),
         ]else if(section==3||section==4)...[
           Text(labels[section],style:theme.textTheme.titleLarge),
           if(section==3&&canCreateClass)FilledButton.icon(onPressed:newClass,icon:const Icon(Icons.add),label:const Text('Nova turma')),
@@ -1179,41 +1179,56 @@ class _ClassResultsState extends State<ClassResults>{
 
 
 class TeacherDashboard extends StatelessWidget{
-  const TeacherDashboard({super.key,required this.data,required this.onClass,required this.onLesson,required this.onRefresh});
+  const TeacherDashboard({super.key,required this.data,required this.onClass,required this.onLesson,required this.onRefresh,required this.onQuick,this.onRegister});
   final Map<String,dynamic> data;
   final ValueChanged<String> onClass;
   final ValueChanged<Map<String,dynamic>> onLesson;
   final VoidCallback onRefresh;
+  final ValueChanged<int> onQuick;
+  final VoidCallback? onRegister;
   @override
   Widget build(BuildContext context){
     final summary=data['resumo'] is Map?data['resumo'] as Map:const {};
     final classes=studyRows(data['turmas']),lessons=studyRows(data['aulas']);
-    const metrics={'turmas_ativas':'Turmas abertas','alunos':'Matrículas ativas','aulas_hoje':'Aulas hoje','aulas_atrasadas':'Aulas a confirmar','aulas_proximas':'Próximos 7 dias','avaliacoes_pendentes':'Avaliações não aprovadas'};
+
+    const blue=Color(0xFF175DA8),green=Color(0xFF176B42),purple=Color(0xFF6542A6),orange=Color(0xFF9A4C08);
+    final ordered=[...lessons]..sort((a,b)=>(a['data_aula']??'').toString().compareTo((b['data_aula']??'').toString()));
+    final next=ordered.where((a)=>a['situacao']!='ATRASADA').firstOrNull;
+    final metrics=[('aulas_hoje','Aulas hoje',Icons.today,blue),('aulas_proximas','Próximos 7 dias',Icons.calendar_month,purple),('alunos','Matrículas ativas',Icons.people_outline,green),('aulas_atrasadas','Chamadas pendentes',Icons.schedule,orange),('turmas_ativas','Turmas abertas',Icons.groups_outlined,blue),('avaliacoes_pendentes','Avaliações pendentes',Icons.quiz_outlined,orange)];
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Painel do professor',style:Theme.of(context).textTheme.titleLarge),
-      const Text('Somente suas turmas como professor ou auxiliar. Avaliações não aprovadas incluem alunos que ainda não estão aptos a concluir.'),
-      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Atualizar painel'))),
+      Card(color:const Color(0xFF13294B),child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[const Icon(Icons.menu_book,color:Color(0xFFD9A441),size:32),const SizedBox(width:12),const Expanded(child:Text('Central do professor',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold))),IconButton(onPressed:onRefresh,icon:const Icon(Icons.refresh,color:Colors.white),tooltip:'Atualizar')]),
+        const Text('Ensinar, acompanhar e fazer discípulos.',style:TextStyle(color:Colors.white70)),
+      ]))),
+      if(onRegister!=null)OutlinedButton.icon(onPressed:onRegister,icon:const Icon(Icons.school_outlined),label:const Text('Cadastrar-me como professor')),
       LayoutBuilder(builder:(context,c){
         final columns=c.maxWidth>=720?3:c.maxWidth>=300?2:1;
-        final width=(c.maxWidth-(columns-1)*8)/columns;
         return Wrap(spacing:8,runSpacing:8,children:[
-          for(final m in metrics.entries)SizedBox(width:width,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('${summary[m.key]??0}',style:Theme.of(context).textTheme.headlineSmall),Text(m.value),
-          ])))),
+          for(final m in metrics)SizedBox(width:(c.maxWidth-(columns-1)*8)/columns,child:Card(color:m.$4.withValues(alpha:.09),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(m.$3,color:m.$4),Text('${summary[m.$1]??0}',style:TextStyle(fontSize:26,fontWeight:FontWeight.bold,color:m.$4)),Text(m.$2)])))),
         ]);
       }),
+      const SizedBox(height:12),
+      Text('Próxima aula',style:Theme.of(context).textTheme.titleLarge),
+      if(next==null)const Card(child:ListTile(title:Text('Nenhuma próxima aula nos próximos sete dias.')))
+      else Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(next['licao_titulo']?.toString()??'Aula',style:Theme.of(context).textTheme.titleLarge),
+        Text("${next['turma']} · ${studyDate(next['data_aula'])}"),
+        const SizedBox(height:10),FilledButton.icon(onPressed:()=>onLesson(next),icon:const Icon(Icons.play_arrow),label:const Text('Abrir aula e conteúdo')),
+      ]))),
+      const SizedBox(height:12),
+      Text('Acesso rápido',style:Theme.of(context).textTheme.titleLarge),
+      LayoutBuilder(builder:(context,c)=>Wrap(spacing:8,runSpacing:8,children:[
+        for(final a in [(2,'Programar aula',Icons.calendar_month,blue),(1,'Biblioteca',Icons.library_books,purple),(3,'Frequência',Icons.fact_check_outlined,green),(4,'Acompanhamento',Icons.bar_chart,orange),(5,'Resultados e histórico',Icons.history,blue)])
+          SizedBox(width:(c.maxWidth-8)/2,child:OutlinedButton.icon(onPressed:()=>onQuick(a.$1),icon:Icon(a.$3,color:a.$4),label:Text(a.$2,textAlign:TextAlign.center))),
+      ])),
       const SizedBox(height:16),
       Text('Agenda e chamadas pendentes',style:Theme.of(context).textTheme.titleMedium),
-      if(lessons.isEmpty)const Text('Nenhuma aula pendente ou próxima nos sete dias.'),
-      for(final a in lessons)Card(child:ListTile(title:Text(a['licao_titulo']?.toString()??'Aula'),
-        subtitle:Text("${a['turma']} · ${studyDate(a['data_aula'])} · ${a['situacao']=='ATRASADA'?'A confirmar':a['situacao']=='HOJE'?'Hoje':'Próxima'}"),
-        trailing:const Icon(Icons.chevron_right),onTap:()=>onLesson(a))),
+      if(ordered.isEmpty)const Text('Nenhuma aula pendente ou próxima nos sete dias.'),
+      for(final a in ordered)Card(child:ListTile(leading:Icon(a['situacao']=='ATRASADA'?Icons.schedule:Icons.event_note,color:a['situacao']=='ATRASADA'?orange:blue),title:Text(a['licao_titulo']?.toString()??'Aula'),subtitle:Text("${a['turma']} · ${studyDate(a['data_aula'])} · ${a['situacao']=='ATRASADA'?'A confirmar':a['situacao']=='HOJE'?'Hoje':'Próxima'}"),trailing:const Icon(Icons.chevron_right),onTap:()=>onLesson(a))),
       const SizedBox(height:16),
       Text('Minhas turmas',style:Theme.of(context).textTheme.titleMedium),
       if(classes.isEmpty)const Text('Nenhuma turma atribuída ao seu usuário.'),
-      for(final t in classes)Card(child:ListTile(title:Text(t['nome']?.toString()??'Turma'),
-        subtitle:Text("${t['status']} · ${t['alunos']} matrículas ativas · ${t['concluidos']} concluídas"),
-        trailing:const Icon(Icons.chevron_right),onTap:()=>onClass(t['id'].toString()))),
+      for(final t in classes)Card(child:ListTile(leading:const Icon(Icons.groups_outlined),title:Text(t['nome']?.toString()??'Turma'),subtitle:Text("${t['status']} · ${t['alunos']} matrículas ativas · ${t['concluidos']} concluídas"),trailing:const Icon(Icons.chevron_right),onTap:()=>onClass(t['id'].toString()))),
     ]);
   }
 }
