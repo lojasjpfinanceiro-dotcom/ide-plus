@@ -198,7 +198,9 @@ async function pessoaDoPerfil(c,u){
 router.get('/me', autenticar, async (req, res) => {
   const u = req.usuario;
   const extra=(await consultaLogin(
-    `SELECT u.cpf,u.foto,u.nascimento::text AS nascimento,u.fora_do_brasil,d.nome AS denominacao,d.logo,c.nome AS cidade,c.estado,c.is_sede,cg.nome AS cargo
+    `SELECT u.cpf,u.foto,u.nascimento::text AS nascimento,u.fora_do_brasil,d.nome AS denominacao,d.logo,c.nome AS cidade,c.estado,c.is_sede,cg.nome AS cargo,
+       CASE WHEN u.nivel BETWEEN 2 AND 5 THEN (SELECT p.nome FROM usuarios p WHERE p.denominacao_id=u.denominacao_id AND p.nivel=1 AND p.ativo ORDER BY p.id LIMIT 1) END AS pastor_presidente_nome,
+       CASE WHEN u.nivel BETWEEN 2 AND 5 THEN (SELECT g.nome FROM usuarios g WHERE g.denominacao_id=u.denominacao_id AND g.nivel=2 AND g.ativo AND (g.id=c.responsavel_id OR g.cidade_id=u.cidade_id) ORDER BY (g.id=c.responsavel_id) DESC NULLS LAST,g.id LIMIT 1) END AS pastor_local_nome
        FROM usuarios u LEFT JOIN denominacoes d ON d.id=u.denominacao_id
        LEFT JOIN cidades c ON c.id=u.cidade_id
        LEFT JOIN cargos cg ON cg.id=u.cargo_id WHERE u.id=$1`,[u.id])).rows[0];

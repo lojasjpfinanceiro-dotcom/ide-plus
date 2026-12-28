@@ -890,10 +890,7 @@ class _SessionPageState extends State<SessionPage> {
               Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 profileShortcut(size:44),const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('Olá, ${profile?['nome'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy),maxLines:2,overflow:TextOverflow.ellipsis),
-                  Text(level>=0&&level<roles.length?'Nível $level · ${roles[level]} · conta #${profile?['id']??''}':'Nível não reconhecido',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
-                  Text([profile?['denominacao'],profile?['cidade']].where((x)=>x!=null&&x.toString().isNotEmpty).join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
-                  if(profile?['denominacao_id']!=null) Text('Código da denominação: ${profile?['denominacao_id']}',style:const TextStyle(fontSize:12,color:Color(0xFF175DA8),fontWeight:FontWeight.w600)),
+                  ...profileIdentityLines(),
                 ])),
               ]),
               if(level==1)Padding(padding:const EdgeInsets.only(top:8),child:FilledButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Alternar níveis 1 a 5'))),
@@ -930,6 +927,13 @@ class _SessionPageState extends State<SessionPage> {
     );
   }
 
+  List<Widget> profileIdentityLines()=>[
+    Text('Olá, ${profile?['nome']??''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy)),
+    if(level>=2&&level<=5)...[
+      Text('Pastor Presidente: ${profile?['pastor_presidente_nome']??'Não definido'}',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+      Text('Pastor ou gestor local: ${profile?['pastor_local_nome']??'Não definido'}',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
+    ],
+  ];
   @override
   Widget build(BuildContext context) {
     if(inviteCode!=null&&profile==null)return Scaffold(body:SafeArea(child:Center(child:StudentInviteAcceptance(initialCode:inviteCode!,onActivated:enterActivatedStudent,onDone:()=>setState(()=>inviteCode=null),request:(path,method,body)=>api.request(path,method:method,body:body)))));
@@ -943,7 +947,7 @@ class _SessionPageState extends State<SessionPage> {
       if(!delegated)IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),
       if(!delegated&&DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),
       IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:delegated?'Voltar à presidência':'Sair'),
-    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:profileMode?SingleChildScrollView(padding:const EdgeInsets.all(12),child:ProfilePage(profile:profile!,request:(path,method,body)=>api.request(path,method:method,body:body),onSaved:loadProfile)):StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true)));
+    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:profileMode?SingleChildScrollView(padding:const EdgeInsets.all(12),child:ProfilePage(profile:profile!,request:(path,method,body)=>api.request(path,method:method,body:body),onSaved:loadProfile)):Column(children:[Padding(padding:const EdgeInsets.fromLTRB(12,8,12,4),child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileShortcut(size:44),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:profileIdentityLines()))])))),Expanded(child:StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true))])));
     }
     return KeyedSubtree(key:ValueKey('perfil-$sessionGeneration-${profile?['id']}-${profile?['cidade_id']}'),child:dashboard());
   }
