@@ -556,8 +556,7 @@ class _SessionPageState extends State<SessionPage> {
       TextSpan(text: 'IDE'), TextSpan(text: '+', style: TextStyle(color: gold)),
     ])),
     const Text('Fazendo discípulos em todo lugar', textAlign: TextAlign.center),
-    const SizedBox(height: 8),
-    const Text('Versão piloto Flutter', style: TextStyle(color: Colors.grey)),
+
   ]);
 
   Widget message(String? value) => value == null ? const SizedBox.shrink() : Padding(
@@ -577,7 +576,8 @@ class _SessionPageState extends State<SessionPage> {
     child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 430), child: Card(child: Padding(
       padding: const EdgeInsets.all(24),
       child: Form(key: form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        brand(), const SizedBox(height: 32),
+        brand(), const SizedBox(height: 24),
+        if(api.token==null) ...[const Text('Bem-vindo ao IDE+',textAlign:TextAlign.center,style:TextStyle(fontSize:22,fontWeight:FontWeight.bold,color:navy)),const SizedBox(height:6),const Text('Entre na sua conta para continuar.',textAlign:TextAlign.center),const SizedBox(height:24)],
         if (api.token == null) ...[
           TextFormField(controller: login, enabled: !busy,enableInteractiveSelection:true, decoration: const InputDecoration(labelText: 'CPF ou e-mail', prefixIcon: Icon(Icons.person_outline)),
             autocorrect: false, autofillHints: const [AutofillHints.username],
@@ -588,26 +588,24 @@ class _SessionPageState extends State<SessionPage> {
             decoration: InputDecoration(labelText: 'Senha', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(
               onPressed: () => setState(() => visible = !visible), icon: Icon(visible ? Icons.visibility_off : Icons.visibility))),
             validator: (v) => (v ?? '').isEmpty ? 'Informe sua senha.' : null),
-          TextButton.icon(onPressed:busy?null:()=>setState(()=>showDenomCode=!showDenomCode),icon:Icon(showDenomCode?Icons.expand_less:Icons.expand_more),label:const Text('Código da denominação (opcional)')),
+          if(error!=null||showDenomCode) TextButton.icon(onPressed:busy?null:()=>setState(()=>showDenomCode=!showDenomCode),icon:Icon(showDenomCode?Icons.expand_less:Icons.expand_more),label:const Text('Identificar denominação')),
+          Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>AlertDialog(title:const Text('Esqueci minha senha'),content:const Text('A recuperação por e-mail para todos os usuários ainda não está disponível. Se você não é fornecedor, solicite a redefinição ao responsável pelo seu cadastro.'),actions:[TextButton(onPressed:()=>Navigator.of(context).pop(),child:const Text('Fechar')),TextButton(onPressed:(){Navigator.of(context).pop();showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():''));},child:const Text('Recuperar acesso do fornecedor'))])),child:const Text('Esqueci minha senha'))),
           if(showDenomCode) TextFormField(controller:denominationCode,enabled:!busy,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Código da denominação',prefixIcon:Icon(Icons.church_outlined),helperText:'Encontre o código no Meu perfil. Fornecedor: código 0.',helperMaxLines:2),validator:(v)=>(v??'').trim().isNotEmpty&&!RegExp(r'^(0|[1-9][0-9]{0,17})$').hasMatch(v!.trim())?'Informe o código numérico.':null),
           if(widget.api==null&&offlinePreparationError!=null)Text(offlinePreparationError!,style:const TextStyle(color:Colors.red)),
-          if(widget.api==null)const Text('Após o primeiro acesso com internet, o cadastro offline abre automaticamente quando a sessão local estiver preparada.',textAlign:TextAlign.center),
           if(busy&&loginStage!=null)Padding(padding:const EdgeInsets.only(top:8,bottom:10),child:Text(loginStage!,textAlign:TextAlign.center,style:const TextStyle(color:navy,fontWeight:FontWeight.w600))),
           message(error), action('Entrar', signIn),
           const SizedBox(height: 20),
           const Divider(),
           const SizedBox(height: 8),
-          const Text('É a primeira vez que acessa o IDE+?', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text('Ainda não tem uma conta?', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: navy, padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12)),
             onPressed: busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PresidentialWelcome())),
             icon: const Icon(Icons.person_add_alt_1),
-            label: const Text('Sou Pastor Presidente — Quero aderir', textAlign: TextAlign.center),
+            label: const Text('Criar minha conta', textAlign: TextAlign.center),
           ),
-          const SizedBox(height: 16),
-          TextButton(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>VendorReset(request:(path,method,body)=>api.request(path,method:method,body:body),initialEmail:login.text.contains('@')?login.text.trim():'')),child:const Text('Esqueci a senha do fornecedor')),
-          const Text('Demais usuários: solicite redefinição a quem cadastrou você.',textAlign:TextAlign.center),
+
         ] else ...[
           Text(busy ? 'Sessão iniciada. Carregando seu perfil.' : 'Sessão iniciada. Carregue seu perfil para continuar.', textAlign: TextAlign.center),
           message(error), action('Tentar carregar perfil novamente', loadProfile),
