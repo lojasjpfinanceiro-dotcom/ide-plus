@@ -131,3 +131,5 @@ Toda alteração funcional deve atualizar este documento no mesmo commit: módul
 - 29/12/2026: acesso de nível 0 ao organograma versionado via GET /api/fornecedor/organograma, com consulta atualizada e PDF gerado no cliente. Validação em produção pendente.
 
 - 29/12/2026: PDF do fornecedor passa a apresentar uma página gráfica colorida com os seis níveis extraídos do diagrama hierárquico deste documento. As descrições resumidas ficam em vendor_organogram.dart e devem ser revisadas junto com a hierarquia. Validação de compilação e impressão pendente.
+
+- 29/12/2026: mapa gráfico detalhado em docs/mapa-funcional.json, servido pelo endpoint de organograma. Atualizar JSON e Markdown no mesmo commit de qualquer alteração funcional. PDFs geral, por nível e consolidado. Fluxos são sínteses das rotas e menus, não auditoria exaustiva.

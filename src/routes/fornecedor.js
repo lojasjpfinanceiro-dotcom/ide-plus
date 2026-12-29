@@ -9,7 +9,8 @@ router.get('/organograma',async(req,res)=>{
  const fs=require('node:fs/promises'),path=require('node:path');
  const documento=await fs.readFile(path.join(__dirname,'../../docs/organograma-ide-plus.md'),'utf8');
  res.set('Cache-Control','no-store');
- res.json({documento,versao:process.env.RENDER_GIT_COMMIT||'local',consultado_em:new Date().toISOString()});
+ const mapa=JSON.parse(await fs.readFile(path.join(__dirname,'../../docs/mapa-funcional.json'),'utf8'));
+ res.json({documento,mapa,versao:process.env.RENDER_GIT_COMMIT||'local',consultado_em:new Date().toISOString()});
 });
 const {erro,id,texto,data}=require('../acompanhamento');
 

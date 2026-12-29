@@ -1,0 +1,536 @@
+{
+  "nota": "Mapa de módulos e fluxos baseado nas rotas e menus inspecionados. Ações dependem de permissões e escopo; não é auditoria integral nem comprovação de execução em produção.",
+  "paginas": [
+    {
+      "nivel": -1,
+      "titulo": "Mapa funcional geral",
+      "grupos": [
+        {
+          "titulo": "Administração",
+          "itens": [
+            "Fornecedor e clientes",
+            "Estrutura e cargos",
+            "Pessoas e acessos"
+          ]
+        },
+        {
+          "titulo": "Evangelismo",
+          "itens": [
+            "Campanhas",
+            "Cadastro de convertidos",
+            "Destinos e congregações"
+          ]
+        },
+        {
+          "titulo": "Discipulado",
+          "itens": [
+            "Biblioteca e lições",
+            "Turmas e professores",
+            "Aulas e frequência"
+          ]
+        },
+        {
+          "titulo": "Cuidado pastoral",
+          "itens": [
+            "Visitas e registros",
+            "Agenda e tarefas",
+            "Batismo"
+          ]
+        },
+        {
+          "titulo": "Comunicação",
+          "itens": [
+            "Convites",
+            "Avisos e push",
+            "Comunicados"
+          ]
+        },
+        {
+          "titulo": "Gestão",
+          "itens": [
+            "Painéis e metas",
+            "Relatórios",
+            "Supervisão"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Jornada do convertido",
+          "passos": [
+            "Evangelismo",
+            "Cadastro",
+            "Acompanhamento",
+            "Matrícula",
+            "Aulas e avaliação",
+            "Conclusão",
+            "Batismo autorizado"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 0,
+      "titulo": "Fornecedor — gestão comercial",
+      "grupos": [
+        {
+          "titulo": "Clientes",
+          "itens": [
+            "Cadastrar denominação",
+            "Definir administrador",
+            "Alterar situação"
+          ]
+        },
+        {
+          "titulo": "Planos",
+          "itens": [
+            "Cadastrar plano",
+            "Mensalidade e limite",
+            "Ativar ou desativar"
+          ]
+        },
+        {
+          "titulo": "Recebíveis",
+          "itens": [
+            "Gerar mensalidades",
+            "Registrar pagamento",
+            "Reabrir ou cancelar"
+          ]
+        },
+        {
+          "titulo": "Controle",
+          "itens": [
+            "Auditoria de alterações",
+            "Diagnóstico do servidor",
+            "Organograma e PDF"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Implantação de cliente",
+          "passos": [
+            "Selecionar plano",
+            "Cadastrar denominação",
+            "Criar administrador",
+            "Troca de senha"
+          ]
+        },
+        {
+          "titulo": "Cobrança",
+          "passos": [
+            "Gerar competência",
+            "Cobrança aberta",
+            "Receber ou cancelar",
+            "Registrar auditoria"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 1,
+      "titulo": "Pastor Presidente — estrutura e supervisão",
+      "grupos": [
+        {
+          "titulo": "Estrutura",
+          "itens": [
+            "Denominação",
+            "Cidades",
+            "Congregações e solicitações"
+          ]
+        },
+        {
+          "titulo": "Pessoas e acessos",
+          "itens": [
+            "Cadastro e edição",
+            "Cargos e permissões",
+            "Alternar níveis"
+          ]
+        },
+        {
+          "titulo": "Planejamento",
+          "itens": [
+            "Painel estratégico",
+            "Metas e indicadores",
+            "Relatórios gerenciais"
+          ]
+        },
+        {
+          "titulo": "Supervisão",
+          "itens": [
+            "Turmas e discipulado",
+            "Alunos e matrículas",
+            "Cuidado pastoral"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Congregação",
+          "passos": [
+            "Solicitação do pastor local",
+            "Análise presidencial",
+            "Autorizar ou recusar",
+            "Atualizar estrutura"
+          ]
+        },
+        {
+          "titulo": "Supervisão",
+          "passos": [
+            "Selecionar nível e pessoa",
+            "Consultar contexto autorizado",
+            "Retornar ao contexto original"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 2,
+      "titulo": "Pastor Local — gestão da cidade",
+      "grupos": [
+        {
+          "titulo": "Congregações",
+          "itens": [
+            "Consultar estrutura",
+            "Solicitar criação",
+            "Editar conforme autorização"
+          ]
+        },
+        {
+          "titulo": "Pessoas",
+          "itens": [
+            "Equipe da cidade",
+            "Cargos locais",
+            "Convertidos e batismos"
+          ]
+        },
+        {
+          "titulo": "Acompanhamento",
+          "itens": [
+            "Responsáveis",
+            "Visitas e tarefas",
+            "Agenda"
+          ]
+        },
+        {
+          "titulo": "Resultados",
+          "itens": [
+            "Painel estratégico",
+            "Indicadores locais",
+            "Relatórios"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Nova congregação",
+          "passos": [
+            "Preencher cadastro",
+            "Enviar solicitação",
+            "Aguardar decisão N1",
+            "Consultar resultado"
+          ]
+        },
+        {
+          "titulo": "Batismo",
+          "passos": [
+            "Consultar pessoa",
+            "Verificar situação",
+            "Registrar batismo autorizado"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 3,
+      "titulo": "Coordenador — equipes e discipulado",
+      "grupos": [
+        {
+          "titulo": "Equipe",
+          "itens": [
+            "Pessoas e acessos",
+            "Cargos conforme permissão",
+            "Responsáveis"
+          ]
+        },
+        {
+          "titulo": "Evangelismo",
+          "itens": [
+            "Campanhas",
+            "Cadastro de pessoas",
+            "Acompanhamento"
+          ]
+        },
+        {
+          "titulo": "Discipulado",
+          "itens": [
+            "Turmas",
+            "Professores",
+            "Programação e biblioteca"
+          ]
+        },
+        {
+          "titulo": "Operação",
+          "itens": [
+            "Agenda e tarefas",
+            "Comunicados",
+            "Relatórios"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Organização da turma",
+          "passos": [
+            "Selecionar programação",
+            "Definir turma e professor",
+            "Selecionar alunos",
+            "Acompanhar progresso"
+          ]
+        },
+        {
+          "titulo": "Acompanhamento",
+          "passos": [
+            "Identificar pendência",
+            "Definir responsável",
+            "Agendar ação",
+            "Registrar resultado"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 4,
+      "titulo": "Professor e equipe — execução",
+      "grupos": [
+        {
+          "titulo": "Professor",
+          "itens": [
+            "Cadastro de professor",
+            "Painel de ensino",
+            "Aulas compartilhadas"
+          ]
+        },
+        {
+          "titulo": "Turmas",
+          "itens": [
+            "Consultar alunos",
+            "Matrículas conforme permissão",
+            "Convite de acesso"
+          ]
+        },
+        {
+          "titulo": "Aulas",
+          "itens": [
+            "Agendamento e conteúdo",
+            "Materiais e tarefas",
+            "Chamada e presença"
+          ]
+        },
+        {
+          "titulo": "Conclusão",
+          "itens": [
+            "Avaliações",
+            "Desempenho",
+            "Certificado conforme regras"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Aula",
+          "passos": [
+            "Selecionar turma",
+            "Agendar aula",
+            "Preparar conteúdo",
+            "Registrar participação",
+            "Confirmar frequência"
+          ]
+        },
+        {
+          "titulo": "Compartilhamento",
+          "passos": [
+            "Selecionar aula e professor",
+            "Enviar acesso",
+            "Aceitar ou recusar",
+            "Participar conforme autorização"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 5,
+      "titulo": "Aluno — jornada de aprendizagem",
+      "grupos": [
+        {
+          "titulo": "Acesso",
+          "itens": [
+            "Aceitar convite",
+            "Definir credenciais",
+            "Consultar perfil"
+          ]
+        },
+        {
+          "titulo": "Aprendizagem",
+          "itens": [
+            "Minhas aulas",
+            "Materiais",
+            "Participação e entregas"
+          ]
+        },
+        {
+          "titulo": "Resultados",
+          "itens": [
+            "Frequência",
+            "Avaliação digital",
+            "Certificado"
+          ]
+        },
+        {
+          "titulo": "Comunicação",
+          "itens": [
+            "Meus avisos",
+            "Comunicados",
+            "Notificações"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Participação",
+          "passos": [
+            "Abrir aula",
+            "Consultar conteúdo",
+            "Participar",
+            "Entregar tarefa"
+          ]
+        },
+        {
+          "titulo": "Conclusão",
+          "passos": [
+            "Realizar avaliação",
+            "Acompanhar resultado",
+            "Conclusão autorizada",
+            "Consultar certificado"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": 4,
+      "titulo": "Professor — frequência e avaliação",
+      "grupos": [
+        {
+          "titulo": "Preparação",
+          "itens": [
+            "Biblioteca de lições",
+            "Importação de programação",
+            "Arquivos e links"
+          ]
+        },
+        {
+          "titulo": "Frequência",
+          "itens": [
+            "Presenças registradas",
+            "Chamada manual",
+            "Participação do aluno"
+          ]
+        },
+        {
+          "titulo": "Avaliação",
+          "itens": [
+            "Provas",
+            "Avaliação digital",
+            "Relatório de desempenho"
+          ]
+        },
+        {
+          "titulo": "Controle",
+          "itens": [
+            "Diário da turma",
+            "Resumo da turma",
+            "Revogação conforme permissão"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Avaliação",
+          "passos": [
+            "Consultar aluno",
+            "Registrar avaliação",
+            "Verificar critérios",
+            "Concluir discipulado"
+          ]
+        },
+        {
+          "titulo": "Correção de aula",
+          "passos": [
+            "Consultar registros",
+            "Verificar autorização",
+            "Revogar chamada ou aula"
+          ]
+        }
+      ]
+    },
+    {
+      "nivel": -1,
+      "titulo": "Integrações e acompanhamento",
+      "grupos": [
+        {
+          "titulo": "Aplicativo",
+          "itens": [
+            "Flutter",
+            "Abertura offline",
+            "Sincronização a validar"
+          ]
+        },
+        {
+          "titulo": "Servidor",
+          "itens": [
+            "Express API",
+            "Autenticação e escopo",
+            "PostgreSQL"
+          ]
+        },
+        {
+          "titulo": "Notificações",
+          "itens": [
+            "Convites",
+            "Avisos",
+            "Push"
+          ]
+        },
+        {
+          "titulo": "Publicação",
+          "itens": [
+            "GitHub",
+            "Render",
+            "Versão do sistema"
+          ]
+        }
+      ],
+      "fluxos": [
+        {
+          "titulo": "Cuidado pastoral",
+          "passos": [
+            "Cadastro",
+            "Definir responsável",
+            "Planejar visita",
+            "Registrar contato",
+            "Reavaliar situação"
+          ]
+        },
+        {
+          "titulo": "Atualização",
+          "passos": [
+            "Alterar código e mapa",
+            "Commit",
+            "Publicar no Render",
+            "Consultar PDF atualizado"
+          ]
+        }
+      ]
+    }
+  ]
+}
