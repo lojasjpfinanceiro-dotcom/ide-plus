@@ -1,3 +1,4 @@
+import 'course_progress.dart' show CourseGrid;
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'diploma_pdf.dart';
@@ -158,11 +159,13 @@ class _StudentAssessmentState extends State<StudentAssessment>{
       if(loading||busy)const LinearProgressIndicator(),
       if(error!=null)...[Text(error!),TextButton(onPressed:loading||busy?null:load,child:const Text('Atualizar'))],
       if(data.isNotEmpty)...[
+        CourseGrid(student:data),
+        if(data['continuo']==true)const Text('Contínuo · A prova é opcional. Conclua todas as lições e tarefas.') else
         Text('Situação: ${data['status']??''}'),
         Text('Melhor nota: ${data['nota']??'—'} / 100 · mínima: ${data['nota_minima']}'),
         Text('Frequência: ${data['frequencia']}% · mínima: ${data['frequencia_minima']}%'),
-        Text('Presenças: ${data['presencas']} de ${data['aulas_confirmadas']} aulas confirmadas'),
-        Text('Lições ministradas: ${data['licoes_ministradas']} de ${data['total_licoes']}'),
+        if(data['continuo']!=true)Text('Presenças: ${data['presencas']} de ${data['aulas_confirmadas']} aulas confirmadas'),
+        if(data['continuo']!=true)Text('Lições ministradas: ${data['licoes_ministradas']} de ${data['total_licoes']}'),
         Text('Tentativas: ${data['tentativas']} de ${data['limite']}'),
         Text(data['aprovado']==true?'Prova aprovada':'Prova ainda não aprovada',style:TextStyle(fontWeight:FontWeight.bold,color:data['aprovado']==true?Colors.green.shade800:null)),
         const Divider(),

@@ -6,11 +6,14 @@ import 'report_pdf.dart' show pdfNavy,pdfGold,reportDate;
 String _value(Map<String,dynamic> data,String key)=>data[key]?.toString()??'';
 String _percent(Map<String,dynamic> data,String key)=>data[key]==null?'Não informado':'${data[key].toString().replaceAll('.',',')}%';
 
-Future<Uint8List> buildDiplomaPdf(Map<String,dynamic> data) async {
+Future<Uint8List> buildDiplomaPdf(Map<String,dynamic> data)=>buildDiplomasPdf([data]);
+Future<Uint8List> buildDiplomasPdf(List<Map<String,dynamic>> items) async {
+  final doc=pw.Document(title:'IDE+ - Certificado de discipulado');
+  for(final data in items){
   for(final k in ['numero','aluno','denominacao','curriculo','data_conclusao']){
     if(_value(data,k).trim().isEmpty)throw FormatException('Certificado sem informação obrigatória: $k');
   }
-  final doc=pw.Document(title:'IDE+ - Certificado de discipulado',author:_value(data,'denominacao'));
+
   pw.Widget text(String value,double size,{bool bold=false,PdfColor color=pdfNavy})=>pw.Text(value,
     textAlign:pw.TextAlign.center,style:pw.TextStyle(fontSize:size,color:color,fontWeight:bold?pw.FontWeight.bold:pw.FontWeight.normal));
   doc.addPage(pw.Page(pageFormat:PdfPageFormat.a4.landscape,margin:const pw.EdgeInsets.all(24),build:(ctx)=>pw.Container(
@@ -56,5 +59,6 @@ Future<Uint8List> buildDiplomaPdf(Map<String,dynamic> data) async {
       ]),
     ),
   )));
+  }
   return doc.save();
 }

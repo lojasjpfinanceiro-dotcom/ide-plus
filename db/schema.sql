@@ -977,3 +977,28 @@ ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS situacao TEXT NOT NULL DEFAULT
 ALTER TABLE acessos_aula ALTER COLUMN situacao SET DEFAULT 'PENDENTE';
 ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS justificativa VARCHAR(500);
 ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS respondido_em TIMESTAMPTZ;
+
+ALTER TABLE turmas ADD COLUMN IF NOT EXISTS modelo TEXT NOT NULL DEFAULT 'CICLO' CHECK(modelo IN ('CICLO','CONTINUO'));
+ALTER TABLE turmas ALTER COLUMN modelo SET DEFAULT 'CONTINUO';
+ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS progresso_final JSONB;
+ALTER TABLE inscricoes_turma ADD COLUMN IF NOT EXISTS data_diplomacao DATE;
+
+-- Uma posição por lição da programação. Somente presenças confirmadas contam.
+CREATE OR REPLACE FUNCTION ide_progresso(matricula bigint) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+ SELECT COALESCE(i.progresso_final,(
+   SELECT COALESCE(jsonb_agg(jsonb_build_object(
+     'id',l.id::text,'titulo',l.titulo,'modulo',m.nome,
+     'tarefa',NULLIF(btrim(l.tarefa),'') IS NOT NULL,
+     'presente',COALESCE(h.presente,false),
+     'concluida',COALESCE(h.presente AND (NULLIF(btrim(l.tarefa),'') IS NULL OR h.validada),false)
+   ) ORDER BY m.ordem,m.id,l.ordem,l.id),'[]'::jsonb)
+   FROM modulos m JOIN licoes l ON l.modulo_id=m.id
+   LEFT JOIN LATERAL (
+     SELECT bool_or(pa.presente) AS presente,bool_or(pa.presente AND pa.tarefa_concluida) AS validada
+     FROM aulas_ministradas a JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
+     WHERE a.turma_id=t.id AND a.licao_id=l.id AND a.professora_confirmou
+       AND a.data_aula<=(NOW() AT TIME ZONE 'America/Recife')::date
+   ) h ON true WHERE m.curriculo_id=t.curriculo_id AND l.ativo AND l.denominacao_id=t.denominacao_id
+ )) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.id=matricula
+$$;

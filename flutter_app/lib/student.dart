@@ -1,3 +1,4 @@
+import 'course_progress.dart' show CourseGrid;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'users.dart';
@@ -140,8 +141,8 @@ class StudentAreaState extends State<StudentArea>{
         lessonStep('2. Participe da aula',a['local']?.toString().isNotEmpty==true?'Local: ${a['local']}':remote?'Acompanhe pelo aplicativo.':'Compareça no horário combinado.',Icons.event_available,const Color(0xFF175DA8)),
         if(available)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xFF175DA8),foregroundColor:Colors.white),onPressed:joining.contains(key)?null:()=>participar(a),icon:const Icon(Icons.video_call),label:Text(hybrid&&!present?'Entrar e registrar presença':'Entrar na aula ao vivo')),
         lessonStep('3. Frequência',present?'Presença registrada':confirmed?(a['presente']==false?'Falta registrada':'Sem registro'):hybrid?'Entrada pelo IDE+ registra a presença. O professor confere a chamada.':'Aguardando chamada do professor.',present?Icons.check_circle_outline:Icons.fact_check_outlined,attendanceColor),
-        if(a['entregue_em']!=null)const Text('Atividade enviada — aguardando conferência.'),
-        if(active&&remote&&!confirmed&&status!='AGENDADA')OutlinedButton.icon(onPressed:()=>entrega(a),icon:const Icon(Icons.assignment_outlined),label:Text(a['entregue_em']!=null?'Revisar atividade':'Realizar atividade')),
+        if(a['tarefa_concluida']==true)const Text('Tarefa validada') else if(a['entregue_em']!=null)const Text('Atividade enviada — aguardando conferência.'),
+        if(active&&((remote&&!confirmed&&status!='AGENDADA')||(confirmed&&present&&a['tarefa_concluida']!=true&&(a['tarefa']??'').toString().trim().isNotEmpty)))OutlinedButton.icon(onPressed:()=>entrega(a),icon:const Icon(Icons.assignment_outlined),label:Text(a['entregue_em']!=null?'Revisar atividade':'Realizar atividade')),
       ])),
     ]));
   }
@@ -160,14 +161,10 @@ class StudentAreaState extends State<StudentArea>{
             Text("${r['curriculo']} · ${r['status']}"),
             Text("Professor: ${r['professor']}"),
             Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              lessonStep('Minha jornada até o batismo','Acompanhe aulas, frequência e avaliação.',Icons.school_outlined,const Color(0xFF6542A6)),
-              Text("Presenças confirmadas: ${r['presencas']}/${r['aulas_confirmadas']}"),
-              Text((num.tryParse(r['aulas_confirmadas'].toString())??0)==0?'Frequência: aguardando primeira chamada':'Frequência: ${((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)*100).toStringAsFixed(1)}%'),
-              Text("Lições disponíveis: ${materials.where((x)=>x['matricula_id'].toString()==r['id'].toString()).length}"),
-              Text("Aulas com chamada pendente: ${lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()&&x['professora_confirmou']!=true).length} (inclui aulas futuras)"),
+              const Text('Meu progresso',style:TextStyle(fontWeight:FontWeight.bold)),
+              CourseGrid(student:r),
+              const Text('Verde: concluída · Branco: pendente. Toque para ver as lições.'),
             ]))),
-            if((num.tryParse(r['aulas_confirmadas'].toString())??0)>0)
-              LinearProgressIndicator(value:((num.tryParse(r['presencas'].toString())??0)/(num.tryParse(r['aulas_confirmadas'].toString())??1)).clamp(0.0,1.0).toDouble()),
             lessonStep('Minhas aulas','Abra cada aula para estudar, participar e conferir a presença.',Icons.menu_book_outlined,const Color(0xFF6542A6)),
             if(!lessons.any((a)=>a['matricula_id'].toString()==r['id'].toString()))const Text('Nenhuma aula agendada.'),
             for(final a in (lessons.where((x)=>x['matricula_id'].toString()==r['id'].toString()).toList()..sort((a,b){
