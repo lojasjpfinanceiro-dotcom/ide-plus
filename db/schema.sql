@@ -967,3 +967,6 @@ CREATE INDEX IF NOT EXISTS acessos_aula_professor ON acessos_aula(professor_id);
 ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS parte INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE aulas_ministradas ADD COLUMN IF NOT EXISTS subtitulo VARCHAR(140);
 CREATE INDEX IF NOT EXISTS aulas_turma_licao ON aulas_ministradas(turma_id,licao_id);
+
+ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS visto_em TIMESTAMPTZ;
+ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS atribuido_em TIMESTAMPTZ NOT NULL DEFAULT NOW();

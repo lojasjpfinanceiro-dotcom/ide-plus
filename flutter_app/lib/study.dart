@@ -50,7 +50,9 @@ Future<bool> ensureStudyTeacher(BuildContext context, UserRequest request) async
 }
 
 class StudyPage extends StatefulWidget {
-  const StudyPage({super.key,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
+  final int invites;
+  final VoidCallback? onInboxClosed;
+  const StudyPage({super.key,this.invites=0,this.onInboxClosed,required this.read,required this.request,required this.profile,required this.upload,required this.resolve});
   final UserList read;
   final UserRequest request;
   final Map<String,dynamic> profile;
@@ -243,9 +245,11 @@ class _StudyPageState extends State<StudyPage>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
       const Text('Da conversão ao batismo • ensino e acompanhamento'),
-      if(level==4||teacherRegistered)OutlinedButton.icon(
-        onPressed:()=>showDialog<void>(context:context,builder:(_)=>LessonAccess(request:widget.request)),
-        icon:const Icon(Icons.inbox_outlined),label:const Text('Convites e substituições')),
+      if(level==4||teacherRegistered||widget.invites>0)
+        InvitationTile(count:widget.invites,onTap:()async{
+          await showDialog<void>(context:context,builder:(_)=>LessonAccess(request:widget.request));
+          if(mounted)widget.onInboxClosed?.call();
+        }),
       Text("${widget.profile['nome']??''} · conta #${widget.profile['id']??'—'} · ${widget.profile['cidade']??''}",style:theme.textTheme.bodySmall),
       const SizedBox(height:16),
       if(section!=0) Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>section=0),icon:const Icon(Icons.arrow_back),label:const Text('Voltar à jornada'))),
@@ -1364,6 +1368,20 @@ class _ClassDiaryState extends State<ClassDiary>{
   }
 }
 
+class InvitationTile extends StatelessWidget{
+  const InvitationTile({super.key,required this.count,required this.onTap});
+  final int count;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context)=>Card(
+    color:count>0?const Color(0xFFFFE3A3):null,
+    child:ListTile(
+      leading:Icon(count>0?Icons.notifications_active:Icons.inbox_outlined,color:const Color(0xff824200)),
+      title:const Text('Convites e substituições',style:TextStyle(fontWeight:FontWeight.bold)),
+      subtitle:count>0?Text(count==1?'Você recebeu uma nova atribuição':'Você recebeu $count novas atribuições'):null,
+      trailing:const Icon(Icons.chevron_right),onTap:onTap));
+}
+
 class LessonAccess extends StatefulWidget {
   const LessonAccess({super.key,required this.request,this.lesson});
   final UserRequest request;
@@ -1396,9 +1414,25 @@ class _LessonAccessState extends State<LessonAccess>{
 
   String label(dynamic tipo)=>tipo=='CONVITE'?'Convite':'Substituição';
 
-  Widget shared(Map<String,dynamic> l)=>Card(child:ExpansionTile(
+  Future<void> markSeen(Map<String,dynamic> l)async{
+    if(l['visto_em']!=null||l['atribuido_em']==null)return;
+    try{
+      final r=await widget.request("/nivel4/professor/compartilhadas/${l['id']}/ver",'PUT',{'atribuido_em':l['atribuido_em']});
+      if(mounted&&r['ok']==true){setState((){
+        for(final item in data['aulas'] as List){
+          if(item['id']==l['id']&&item['atribuido_em']==l['atribuido_em'])item['visto_em']=true;
+        }
+      });}
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+  }
+
+  Widget shared(Map<String,dynamic> l)=>Card(key:ValueKey(l['id']),
+    color:l['visto_em']==null?const Color(0xFFFFE3A3):null,
+    child:ExpansionTile(
+    onExpansionChanged:(open){if(open)markSeen(l);},
+    leading:l['visto_em']==null?const Icon(Icons.mark_email_unread_outlined,color:Color(0xff824200)):null,
     title:Text("${l['licao_titulo']} · ${label(l['tipo'])}"),
-    subtitle:Text("${l['turma']} · ${studyDate(l['data_aula'])} ${l['hora_inicio']??''}"),
+    subtitle:Text("${l['autor']??'A coordenação'} ${l['tipo']=='CONVITE'?'convidou você':'indicou você para substituir'}\n${l['turma']} · ${studyDate(l['data_aula'])} ${l['hora_inicio']??''}"),
     childrenPadding:const EdgeInsets.all(12),
     expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
     children:[

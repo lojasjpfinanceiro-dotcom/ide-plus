@@ -7,6 +7,7 @@ import 'people.dart';
 import 'offline_people.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'users.dart';
+import 'communication.dart';
 import 'roles.dart';
 import 'structure.dart';
 import 'study.dart';
@@ -315,7 +316,82 @@ class _SessionPageState extends State<SessionPage> {
     try{final r=await api.request('/config/limpeza/pendencias');final n=await congregationPending();if(mounted&&api.token==session)setState(()=>approvalCount=(int.tryParse(r['pendentes'].toString())??0)+n);}catch(_){}
   }
   Future<int> congregationPending()async{try{final r=await api.request('/estrutura/solicitacoes-congregacoes/pendencias');return int.tryParse(r['pendentes'].toString())??0;}catch(_){return 0;}}
+  final inboxChanges=ValueNotifier<int>(0);
+  Timer? inboxTimer;
+  int invitationCount=0,messageCount=0,noticeCount=0,inboxVersion=0;
+  bool inboxUnavailable=false;
+  GlobalKey<StudentAreaState> studentKey=GlobalKey<StudentAreaState>();
+
+  Future<void> refreshInbox()async{
+    if(!mounted||profile==null||forcePassword||level<1||level>5||restrictedOffline)return;
+    final version=++inboxVersion;
+    final session=api.token;
+    final student=level==5;
+    Future<Map<String,dynamic>?> read(String path)async{
+      try{return await api.request(path);}catch(_){return null;}
+    }
+    final results=await Future.wait([
+      read('/nivel4/comunicados?resumo=1'),
+      read(student?'/nivel4/aluno/me/avisos':'/acompanhamento/avisos'),
+    ]);
+    if(!mounted||session!=api.token||version!=inboxVersion)return;
+    final inbox=results.first,notices=results.last;
+    int number(dynamic value)=>int.tryParse('$value')??0;
+    setState((){
+      inboxUnavailable=inbox==null||notices==null;
+      if(inbox!=null){
+        invitationCount=number(inbox['convites']);
+        messageCount=number(inbox['nao_lidos']);
+      }
+      if(notices!=null){
+        noticeCount=student?studyRows(notices['avisos']).length:
+          ['acoes_hoje','aulas_hoje','campanhas_hoje','atrasados','sem_responsavel','primeiro_contato','aulas_atrasadas','aulas_proximas']
+            .where((key)=>number(notices[key])>0).length;
+      }
+    });
+    inboxChanges.value++;
+    if(inbox?.containsKey('convites')==true){
+      inboxTimer??=Timer.periodic(const Duration(minutes:1),(_)=>refreshInbox());
+    }
+  }
+
+  Widget bell(){
+    final total=messageCount+invitationCount+approvalCount+unreadNews;
+    return IconButton(tooltip:'Central de avisos',onPressed:openAvisos,
+      icon:Badge(isLabelVisible:total>0||noticeCount>0,label:total==0?null:Text(total>99?'99+':'$total'),
+        child:Icon(total>0||noticeCount>0?Icons.notifications_active:Icons.notifications_none)));
+  }
+
+  Future<void> openInvitations()async{
+    await showDialog<void>(context:context,builder:(_)=>LessonAccess(request:(path,method,body)=>api.request(path,method:method,body:body)));
+    if(mounted)await refreshInbox();
+  }
+
+  Widget inboxLinks(BuildContext ctx){
+    Widget link(String name,int count,String target,IconData icon)=>ListTile(
+      contentPadding:const EdgeInsets.symmetric(horizontal:6),
+      leading:Icon(icon),title:Text(name),trailing:count>0?Badge(label:Text('$count')):const Icon(Icons.chevron_right),
+      onTap:()=>Navigator.pop(ctx,target));
+    return Column(mainAxisSize:MainAxisSize.min,children:[
+      if(inboxUnavailable)const Text('Alguns avisos não puderam ser atualizados.'),
+      if(level!=5)InvitationTile(count:invitationCount,onTap:()=>Navigator.pop(ctx,'CONVITES')),
+      link('Comunicados',messageCount,'MENSAGENS',Icons.mail_outline),
+      if(level==5)link('Meus avisos',noticeCount,'ALUNO',Icons.school_outlined),
+      if(!delegated)link('Novidades do sistema',unreadNews,'NOVIDADES',Icons.auto_awesome_outlined),
+      if(level!=5)const Divider(),
+    ]);
+  }
+
   void startApprovalPolling(){
+    inboxTimer?.cancel();inboxTimer=null;
+    inboxVersion++;
+    invitationCount=messageCount=noticeCount=0;
+    inboxUnavailable=false;
+    studentKey=GlobalKey<StudentAreaState>();
+    if(profile!=null&&!forcePassword&&level>=1&&level<=5){
+      unawaited(refreshInbox());
+
+    }
     final generation=++approvalGeneration;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
     if(profile==null||forcePassword||![1,2].contains(level))return;
     unawaited(watchApprovals(generation,api.token));
@@ -380,6 +456,7 @@ class _SessionPageState extends State<SessionPage> {
 
   @override
   void dispose() {
+    inboxTimer?.cancel();inboxChanges.dispose();
     approvalGeneration++;cancelApprovalRetry();approvalUpdates.dispose();
     stopOffline();
     devicePush.dispose();
@@ -527,6 +604,7 @@ class _SessionPageState extends State<SessionPage> {
     approvalGeneration++;cancelApprovalRetry();approvalCount=0;approvalUpdates.value=[];
     if(delegated){await returnToPresident();return;}
     if(pushBusy)return;
+    inboxTimer?.cancel();
     if(devicePush.enabled){
       setState(()=>pushBusy=true);
       try{await devicePush.disable((path,method,body)=>api.request(path,method:method,body:body));}
@@ -673,11 +751,29 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   Future<void> openAvisos()async{
-    if(profile==null||level<1||level>4)return;
+    if(profile==null||level<1||level>5)return;
     final session=api.token;
-    final target=await showDialog<String>(context:context,builder:(_)=>AvisosDialog(level:level,delegated:delegated,updates:approvalUpdates,request:(path,method,body)=>api.request(path,method:method,body:body)));
+    unawaited(refreshInbox());
+    final target=await showDialog<String>(context:context,builder:(ctx)=>AvisosDialog(inbox:ValueListenableBuilder<int>(valueListenable:inboxChanges,builder:(_,value,child)=>inboxLinks(ctx)),level:level,delegated:delegated,updates:approvalUpdates,request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||api.token!=session||profile==null)return;
     unawaited(refreshApprovals());
+    if(target=='CONVITES'){await openInvitations();return;}
+    if(target=='NOVIDADES'){await openNews();return;}
+    if(target=='MENSAGENS'){
+      await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:(path,method,body)=>api.request(path,method:method,body:body)));
+      if(mounted&&session==api.token){
+        await studentKey.currentState?.refreshUnread();
+        await refreshInbox();
+      }
+      return;
+    }
+    if(level==5){
+      if(target=='ALUNO'){
+        if(profileMode){openHome();await WidgetsBinding.instance.endOfFrame;}
+        if(mounted&&session==api.token)await studentKey.currentState?.notices();
+      }
+      return;
+    }
     if(target==null)return;
     if(target=='CONGREGACOES'&&[1,2].contains(level)){setState((){resetContextViews();structureMode=true;});return;}
     if(target=='LIMPEZA'&&level==2&&!delegated){setState((){resetContextViews();settingsMode=true;});return;}
@@ -866,8 +962,8 @@ class _SessionPageState extends State<SessionPage> {
     return Scaffold(
       appBar: AppBar(toolbarHeight:52,titleSpacing:8,titleTextStyle:const TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:Colors.white),title: Text(agendaMode ? 'IDE+ · Agenda' : vendorMode ? 'IDE+ · Fornecedor' : followMode ? 'IDE+ · Acompanhamento' : profileMode ? 'IDE+ · Meu perfil' : settingsMode ? (auxiliaryMode?'IDE+ · Cadastros auxiliares':'IDE+ · Configurações') : reportsMode ? 'IDE+ · Painel gerencial' : campaignsMode ? 'IDE+ · Campanhas' : studyMode ? 'IDE+ · Discipulado' : structureMode ? 'IDE+ · Estrutura' : rolesMode ? 'IDE+ · Cargos e funções' : usersMode ? 'IDE+ · Pessoas e acessos' : peopleMode ? 'IDE+ · Pessoas' : 'IDE+ · Início',maxLines:1,overflow:TextOverflow.ellipsis), backgroundColor: navy, foregroundColor: Colors.white, bottom:newsBanner(), actions: [
         if(offlinePeople!=null)IconButton(tooltip:offlinePeople!.online?'Cadastros pendentes: ${offlinePeople!.pending}':'Sem conexão · ${offlinePeople!.pending} cadastros pendentes',onPressed:()=>offlinePeople?.sync(),icon:Badge(isLabelVisible:offlinePeople!.pending>0,label:Text('${offlinePeople!.pending}'),child:Icon(offlinePeople!.online?Icons.cloud_upload_outlined:Icons.cloud_off_outlined))),
-        if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : loadSummary, icon: const Icon(Icons.refresh)),
-        if(level>=1&&level<=4) IconButton(tooltip:'Central de avisos',onPressed:openAvisos,icon:Badge(isLabelVisible:approvalCount>0,label:Text('$approvalCount'),child:Icon(approvalCount>0?Icons.notifications_active:Icons.notifications_none))),
+        if (!peopleMode && !usersMode && !rolesMode && !structureMode && !studyMode && !campaignsMode && !reportsMode && !settingsMode && !profileMode && !followMode && !vendorMode && !agendaMode) IconButton(tooltip: 'Atualizar indicadores', onPressed: loadingSummary ? null : (){refreshInbox();loadSummary();}, icon: const Icon(Icons.refresh)),
+        if(level>=1&&level<=4)bell(),
         if(peopleMode||usersMode||rolesMode||structureMode||studyMode||campaignsMode||reportsMode||settingsMode||profileMode||followMode||vendorMode||agendaMode)IconButton(tooltip:'Início',onPressed:openHome,icon:const Icon(Icons.home_outlined)),
         IconButton(tooltip: 'Sair', onPressed: signOut, icon: const Icon(Icons.logout)),
       ]),
@@ -876,7 +972,7 @@ class _SessionPageState extends State<SessionPage> {
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onPastoral:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=false;avisosNavigation++;}),onNewPerson:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=true;avisosNavigation++;}),onEditPerson:editPersonFromDirectory) : peopleMode ? PeoplePage(key:ValueKey('people-$avisosNavigation'),initialStatus:initialPeopleStatus,quickCreate:quickPerson,
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(invites:invitationCount,onInboxClosed:refreshInbox,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onPastoral:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=false;avisosNavigation++;}),onNewPerson:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=true;avisosNavigation++;}),onEditPerson:editPersonFromDirectory) : peopleMode ? PeoplePage(key:ValueKey('people-$avisosNavigation'),initialStatus:initialPeopleStatus,quickCreate:quickPerson,
           read: api.readList, profile: profile!, canCreate: canCreatePeople,offline:offlinePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
           readDetail: (path) => api.request(path),
           action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
@@ -893,6 +989,7 @@ class _SessionPageState extends State<SessionPage> {
                   ...profileIdentityLines(),
                 ])),
               ]),
+              if(invitationCount>0)InvitationTile(count:invitationCount,onTap:openInvitations),
               if(level==1)Padding(padding:const EdgeInsets.only(top:8),child:FilledButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Alternar níveis 1 a 5'))),
               if(level==1) Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(onPressed:()=>setState((){resetContextViews();usersMode=true;}),icon:const Icon(Icons.groups_outlined),label:const Text('Todas as pessoas'))),
               if(level>=1&&level<=3)Wrap(spacing:6,runSpacing:4,children:[
@@ -956,10 +1053,10 @@ class _SessionPageState extends State<SessionPage> {
     if(level==5){
       return Scaffold(appBar:AppBar(title:Text(profileMode?'IDE+ · Meu perfil':'IDE+ · Aluno'),bottom:newsBanner(),actions:[
       if(!delegated)IconButton(tooltip:profileMode?'Voltar ao aluno':'Meu perfil',onPressed:profileMode?openHome:()=>openMyProfile(),icon:Icon(profileMode?Icons.home_outlined:Icons.person_outline)),
-      if(!delegated)IconButton(tooltip:'Novidades do sistema',onPressed:openingNews?null:openNews,icon:const Icon(Icons.auto_awesome_outlined)),
+      bell(),
       if(!delegated&&DevicePush.supported)IconButton(onPressed:pushBusy?null:togglePush,icon:Icon(devicePush.enabled?Icons.notifications_active:Icons.notifications_off_outlined),tooltip:devicePush.enabled?'Desativar notificações':'Ativar notificações'),
       IconButton(onPressed:signOut,icon:const Icon(Icons.logout),tooltip:delegated?'Voltar à presidência':'Sair'),
-    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:profileMode?SingleChildScrollView(padding:const EdgeInsets.all(12),child:ProfilePage(profile:profile!,request:(path,method,body)=>api.request(path,method:method,body:body),onSaved:loadProfile)):Column(children:[Padding(padding:const EdgeInsets.fromLTRB(12,8,12,4),child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileShortcut(size:44),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:profileIdentityLines()))])))),Expanded(child:StudentArea(key:ValueKey("aluno-${profile?['id']}"),resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true))])));
+    ]),bottomNavigationBar:delegatedBanner(),body:SafeArea(child:profileMode?SingleChildScrollView(padding:const EdgeInsets.all(12),child:ProfilePage(profile:profile!,request:(path,method,body)=>api.request(path,method:method,body:body),onSaved:loadProfile)):Column(children:[Padding(padding:const EdgeInsets.fromLTRB(12,8,12,4),child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileShortcut(size:44),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:profileIdentityLines()))])))),Expanded(child:StudentArea(key:studentKey,onInboxClosed:refreshInbox,resolve:api.resolveMaterial,request:(path,method,body)=>api.request(path,method:method,body:body),embedded:true))])));
     }
     return KeyedSubtree(key:ValueKey('perfil-$sessionGeneration-${profile?['id']}-${profile?['cidade_id']}'),child:dashboard());
   }

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'users.dart';
 
 class AvisosDialog extends StatefulWidget {
-  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false,this.updates});
+  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false,this.updates,this.inbox});
+  final Widget? inbox;
   final ValueNotifier<List<Map<String,dynamic>>>? updates;
   final int level;
   final bool delegated;
@@ -47,7 +48,7 @@ class _AvisosDialogState extends State<AvisosDialog>{
   ])));
   int count(String key)=>int.tryParse(data?[key]?.toString()??'')??0;
   @override
-  void initState(){super.initState();widget.updates?.addListener(syncRequests);load();loadRequests();}
+  void initState(){super.initState();if(widget.level==5)return;widget.updates?.addListener(syncRequests);load();loadRequests();}
   void syncRequests(){if(mounted&&canReview)setState(()=>requests=widget.updates!.value);}
   @override
   void dispose(){widget.updates?.removeListener(syncRequests);super.dispose();}
@@ -70,6 +71,8 @@ class _AvisosDialogState extends State<AvisosDialog>{
   }
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    if(widget.inbox!=null)widget.inbox!,
+    if(widget.level!=5)...[
     const Text('Pendências e compromissos calculados com os registros atuais da sua área de acesso.'),
     if(canReview)...[const SizedBox(height:10),if(widget.delegated)const Text('Autorizações reais disponíveis para consulta; a limpeza de dados continua protegida.'),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],Row(children:[ChoiceChip(label:const Text('Pendentes'),selected:!history,onSelected:(_)=>setState(()=>history=false)),const SizedBox(width:8),ChoiceChip(label:const Text('Histórico'),selected:history,onSelected:(_)=>setState(()=>history=true))]),if(!requestLoading&&requestError==null&&!requests.any((r)=>pending(r)!=history))Text(history?'Nenhum histórico.':'Nenhuma pendência de limpeza.'),for(final r in requests.where((r)=>pending(r)!=history))requestCard(r)],
     if(canReview)Card(child:ListTile(leading:const Icon(Icons.church_outlined),title:const Text('Autorizações de congregações'),subtitle:const Text('Consultar solicitações, decisões e histórico'),onTap:()=>Navigator.pop(context,'CONGREGACOES'))),
@@ -91,5 +94,6 @@ class _AvisosDialogState extends State<AvisosDialog>{
       aviso('aulas_proximas','Aulas dos próximos 7 dias','Aulas futuras já agendadas.','TURMAS',Icons.date_range_outlined),
       const Padding(padding:EdgeInsets.only(top:8),child:Text('Uma pessoa pode aparecer em mais de uma categoria. Os números não devem ser somados como pessoas únicas.')),
     ],
-  ]))),actions:[TextButton(onPressed:loading||requestBusy?null:(){load();loadRequests();},child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+    ],
+  ]))),actions:[if(widget.level!=5)TextButton(onPressed:loading||requestBusy?null:(){load();loadRequests();},child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }

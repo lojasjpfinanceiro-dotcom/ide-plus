@@ -9,14 +9,15 @@ import 'study.dart' show studyRows,studyDate,lessonStep,lessonSourceLabel,lesson
 import 'materials.dart' show safeMaterialUrl,MaterialLink;
 
 class StudentArea extends StatefulWidget{
-  const StudentArea({super.key,required this.request,this.resolve,this.embedded=false});
+  const StudentArea({super.key,required this.request,this.resolve,this.embedded=false,this.onInboxClosed});
   final MaterialLink? resolve;
   final bool embedded;
+  final VoidCallback? onInboxClosed;
   final UserRequest request;
   @override
-  State<StudentArea> createState()=>_StudentAreaState();
+  State<StudentArea> createState()=>StudentAreaState();
 }
-class _StudentAreaState extends State<StudentArea>{
+class StudentAreaState extends State<StudentArea>{
   Map<String,dynamic> data={};
   bool loading=true;
   int? unread;
@@ -43,7 +44,7 @@ class _StudentAreaState extends State<StudentArea>{
   }
   Future<void> inbox()async{
     await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request));
-    if(mounted)await refreshUnread();
+    if(mounted){await refreshUnread();widget.onInboxClosed?.call();}
   }
   Future<void> open(Uri url)async{
     try{if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw Exception('Não foi possível abrir o material.');}
