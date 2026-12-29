@@ -74,7 +74,7 @@ void main(){
     expect(find.text('1 turma(s) · 5 matrícula(s) · 2 aula(s)'),findsOneWidget);
     await tester.tap(find.text('Professor teste'));
     await tester.pumpAndSettle();
-    expect(find.text('Nível 4 · Professor'),findsOneWidget);
+    expect(find.text('Função: Professor'),findsNWidgets(2));
     await tester.tap(find.text('Trocar nível'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('5 · Aluno'));
@@ -83,10 +83,11 @@ void main(){
     await tester.tap(find.text('Aluno teste'));
     await tester.pumpAndSettle();
     expect(find.text('IDE+ · Aluno'),findsOneWidget);
-    expect(find.text('Nível 5 · Aluno'),findsOneWidget);
-    await tester.tap(find.text('Presidente (1)'));
+    expect(find.text('Função: Aluno'),findsNWidgets(2));
+    await tester.tap(find.text('Presidente'));
     await tester.pumpAndSettle();
     expect(find.text('Olá, Presidente teste'),findsOneWidget);
+    expect(find.text('Função: Pastor Presidente'),findsOneWidget);
     expect(loginCount,1);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
