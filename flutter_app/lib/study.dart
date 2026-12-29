@@ -1,3 +1,4 @@
+import 'lesson_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -521,6 +522,7 @@ class ClassDetail extends StatefulWidget{
   State<ClassDetail> createState()=>_ClassDetailState();
 }
 class _ClassDetailState extends State<ClassDetail>{
+  String? expandedLesson;
   List<Map<String,dynamic>> students=[],lessons=[];
   bool loading=true;
   late int tab=widget.initialTab;
@@ -637,6 +639,13 @@ class _ClassDetailState extends State<ClassDetail>{
   @override
   Widget build(BuildContext context){
     const blue=Color(0xFF175DA8),purple=Color(0xFF6542A6),green=Color(0xFF176B42),orange=Color(0xFF9A4C08),teal=Color(0xFF087C83);
+    final timeline=[...lessons]..sort((a,b){
+      final date=studyDate(a['data_aula']).compareTo(studyDate(b['data_aula']));
+      if(date!=0)return date;
+      final hour=(a['hora_inicio']??'').toString().compareTo((b['hora_inicio']??'').toString());
+      if(hour!=0)return hour;
+      return (int.tryParse('${a['id']}')??0).compareTo(int.tryParse('${b['id']}')??0);
+    });
     final done=lessons.where((l)=>l['professora_confirmou']==true).length;
     final pending=lessons.where((l)=>l['professora_confirmou']!=true).firstOrNull;
     final next=students.isEmpty?1:lessons.isEmpty?2:pending!=null?3:4;
@@ -710,10 +719,16 @@ class _ClassDetailState extends State<ClassDetail>{
             if(!archived&&!loading&&error==null)action('Matricular aluno',Icons.person_add_alt_1,blue,enroll),
           ],
           if(tab==2)...[
-            Text('2. Programação de aulas',style:Theme.of(context).textTheme.titleLarge),
-            lessonStep('Prepare a aula','Escolha a lição, livro ou texto próprio; depois programe o encontro.',Icons.edit_note,purple),
-            if(!archived&&!loading&&error==null)action('Preparar e agendar aula',Icons.add,purple,schedule),
-            OutlinedButton.icon(onPressed:materials,icon:const Icon(Icons.menu_book_outlined),label:const Text('Materiais das aulas')),
+            if(!loading&&error==null)...[
+              Text('${lessons.length} ${lessons.length==1?'aula':'aulas'} · $done com chamada',
+                style:const TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:Color(0xff142b50))),
+              const SizedBox(height:8),
+              Row(children:[
+                if(!archived)Expanded(child:action('Agendar aula',Icons.add,purple,schedule)),
+                if(!archived)const SizedBox(width:8),
+                Expanded(child:OutlinedButton.icon(onPressed:materials,icon:const Icon(Icons.menu_book_outlined,size:18),label:const Text('Materiais'))),
+              ]),
+            ],
           ],
           if(tab==3)...[
             Text('3. Registro de frequência',style:Theme.of(context).textTheme.titleLarge),
@@ -738,19 +753,22 @@ class _ClassDetailState extends State<ClassDetail>{
             trailing:Wrap(spacing:0,children:[if(s['acesso_vinculado']==true)IconButton(tooltip:'Enviar comunicado',onPressed:()=>communicate('ALUNO',s['id'],s['nome'].toString()),icon:const Icon(Icons.mail_outline)),IconButton(tooltip:'Avaliação do aluno',onPressed:()=>assessment(s),icon:const Icon(Icons.quiz_outlined))]),onTap:userLevel(widget.profile['nivel'])<=4&&s['acesso_vinculado']!=true?()=>enableAccess(s):null),
         ]else...[
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
-          for(final l in lessons)Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:12),leading:const Icon(Icons.event_note_outlined),
-            title:Text(l['licao_titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
-            trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='edit'){await schedule(l);}else if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[const PopupMenuItem(value:'edit',child:Text('Alterar aula')),PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
-            Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              lessonStep('1. ${lessonSourceLabel(l['fonte_conteudo'])}',l['conteudo_aula']?.toString()??'Consulte o conteúdo e os materiais da lição.',Icons.menu_book_outlined,lessonSourceColor(l['fonte_conteudo'])),
+          for(final (index,l) in timeline.indexed.toList().reversed)
+            LessonSummary(
+              key:ValueKey(l['id']),number:index+1,lesson:l,
+              expanded:expandedLesson==userId(l['id']),
+              toggle:()=>setState(()=>expandedLesson=expandedLesson==userId(l['id'])?null:userId(l['id'])),
+              menu:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='edit'){await schedule(l);}else if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[const PopupMenuItem(value:'edit',child:Text('Alterar aula')),PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))]),
+            details:(_)=>Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              lessonStep(lessonSourceLabel(l['fonte_conteudo']),l['conteudo_aula']?.toString()??'Consulte o conteúdo e os materiais da lição.',Icons.menu_book_outlined,lessonSourceColor(l['fonte_conteudo'])),
               if(!archived&&(userId(widget.profile['id'])==userId(widget.row['professor_id'])||userLevel(widget.profile['nivel'])<=3))
                 OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>LessonAccess(request:widget.request,lesson:l)),
                   icon:const Icon(Icons.person_add_alt),label:const Text('Convidar ou indicar substituto')),
               if(!archived)OutlinedButton.icon(onPressed:()=>prepareLesson(l),icon:const Icon(Icons.edit_note),label:const Text('Preparar / alterar conteúdo')),
-              if(!archived)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:green,foregroundColor:Colors.white),onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'2. Alterar chamada':'2. Fazer chamada')),
-              OutlinedButton.icon(onPressed:results,icon:const Icon(Icons.bar_chart),label:const Text('3. Acompanhar frequência')),
+              if(!archived)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:green,foregroundColor:Colors.white),onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'Alterar chamada':'Fazer chamada')),
+              OutlinedButton.icon(onPressed:results,icon:const Icon(Icons.bar_chart),label:const Text('Acompanhar frequência')),
             ])),
-          ])),
+          ),
         ],
       ],
     ])),
