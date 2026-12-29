@@ -543,10 +543,10 @@ class _ClassDetailState extends State<ClassDetail>{
       read:widget.read,city:userId(widget.row['cidade_id']),turmaId:userId(widget.row['id']),request:widget.request,profile:widget.profile,save:(id)async{await widget.request('$path/alunos','POST',{'pessoa_id':id});}));
     if(mounted&&saved==true)await load();
   }
-  Future<void> schedule()async{
+  Future<void> schedule([Map<String,dynamic>? lesson])async{
     if(!await ensureStudyTeacher(context,widget.request)||!mounted)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonSchedule(
-      request:widget.request,curriculum:widget.row['curriculo_id'].toString(),path:'$path/aulas'));
+      request:widget.request,curriculum:widget.row['curriculo_id'].toString(),lesson:lesson,path:lesson==null?'$path/aulas':"/nivel4/aulas/${lesson['id']}/agendamento"));
     if(mounted&&saved==true)await load();
   }
   Future<void> communicate(String type,dynamic id,String name)async{
@@ -740,7 +740,7 @@ class _ClassDetailState extends State<ClassDetail>{
           if(lessons.isEmpty)const Text('Nenhuma aula cadastrada.'),
           for(final l in lessons)Card(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:12),leading:const Icon(Icons.event_note_outlined),
             title:Text(l['licao_titulo']?.toString()??'Aula',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${studyDate(l['data_aula'])}${l['hora_inicio']!=null?' · ${l['hora_inicio'].toString().substring(0,5)}–${l['hora_fim']?.toString().substring(0,5)??''}':''} · ${l['tipo_aula']??''} · ${l['presentes']??0} presentes${l['professora_confirmou']==true?' · Chamada registrada':''}'),
-            trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
+            trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='edit'){await schedule(l);}else if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[const PopupMenuItem(value:'edit',child:Text('Alterar aula')),PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
             Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               lessonStep('1. ${lessonSourceLabel(l['fonte_conteudo'])}',l['conteudo_aula']?.toString()??'Consulte o conteúdo e os materiais da lição.',Icons.menu_book_outlined,lessonSourceColor(l['fonte_conteudo'])),
               if(!archived&&(userId(widget.profile['id'])==userId(widget.row['professor_id'])||userLevel(widget.profile['nivel'])<=3))
@@ -851,7 +851,8 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
   ));
 }
 class LessonSchedule extends StatefulWidget{
-  const LessonSchedule({super.key,required this.request,required this.curriculum,required this.path});
+  const LessonSchedule({super.key,required this.request,required this.curriculum,required this.path,this.lesson});
+  final Map<String,dynamic>? lesson;
   final UserRequest request;
   final String curriculum,path;
   @override
@@ -879,13 +880,35 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
   String? selected,error;
   final local=TextEditingController(),link=TextEditingController(),content=TextEditingController();
   String source='BIBLIOTECA';
-  DateTime date=DateTime.now();
+  DateTime? date;
   String type='PRESENCIAL';
   TimeOfDay? startTime,endTime;
   String clock(TimeOfDay t)=>'${t.hour.toString().padLeft(2,'0')}:${t.minute.toString().padLeft(2,'0')}';
   bool loading=true,saving=false;
   @override
-  void initState(){super.initState();WidgetsBinding.instance.addObserver(this);load();}
+  void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lesson=widget.lesson;
+    if(lesson==null){
+      load();
+    }else{
+      loading=false;
+      date=DateTime.tryParse(lesson['data_aula'].toString());
+      type=lesson['tipo_aula'];
+      local.text=lesson['local']??'';
+      link.text=lesson['link_live']??'';
+      startTime=parseTime(lesson['hora_inicio']);
+      endTime=parseTime(lesson['hora_fim']);
+    }
+    for(final c in [local,link,content]){c.addListener(updateForm);}
+  }
+  void updateForm()=>setState((){error=null;});
+  TimeOfDay? parseTime(dynamic value){
+    if(value==null)return null;
+    final parts=value.toString().split(':');
+    return TimeOfDay(hour:int.parse(parts[0]),minute:int.parse(parts[1]));
+  }
   @override
   void dispose(){WidgetsBinding.instance.removeObserver(this);local.dispose();link.dispose();content.dispose();super.dispose();}
   Future<void> load()async{
@@ -896,36 +919,52 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
     }catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
-  Future<void> save()async{
-    final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
-    if(l==null||saving)return;
-    if(source!='BIBLIOTECA'&&(content.text.trim().isEmpty||content.text.trim().length>10000)){setState(()=>error='Informe o conteúdo ou a referência do livro (até 10.000 caracteres).');return;}
+  String? get missing {
+    if(widget.lesson==null){
+      if(selected==null)return 'Escolha a lição.';
+      if(source!='BIBLIOTECA'&&(content.text.trim().isEmpty||content.text.trim().length>10000))return 'Informe o conteúdo ou a referência (até 10.000 caracteres).';
+    }
+    if(type!='ONLINE'&&local.text.trim().isEmpty)return 'Informe o local da aula.';
+    if(local.text.trim().length>200)return 'Use até 200 caracteres no local.';
     if(type!='PRESENCIAL'){
       final uri=Uri.tryParse(link.text.trim());
-      if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty){setState(()=>error='Informe um link HTTPS válido para a reunião.');return;}
-      if(startTime==null||endTime==null){setState(()=>error='Informe o horário de início e fim da aula.');return;}
+      if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||link.text.trim().length>1000)return 'Informe um link HTTPS válido.';
     }
-    if(type=='HIBRIDA'&&local.text.trim().isEmpty){setState(()=>error='Informe o local presencial da aula híbrida.');return;}
-    if((startTime==null)!=(endTime==null)||startTime!=null&&clock(endTime!).compareTo(clock(startTime!))<=0){setState(()=>error='Informe os dois horários em ordem.');return;}
+    if(date==null)return 'Selecione a data da aula.';
+    if(startTime==null||endTime==null)return 'Informe início e fim da aula.';
+    if(clock(endTime!).compareTo(clock(startTime!))<=0)return 'O fim deve ser depois do início.';
+    return null;
+  }
+  Future<void> save()async{
+    if(saving||loading||missing!=null)return;
+    final l=options.where((x)=>userId(x['id'])==selected).firstOrNull;
+    if(widget.lesson==null&&l==null)return;
     setState((){saving=true;error=null;});
-    try{await widget.request(widget.path,'POST',{'licao_id':l['id'],'modulo_id':l['modulo_id'],'data_aula':isoDate(date),'tipo_aula':type,'local':local.text.trim(),'hora_inicio':startTime==null?null:clock(startTime!),'hora_fim':endTime==null?null:clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim(),'fonte_conteudo':source,'conteudo_aula':content.text.trim()});
+    try{
+      await widget.request(widget.path,widget.lesson==null?'POST':'PUT',{
+        if(l!=null)...{'licao_id':l['id'],'modulo_id':l['modulo_id'],'fonte_conteudo':source,'conteudo_aula':content.text.trim()},
+        'data_aula':isoDate(date!),'tipo_aula':type,'local':local.text.trim(),
+        'hora_inicio':clock(startTime!),'hora_fim':clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim(),
+      });
       if(mounted)Navigator.pop(context,true);
     }catch(e){if(mounted){setState((){saving=false;error=e.toString();});}}
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!saving,child:AlertDialog(
-    title:const Text('Preparar e agendar aula'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    title:Text(widget.lesson==null?'Preparar e agendar aula':'Alterar aula'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       if(loading)const LinearProgressIndicator(),
+      if(widget.lesson==null)...[
       lessonStep('1. Escolha a lição','Tema previsto na programação da turma.',Icons.menu_book_outlined,const Color(0xFF6542A6)),
       DropdownButtonFormField<String>(initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'Lição'),items:options.map((l)=>DropdownMenuItem(value:userId(l['id']),child:Text(l['label'].toString(),overflow:TextOverflow.ellipsis))).toList(),
         onChanged:saving||loading?null:(v)=>setState(()=>selected=v)),
       const SizedBox(height:12),
       lessonStep('2. Prepare o conteúdo','Use a biblioteca, indique o livro ou escreva sua própria lição.',Icons.edit_note,const Color(0xFF175DA8)),
       LessonContentFields(source:source,controller:content,enabled:!saving,onChanged:(v)=>setState(()=>source=v)),
-      lessonStep('3. Programe o encontro','Defina modalidade, dia e horário. Na híbrida, a presença será registrada quando o aluno entrar pelo IDE+.',Icons.event_note,const Color(0xFF176B42)),
+      ]else Text(widget.lesson!['licao_titulo'].toString()),
+      lessonStep(widget.lesson==null?'3. Programe o encontro':'Programe o encontro','Defina modalidade, dia e horário. Na híbrida, a presença será registrada quando o aluno entrar pelo IDE+.',Icons.event_note,const Color(0xFF176B42)),
       DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:const [DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),DropdownMenuItem(value:'ONLINE',child:Text('Online')),DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
       const SizedBox(height:12),
-      TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
+      if(type!='ONLINE')TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
       if(type!='PRESENCIAL')...[
         const SizedBox(height:8),
         const Text('Crie uma reunião no Google Meet, copie o link e cole abaixo. O aluno poderá entrar diretamente pelo IDE+.'),
@@ -968,9 +1007,11 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
         OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:startTime??const TimeOfDay(hour:19,minute:0));if(mounted&&t!=null){setState(()=>startTime=t);}},child:Text('Início: ${startTime==null?'Selecionar':clock(startTime!)}')),
         OutlinedButton(onPressed:saving?null:()async{final t=await showTimePicker(context:context,initialTime:endTime??const TimeOfDay(hour:20,minute:0));if(mounted&&t!=null){setState(()=>endTime=t);}},child:Text('Fim: ${endTime==null?'Selecionar':clock(endTime!)}')),
       ]),
-      OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>date=d);},child:Text('Data: ${isoDate(date)}')),
-      if(error!=null)Text(error!),
-    ]))),actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||selected==null?null:save,child:const Text('Salvar'))],
+      OutlinedButton(onPressed:saving?null:()async{final d=await showDatePicker(context:context,initialDate:date??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));if(mounted&&d!=null)setState(()=>date=d);},child:Text(date==null?'Selecionar data':'Data: ${isoDate(date!)}')),
+
+    ]))),actions:[
+      if(error!=null||missing!=null)Text(missing??error!),
+      TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancelar')),FilledButton(onPressed:saving||loading||missing!=null?null:save,child:const Text('Salvar'))],
   ));
 }
 class LessonContentFields extends StatelessWidget{

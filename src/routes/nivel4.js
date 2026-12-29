@@ -630,6 +630,37 @@ function dadosConteudoAula(body) {
   if (typeof body.conteudo_aula!=='string' || !body.conteudo_aula.trim() || body.conteudo_aula.trim().length>10000) throw erro(400,'Informe o conteúdo ou referência do livro (até 10.000 caracteres).');
   return [fonte,body.conteudo_aula.trim()];
 }
+function dadosEncontro(turma,{data_aula,hora_inicio,hora_fim,tipo_aula,local,link_live}){
+  if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para agendamentos.');
+  const dia=data(data_aula,'Data da aula',true);
+  if(dia<turma.data_inicio||turma.data_fim&&dia>turma.data_fim)throw erro(400,'Data fora do período da turma.');
+  const hora=v=>{if(!v)return null;if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(v)))throw erro(400,'Horário inválido.');return String(v).slice(0,5);};
+  const hi=hora(hora_inicio),hf=hora(hora_fim);
+  if(!hi||!hf||hf<=hi)throw erro(400,'Informe início e término em ordem.');
+  const link=texto(link_live,1000,'Link');
+  if(link){try{const url=new URL(link);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch{throw erro(400,'Informe um link HTTPS válido.');}}
+  if(!['PRESENCIAL','ONLINE','HIBRIDA'].includes(tipo_aula))throw erro(400,'Tipo de aula inválido.');
+  const lugar=texto(local,200,'Local');
+  if(tipo_aula!=='ONLINE'&&!lugar)throw erro(400,'Informe o local da aula.');
+  if(tipo_aula!=='PRESENCIAL'&&!link)throw erro(400,'Informe o link da aula.');
+  return {dia,hi,hf,lugar,link:tipo_aula==='PRESENCIAL'?null:link};
+}
+
+router.put('/aulas/:id/agendamento',async(req,res)=>{
+  const u=req.usuario;
+  if(u.nivel>4||u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para agendar aulas.');
+  await transacao(async client=>{
+    const aula=(await client.query('SELECT turma_id,id FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
+    const turma=aula&&await carregarTurma(u,aula.turma_id,client);
+    if(!turma)throw erro(404,'Aula não encontrada.');
+    await exigirDocente(u,turma);
+    const {dia,hi,hf,lugar,link}=dadosEncontro(turma,req.body||{});
+    await client.query(`UPDATE aulas_ministradas SET data_aula=$1,hora_inicio=$2,hora_fim=$3,
+      tipo_aula=$4,local=$5,link_live=$6 WHERE id=$7`,[dia,hi,hf,req.body.tipo_aula,lugar,link,aula.id]);
+  });
+  res.json({ok:true});
+});
+
 // Criar aula
 router.post('/turmas/:id/aulas', async (req, res) => {
   const u = req.usuario;
@@ -638,28 +669,20 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   
   await exigirDocente(u,turma);
   if(u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para agendar aulas.');
-  const { licao_id, modulo_id, data_aula, hora_inicio, hora_fim, tipo_aula, local, link_live } = req.body;
+  const { licao_id, modulo_id, data_aula, tipo_aula } = req.body;
   const [fonte,conteudo]=dadosConteudoAula(req.body);
   
   if (!licao_id || !modulo_id || !data_aula) 
     return res.status(400).json({ erro: 'Informe lição, módulo e data.' });
   
-  if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para agendamentos.');
-  const dia=data(data_aula,'Data da aula',true);
-  if(dia<turma.data_inicio||turma.data_fim&&dia>turma.data_fim)throw erro(400,'Data fora do período da turma.');
-  const hora=v=>{if(!v)return null;if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(v)))throw erro(400,'Horário inválido.');return String(v).slice(0,5);};
-  const hi=hora(hora_inicio),hf=hora(hora_fim);
-  if((hi&&!hf)||(!hi&&hf)||hi&&hf&&hf<=hi)throw erro(400,'Informe início e término em ordem.');
-  const link=texto(link_live,1000,'Link');
-  if(link){try{const url=new URL(link);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch{throw erro(400,'Informe um link HTTPS válido.');}}
-  if(!['PRESENCIAL','ONLINE','HIBRIDA'].includes(tipo_aula||'PRESENCIAL'))throw erro(400,'Tipo de aula inválido.');
+  const {dia,hi,hf,link,lugar}=dadosEncontro(turma,req.body);
   if(!(await db.query('SELECT 1 FROM licoes l JOIN modulos m ON m.id=l.modulo_id WHERE l.id=$1 AND m.id=$2 AND m.curriculo_id=$3',[id(licao_id),id(modulo_id),turma.curriculo_id])).rowCount)throw erro(400,'Lição não pertence ao currículo da turma.');
   const { rows } = await db.query(
     `INSERT INTO aulas_ministradas (turma_id, licao_id, modulo_id, data_aula, hora_inicio, hora_fim, 
                                     tipo_aula, local, link_live, criado_por, fonte_conteudo, conteudo_aula)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [turma.id, licao_id, modulo_id, dia,hi,hf,
-     tipo_aula || 'PRESENCIAL', texto(local,200,'Local'),link,u.id,fonte,conteudo]
+     tipo_aula,lugar,link,u.id,fonte,conteudo]
   );
   
   res.status(201).json(rows[0]);
