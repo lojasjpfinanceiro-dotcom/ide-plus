@@ -1472,6 +1472,32 @@ class _LessonAccessState extends State<LessonAccess>{
     }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
   }
 
+  Future<void> withdraw(Map<String,dynamic> lesson)async{
+    if(busy)return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Desistir desta aula?'),
+      content:SingleChildScrollView(child:Text(
+        "${lesson['licao_titulo']} · ${lesson['turma']} · ${studyDate(lesson['data_aula'])}\n\n"
+        'O convite sairá da sua lista e o acesso por ele será encerrado. O titular e quem convidou receberão um aviso. A aula e a chamada serão preservadas.')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar desistência')),
+      ]));
+    if(!mounted||confirmed!=true||busy)return;
+    setState((){busy=true;error=null;});
+    try{
+      await widget.request("/nivel4/professor/compartilhadas/${lesson['id']}/responder",'PUT',{
+        'situacao':'DESISTIR','atribuido_em':lesson['atribuido_em'],
+      });
+      if(!mounted)return;
+      setState((){
+        data={...data,'aulas':studyRows(data['aulas']).where((a)=>a['id']!=lesson['id']).toList()};
+        feedback='Desistência registrada. Convite removido.';
+        busy=false;
+      });
+    }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
+  }
+
   Widget shared(Map<String,dynamic> l){
     final pending=l['situacao']=='PENDENTE';
     final highlight=pending||(active(l['situacao'])&&l['visto_em']==null);
@@ -1509,6 +1535,10 @@ class _LessonAccessState extends State<LessonAccess>{
         if(mounted&&saved==true)await refresh();
       },child:Text(l['professora_confirmou']==true?'Alterar chamada':'Fazer chamada')),
         ],
+        if(data['pode_responder']==true&&(pending||active(l['situacao'])))
+          TextButton.icon(onPressed:()=>withdraw(l),icon:const Icon(Icons.exit_to_app),
+            style:TextButton.styleFrom(foregroundColor:const Color(0xffa32020)),
+            label:const Text('Desistir e remover')),
     ]));
   }
 
@@ -1521,7 +1551,7 @@ class _LessonAccessState extends State<LessonAccess>{
         if(busy)const LinearProgressIndicator()
         else if(error!=null)Text(error!)
         else if(widget.lesson==null)...[
-          if(aulas.isEmpty)const Text('Você ainda não recebeu convites.'),
+          if(feedback!=null)Text(feedback!) else if(aulas.isEmpty)const Text('Nenhum convite disponível.'),
           for(final l in aulas)shared(l),
         ]else...[
           const Text('O acesso começa após o aceite. Substitutos com permissão também podem fazer a chamada.'),

@@ -1089,23 +1089,27 @@ router.put('/professor/compartilhadas/:id/responder',async(req,res)=>{
   const u=req.usuario;
   if(u.delegacao||u.nivel>4)throw erro(403,'Somente o professor convidado pode responder com sua própria conta.');
   const {situacao,atribuido_em,justificativa}=req.body||{};
-  if(!['ACEITO','RECUSADO'].includes(situacao))throw erro(400,'Escolha aceitar ou recusar.');
+  const desistiu=situacao==='DESISTIR';
+  if(!desistiu&&!['ACEITO','RECUSADO'].includes(situacao))throw erro(400,'Resposta inválida.');
   const motivo=situacao==='RECUSADO'?texto(justificativa,500,'Justificativa'):null;
   const aula=id(req.params.id);
   await transacao(async client=>{
-    const params=[u.id,u.denominacao_id,aula,atribuido_em];
+    const params=[u.id,u.denominacao_id,aula,atribuido_em,desistiu];
     const convite=(await client.query(`SELECT a.tipo,a.concedido_por,t.professor_id,t.cidade_id,t.nome AS turma,
       u.nome,l.titulo,am.data_aula,am.parte,am.subtitulo ${acessoAtivo}
-      AND a.aula_id=$3 AND a.atribuido_em::text=$4 AND a.situacao='PENDENTE' FOR UPDATE OF a`,params)).rows[0];
+      AND a.aula_id=$3 AND a.atribuido_em::text=$4 AND (a.situacao='PENDENTE'
+        OR ($5::boolean AND a.situacao IN ('ACEITO','ANTERIOR'))) FOR UPDATE OF a`,params)).rows[0];
     if(!convite)throw erro(409,'Convite indisponível ou já respondido. Atualize a lista.');
     await client.query(`UPDATE acessos_aula SET situacao=$3,justificativa=$4,respondido_em=NOW(),visto_em=NOW()
-      WHERE professor_id=$1 AND aula_id=$2`,[u.id,aula,situacao,motivo]);
+      WHERE professor_id=$1 AND aula_id=$2`,[u.id,aula,desistiu?'CANCELADO':situacao,motivo]);
     const tipo=convite.tipo==='SUBSTITUICAO'?'Substituição':'Convite';
-    const resposta=situacao==='ACEITO'?'aceitou':'recusou';
+    const resposta=desistiu?(tipo==='Convite'?'desistiu de participar':'desistiu da substituição'):
+      (situacao==='ACEITO'?'aceitou':'recusou')+' '+(tipo==='Convite'?'o convite':'a substituição');
     const parte=convite.parte>1?' · Parte '+convite.parte+' — '+convite.subtitulo:'';
-    const titulo=tipo+' · '+(situacao==='ACEITO'?'Aceite confirmado':'Recusa');
-    const mensagem=convite.nome+' '+resposta+' '+(tipo==='Convite'?'o convite':'a substituição')+
-      ' para '+convite.titulo+parte+' ('+convite.turma+', '+convite.data_aula+').'+(motivo?'\nJustificativa: '+motivo:'');
+    const titulo=tipo+' · '+(desistiu?'Desistência':situacao==='ACEITO'?'Aceite confirmado':'Recusa');
+    const mensagem=convite.nome+' '+resposta+' na aula '+convite.titulo+parte+' ('+convite.turma+', '+convite.data_aula+').'+
+      (motivo?'\nJustificativa: '+motivo:'')+
+      (desistiu?'\nA aula continua agendada. O titular pode ministrá-la ou convidar outra pessoa.':'');
     await client.query(`WITH destinatarios AS (
         SELECT id FROM usuarios WHERE id IN ($1,$2) AND ativo AND denominacao_id=$3
           AND (nivel=1 OR cidade_id=$4) AND id<>$5
