@@ -1510,6 +1510,16 @@ class _LessonAccessState extends State<LessonAccess>{
       subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         status(l['situacao']),
         Text("${l['autor']??'A coordenação'} ${l['tipo']=='CONVITE'?'convidou você':'indicou você para substituir'}\n${l['turma']} · ${studyDate(l['data_aula'])} $hours"),
+        if(pending||active(l['situacao']))
+          if(data['pode_responder']==false)
+            const Text('Para desistir, entre com sua própria conta.')
+          else
+            Padding(padding:const EdgeInsets.only(top:6),child:OutlinedButton(
+              onPressed:()=>withdraw(l),
+              style:OutlinedButton.styleFrom(foregroundColor:const Color(0xff9c2020),
+                backgroundColor:const Color(0xfffff4f4),side:const BorderSide(color:Color(0xffdd9999)),
+                padding:const EdgeInsets.symmetric(horizontal:10,vertical:8)),
+              child:const Text('Desistir e remover',textAlign:TextAlign.center))),
       ]),
       childrenPadding:const EdgeInsets.all(12),
       expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
@@ -1535,10 +1545,6 @@ class _LessonAccessState extends State<LessonAccess>{
         if(mounted&&saved==true)await refresh();
       },child:Text(l['professora_confirmou']==true?'Alterar chamada':'Fazer chamada')),
         ],
-        if(data['pode_responder']==true&&(pending||active(l['situacao'])))
-          TextButton.icon(onPressed:()=>withdraw(l),icon:const Icon(Icons.exit_to_app),
-            style:TextButton.styleFrom(foregroundColor:const Color(0xffa32020)),
-            label:const Text('Desistir e remover')),
     ]));
   }
 
