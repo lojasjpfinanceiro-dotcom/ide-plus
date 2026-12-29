@@ -79,7 +79,7 @@ router.get('/turmas', async (req, res) => {
          (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND a.professora_confirmou)::int AS aulas_confirmadas,
          (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos,
          (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND NOT a.professora_confirmou AND a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date)::int AS aulas_atrasadas,
-         (SELECT json_build_object('id',a.id,'titulo',l.titulo,'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
+         (SELECT json_build_object('id',a.id,'titulo',concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END),'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
          FROM turmas t
          JOIN usuarios u ON u.id = t.professor_id
          JOIN curriculos cu ON cu.id = t.curriculo_id
@@ -92,7 +92,7 @@ router.get('/turmas', async (req, res) => {
          (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND a.professora_confirmou)::int AS aulas_confirmadas,
          (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos,
          (SELECT COUNT(*) FROM aulas_ministradas a WHERE a.turma_id=t.id AND NOT a.professora_confirmou AND a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date)::int AS aulas_atrasadas,
-         (SELECT json_build_object('id',a.id,'titulo',l.titulo,'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
+         (SELECT json_build_object('id',a.id,'titulo',concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END),'data',a.data_aula) FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=t.id AND NOT a.professora_confirmou ORDER BY a.data_aula,a.id LIMIT 1) AS proxima_aula
          FROM turmas t
          JOIN usuarios u ON u.id = t.professor_id
          JOIN curriculos cu ON cu.id = t.curriculo_id
@@ -117,7 +117,7 @@ router.get('/professor/painel',async(req,res)=>{
       (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status IN ('INSCRITO','ATIVO') AND NOT i.prova_concluida)::int AS avaliacoes_pendentes,
       (SELECT COUNT(*) FROM inscricoes_turma i WHERE i.turma_id=t.id AND i.status='CONCLUIDO')::int AS concluidos
       FROM turmas t WHERE ${scope} ORDER BY t.nome,t.id`,params),
-    db.query(`SELECT a.id,a.turma_id,t.nome AS turma,l.titulo AS licao_titulo,a.data_aula,a.hora_inicio,a.hora_fim,a.local,
+    db.query(`SELECT a.id,a.turma_id,t.nome AS turma,concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END) AS licao_titulo,a.data_aula,a.hora_inicio,a.hora_fim,a.local,
       CASE WHEN a.data_aula<(NOW() AT TIME ZONE 'America/Recife')::date THEN 'ATRASADA'
       WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'HOJE' ELSE 'PROXIMA' END AS situacao
       FROM aulas_ministradas a JOIN turmas t ON t.id=a.turma_id JOIN licoes l ON l.id=a.licao_id
@@ -192,7 +192,7 @@ router.get('/aluno/me',async(req,res)=>{
       FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id JOIN pessoas p ON p.id=i.pessoa_id
       JOIN curriculos cu ON cu.id=t.curriculo_id JOIN usuarios pr ON pr.id=t.professor_id
       WHERE ${scope} ORDER BY i.data_inscricao DESC,i.id DESC`,params),
-    db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,l.titulo,
+    db.query(`SELECT i.id AS matricula_id,a.id,a.data_aula,a.hora_inicio,a.local,concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END) AS titulo,
       a.professora_confirmou,pa.presente,l.tarefa,a.licao_id,a.fonte_conteudo,a.conteudo_aula,a.tipo_aula,a.link_live,a.hora_fim, CASE WHEN a.professora_confirmou OR a.data_aula < (NOW() AT TIME ZONE 'America/Recife')::date OR (a.data_aula = (NOW() AT TIME ZONE 'America/Recife')::date AND a.hora_fim IS NOT NULL AND a.hora_fim < (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'ENCERRADA' WHEN a.data_aula > (NOW() AT TIME ZONE 'America/Recife')::date OR (a.hora_inicio IS NOT NULL AND a.hora_inicio > (NOW() AT TIME ZONE 'America/Recife')::time) THEN 'AGENDADA' WHEN t.status <> 'ATIVA' THEN 'INDISPONIVEL' ELSE 'EM_ANDAMENTO' END AS status_live,e.resposta AS entrega_resposta,e.entregue_em,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id
       JOIN pessoas p ON p.id=i.pessoa_id JOIN aulas_ministradas a ON a.turma_id=t.id
       JOIN licoes l ON l.id=a.licao_id LEFT JOIN presenca_aulas pa ON pa.aula_id=a.id AND pa.inscricao_id=i.id
@@ -218,7 +218,7 @@ router.get('/aluno/me/avisos',async(req,res)=>{
     WHERE i.usuario_aluno_id=$1 AND t.denominacao_id=$2 AND p.denominacao_id=$2
       AND p.cidade_id=t.cidade_id AND ($3::bigint IS NULL OR t.cidade_id=$3)
   ), avisos AS (
-    SELECT i.id AS matricula_id,'AULA'::text AS tipo,l.titulo AS titulo,i.turma,a.data_aula::text AS data,
+    SELECT i.id AS matricula_id,'AULA'::text AS tipo,concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END) AS titulo,i.turma,a.data_aula::text AS data,
       CASE WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'Aula hoje' ELSE 'Próxima aula' END AS detalhe
     FROM matriculas i JOIN aulas_ministradas a ON a.turma_id=i.turma_id JOIN licoes l ON l.id=a.licao_id
     WHERE i.status IN ('INSCRITO','ATIVO') AND i.turma_status IN ('ATIVA','PLANEJAMENTO')
@@ -606,7 +606,7 @@ router.get('/turmas/:id/aulas', async (req, res) => {
   
   const { rows } = await db.query(
     `SELECT am.id, am.data_aula, am.hora_inicio, am.hora_fim, am.tipo_aula, am.local, am.link_live,
-            am.confirmada, am.professora_confirmou, am.licao_id, am.fonte_conteudo, am.conteudo_aula, l.titulo AS licao_titulo, l.objetivo, 
+            am.parte, am.subtitulo, am.confirmada, am.professora_confirmou, am.licao_id, am.fonte_conteudo, am.conteudo_aula, concat(l.titulo, CASE WHEN am.parte>1 THEN concat(' · Parte ',am.parte,' — ',am.subtitulo) END) AS licao_titulo, l.objetivo, 
             m.nome AS modulo_nome, m.ordem AS modulo_ordem, l.ordem AS licao_ordem,
             COUNT(pa.id)::int AS presencas, COUNT(CASE WHEN pa.presente THEN 1 END)::int AS presentes
        FROM aulas_ministradas am
@@ -630,7 +630,7 @@ function dadosConteudoAula(body) {
   if (typeof body.conteudo_aula!=='string' || !body.conteudo_aula.trim() || body.conteudo_aula.trim().length>10000) throw erro(400,'Informe o conteúdo ou referência do livro (até 10.000 caracteres).');
   return [fonte,body.conteudo_aula.trim()];
 }
-function dadosEncontro(turma,{data_aula,hora_inicio,hora_fim,tipo_aula,local,link_live}){
+function dadosEncontro(turma,{data_aula,hora_inicio,hora_fim,tipo_aula,local,link_live},anterior){
   if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Turma não está aberta para agendamentos.');
   const dia=data(data_aula,'Data da aula',true);
   if(dia<turma.data_inicio||turma.data_fim&&dia>turma.data_fim)throw erro(400,'Data fora do período da turma.');
@@ -639,7 +639,7 @@ function dadosEncontro(turma,{data_aula,hora_inicio,hora_fim,tipo_aula,local,lin
   if(!hi||!hf||hf<=hi)throw erro(400,'Informe início e término em ordem.');
   const link=texto(link_live,1000,'Link');
   if(link){try{const url=new URL(link);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch{throw erro(400,'Informe um link HTTPS válido.');}}
-  if(!['PRESENCIAL','ONLINE','HIBRIDA'].includes(tipo_aula))throw erro(400,'Tipo de aula inválido.');
+  if(!['PRESENCIAL','HIBRIDA'].includes(tipo_aula)&&!(tipo_aula==='ONLINE'&&anterior==='ONLINE'))throw erro(400,'Tipo de aula inválido.');
   const lugar=texto(local,200,'Local');
   if(tipo_aula!=='ONLINE'&&!lugar)throw erro(400,'Informe o local da aula.');
   if(tipo_aula!=='PRESENCIAL'&&!link)throw erro(400,'Informe o link da aula.');
@@ -650,16 +650,26 @@ router.put('/aulas/:id/agendamento',async(req,res)=>{
   const u=req.usuario;
   if(u.nivel>4||u.nivel===4&&!pode(u,'acompanhamento.registrar'))throw erro(403,'Sem permissão para agendar aulas.');
   await transacao(async client=>{
-    const aula=(await client.query('SELECT turma_id,id FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
+    const aula=(await client.query('SELECT turma_id,id,tipo_aula FROM aulas_ministradas WHERE id=$1 FOR UPDATE',[id(req.params.id)])).rows[0];
     const turma=aula&&await carregarTurma(u,aula.turma_id,client);
     if(!turma)throw erro(404,'Aula não encontrada.');
     await exigirDocente(u,turma);
-    const {dia,hi,hf,lugar,link}=dadosEncontro(turma,req.body||{});
+    const {dia,hi,hf,lugar,link}=dadosEncontro(turma,req.body||{},aula.tipo_aula);
     await client.query(`UPDATE aulas_ministradas SET data_aula=$1,hora_inicio=$2,hora_fim=$3,
       tipo_aula=$4,local=$5,link_live=$6 WHERE id=$7`,[dia,hi,hf,req.body.tipo_aula,lugar,link,aula.id]);
   });
   res.json({ok:true});
 });
+
+// Serializa criação e reabertura mesmo quando ainda não há aulas para bloquear.
+async function proximaParte(client,turma,licao,ignorar=null){
+  await client.query('SELECT id FROM turmas WHERE id=$1 FOR UPDATE',[turma]);
+  const {rows}=await client.query(`SELECT bool_or(professora_confirmou IS NOT TRUE) AS pendente,
+    COALESCE(max(parte),0)+1 AS proxima FROM aulas_ministradas
+    WHERE turma_id=$1 AND licao_id=$2 AND id IS DISTINCT FROM $3::bigint`,[turma,licao,ignorar]);
+  if(rows[0].pendente)throw erro(409,'Esta lição já tem uma aula ativa na turma. Altere o agendamento existente ou registre a chamada antes de continuar.');
+  return rows[0].proxima;
+}
 
 // Criar aula
 router.post('/turmas/:id/aulas', async (req, res) => {
@@ -677,15 +687,21 @@ router.post('/turmas/:id/aulas', async (req, res) => {
   
   const {dia,hi,hf,link,lugar}=dadosEncontro(turma,req.body);
   if(!(await db.query('SELECT 1 FROM licoes l JOIN modulos m ON m.id=l.modulo_id WHERE l.id=$1 AND m.id=$2 AND m.curriculo_id=$3',[id(licao_id),id(modulo_id),turma.curriculo_id])).rowCount)throw erro(400,'Lição não pertence ao currículo da turma.');
-  const { rows } = await db.query(
+  const criada=await transacao(async client=>{
+    const parte=await proximaParte(client,turma.id,id(licao_id));
+    const subtitulo=parte>1?texto(req.body.subtitulo,140,'Subtítulo da continuação',true):null;
+  const { rows } = await client.query(
     `INSERT INTO aulas_ministradas (turma_id, licao_id, modulo_id, data_aula, hora_inicio, hora_fim, 
-                                    tipo_aula, local, link_live, criado_por, fonte_conteudo, conteudo_aula)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+                                    tipo_aula, local, link_live, criado_por, fonte_conteudo, conteudo_aula, parte, subtitulo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
     [turma.id, licao_id, modulo_id, dia,hi,hf,
-     tipo_aula,lugar,link,u.id,fonte,conteudo]
+     tipo_aula,lugar,link,u.id,fonte,conteudo,parte,subtitulo]
   );
   
-  res.status(201).json(rows[0]);
+    return rows[0];
+  });
+  res.status(201).json(criada);
+
 });
 
 // Alterar somente o planejamento da aula, preservando frequência e biblioteca.
@@ -964,7 +980,7 @@ router.get('/turmas/:id/diario', async (req,res)=>{
   if(!turma)throw erro(404,'Turma não encontrada.');
   const [alunos,aulas,chamadas]=await Promise.all([
     db.query('SELECT i.id,p.nome,i.status FROM inscricoes_turma i JOIN pessoas p ON p.id=i.pessoa_id WHERE i.turma_id=$1 ORDER BY p.nome,i.id',[turma.id]),
-    db.query('SELECT a.id,a.data_aula,a.professora_confirmou,l.titulo FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=$1 ORDER BY a.data_aula,a.id',[turma.id]),
+    db.query(`SELECT a.id,a.data_aula,a.professora_confirmou,concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END) AS titulo FROM aulas_ministradas a JOIN licoes l ON l.id=a.licao_id WHERE a.turma_id=$1 ORDER BY a.data_aula,a.id`,[turma.id]),
     db.query('SELECT pa.aula_id,pa.inscricao_id,pa.presente FROM presenca_aulas pa JOIN aulas_ministradas a ON a.id=pa.aula_id JOIN inscricoes_turma i ON i.id=pa.inscricao_id AND i.turma_id=a.turma_id WHERE a.turma_id=$1',[turma.id])
   ]);
   res.json({alunos:alunos.rows,aulas:aulas.rows,chamadas:chamadas.rows});
@@ -1057,7 +1073,7 @@ const acessoAtivo=`FROM acessos_aula a JOIN aulas_ministradas am ON am.id=a.aula
 router.get('/professor/compartilhadas',async(req,res)=>{
   const u=req.usuario;
   const aulas=(await db.query(`SELECT am.id,am.data_aula,am.hora_inicio,am.local,am.link_live,
-    am.conteudo_aula,am.professora_confirmou,t.nome AS turma,l.titulo AS licao_titulo,
+    am.conteudo_aula,am.professora_confirmou,t.nome AS turma,concat(l.titulo, CASE WHEN am.parte>1 THEN concat(' · Parte ',am.parte,' — ',am.subtitulo) END) AS licao_titulo,
     l.objetivo,l.resumo,l.tarefa,l.slides_url,a.tipo ${acessoAtivo} ORDER BY am.data_aula DESC,am.id DESC`,
     [u.id,u.denominacao_id])).rows;
   res.json({aulas});
@@ -1117,6 +1133,7 @@ router.post('/aulas/:id/chamada', async (req,res) => {
      if(!turma)throw erro(404,'Aula não encontrada.');
      if(!['PLANEJAMENTO','ATIVA'].includes(turma.status))throw erro(409,'Reabra a turma antes de corrigir a chamada.');
      if((await client.query("SELECT 1 FROM inscricoes_turma WHERE turma_id=$1 AND status='CONCLUIDO' LIMIT 1",[turma.id])).rowCount)throw erro(409,'Turma com conclusão registrada. Preserve o histórico.');
+     await proximaParte(client,turma.id,aula.licao_id,aula.id);
      await client.query('DELETE FROM presenca_aulas WHERE aula_id=$1',[aula.id]);
      await client.query('UPDATE aulas_ministradas SET professora_confirmou=FALSE,confirmada=FALSE,data_confirmacao=NULL WHERE id=$1',[aula.id]);
    });

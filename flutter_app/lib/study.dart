@@ -546,7 +546,7 @@ class _ClassDetailState extends State<ClassDetail>{
   Future<void> schedule([Map<String,dynamic>? lesson])async{
     if(!await ensureStudyTeacher(context,widget.request)||!mounted)return;
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>LessonSchedule(
-      request:widget.request,curriculum:widget.row['curriculo_id'].toString(),lesson:lesson,path:lesson==null?'$path/aulas':"/nivel4/aulas/${lesson['id']}/agendamento"));
+      request:widget.request,curriculum:widget.row['curriculo_id'].toString(),history:lessons,lesson:lesson,path:lesson==null?'$path/aulas':"/nivel4/aulas/${lesson['id']}/agendamento"));
     if(mounted&&saved==true)await load();
   }
   Future<void> communicate(String type,dynamic id,String name)async{
@@ -851,7 +851,8 @@ class _EnrollmentFormState extends State<EnrollmentForm>{
   ));
 }
 class LessonSchedule extends StatefulWidget{
-  const LessonSchedule({super.key,required this.request,required this.curriculum,required this.path,this.lesson});
+  const LessonSchedule({super.key,required this.request,required this.curriculum,required this.path,this.lesson,this.history=const []});
+  final List<Map<String,dynamic>> history;
   final Map<String,dynamic>? lesson;
   final UserRequest request;
   final String curriculum,path;
@@ -859,6 +860,13 @@ class LessonSchedule extends StatefulWidget{
   State<LessonSchedule> createState()=>_LessonScheduleState();
 }
 class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObserver{
+  final subtitle=TextEditingController();
+  Iterable<Map<String,dynamic>> get previous=>widget.history.where((a)=>selected!=null&&userId(a['licao_id'])==selected);
+  bool get pending=>previous.any((a)=>a['professora_confirmou']!=true);
+  int get nextPart=>previous.fold<int>(0,(last,a){
+    final part=int.tryParse(a['parte'].toString())??1;
+    return part>last?part:last;
+  })+1;
   final pasteKey=GlobalKey();
   bool returningFromMeet=false;
   void revealPaste(){
@@ -901,7 +909,7 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
       startTime=parseTime(lesson['hora_inicio']);
       endTime=parseTime(lesson['hora_fim']);
     }
-    for(final c in [local,link,content]){c.addListener(updateForm);}
+    for(final c in [local,link,content,subtitle]){c.addListener(updateForm);}
   }
   void updateForm()=>setState((){error=null;});
   TimeOfDay? parseTime(dynamic value){
@@ -910,7 +918,7 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
     return TimeOfDay(hour:int.parse(parts[0]),minute:int.parse(parts[1]));
   }
   @override
-  void dispose(){WidgetsBinding.instance.removeObserver(this);local.dispose();link.dispose();content.dispose();super.dispose();}
+  void dispose(){WidgetsBinding.instance.removeObserver(this);subtitle.dispose();local.dispose();link.dispose();content.dispose();super.dispose();}
   Future<void> load()async{
     try{
       final r=await widget.request('/discipulado/curriculos/${widget.curriculum}','GET',null);
@@ -922,6 +930,8 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
   String? get missing {
     if(widget.lesson==null){
       if(selected==null)return 'Escolha a lição.';
+      if(pending)return 'Lição já ativa. Use Alterar aula ou registre a chamada para continuar.';
+      if(previous.isNotEmpty&&subtitle.text.trim().isEmpty)return 'Informe o subtítulo da continuação.';
       if(source!='BIBLIOTECA'&&(content.text.trim().isEmpty||content.text.trim().length>10000))return 'Informe o conteúdo ou a referência (até 10.000 caracteres).';
     }
     if(type!='ONLINE'&&local.text.trim().isEmpty)return 'Informe o local da aula.';
@@ -942,6 +952,7 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
     setState((){saving=true;error=null;});
     try{
       await widget.request(widget.path,widget.lesson==null?'POST':'PUT',{
+        if(l!=null&&previous.isNotEmpty)'subtitulo':subtitle.text.trim(),
         if(l!=null)...{'licao_id':l['id'],'modulo_id':l['modulo_id'],'fonte_conteudo':source,'conteudo_aula':content.text.trim()},
         'data_aula':isoDate(date!),'tipo_aula':type,'local':local.text.trim(),
         'hora_inicio':clock(startTime!),'hora_fim':clock(endTime!),'link_live':type=='PRESENCIAL'?null:link.text.trim(),
@@ -956,13 +967,15 @@ class _LessonScheduleState extends State<LessonSchedule> with WidgetsBindingObse
       if(widget.lesson==null)...[
       lessonStep('1. Escolha a lição','Tema previsto na programação da turma.',Icons.menu_book_outlined,const Color(0xFF6542A6)),
       DropdownButtonFormField<String>(initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'Lição'),items:options.map((l)=>DropdownMenuItem(value:userId(l['id']),child:Text(l['label'].toString(),overflow:TextOverflow.ellipsis))).toList(),
-        onChanged:saving||loading?null:(v)=>setState(()=>selected=v)),
+        onChanged:saving||loading?null:(v){subtitle.clear();setState((){selected=v;error=null;});}),
+      if(previous.isNotEmpty&&!pending)TextField(controller:subtitle,enabled:!saving,maxLength:140,
+        decoration:InputDecoration(labelText:'Parte $nextPart · Subtítulo obrigatório')),
       const SizedBox(height:12),
       lessonStep('2. Prepare o conteúdo','Use a biblioteca, indique o livro ou escreva sua própria lição.',Icons.edit_note,const Color(0xFF175DA8)),
       LessonContentFields(source:source,controller:content,enabled:!saving,onChanged:(v)=>setState(()=>source=v)),
       ]else Text(widget.lesson!['licao_titulo'].toString()),
       lessonStep(widget.lesson==null?'3. Programe o encontro':'Programe o encontro','Defina modalidade, dia e horário. Na híbrida, a presença será registrada quando o aluno entrar pelo IDE+.',Icons.event_note,const Color(0xFF176B42)),
-      DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:const [DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),DropdownMenuItem(value:'ONLINE',child:Text('Online')),DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
+      DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Modalidade'),items:[const DropdownMenuItem(value:'PRESENCIAL',child:Text('Presencial')),if(widget.lesson?['tipo_aula']=='ONLINE')const DropdownMenuItem(value:'ONLINE',child:Text('Online (anterior)')),const DropdownMenuItem(value:'HIBRIDA',child:Text('Híbrida'))],onChanged:saving?null:(v)=>setState(()=>type=v!)),
       const SizedBox(height:12),
       if(type!='ONLINE')TextField(controller:local,enabled:!saving,decoration:const InputDecoration(labelText:'Local')),
       if(type!='PRESENCIAL')...[
