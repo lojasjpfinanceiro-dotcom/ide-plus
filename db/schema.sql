@@ -970,3 +970,10 @@ CREATE INDEX IF NOT EXISTS aulas_turma_licao ON aulas_ministradas(turma_id,licao
 
 ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS visto_em TIMESTAMPTZ;
 ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS atribuido_em TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Acessos anteriores continuam válidos, sem atribuir um aceite ao professor.
+ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS situacao TEXT NOT NULL DEFAULT 'ANTERIOR'
+  CHECK (situacao IN ('ANTERIOR','PENDENTE','ACEITO','RECUSADO','CANCELADO'));
+ALTER TABLE acessos_aula ALTER COLUMN situacao SET DEFAULT 'PENDENTE';
+ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS justificativa VARCHAR(500);
+ALTER TABLE acessos_aula ADD COLUMN IF NOT EXISTS respondido_em TIMESTAMPTZ;

@@ -1399,10 +1399,10 @@ class _LessonAccessState extends State<LessonAccess>{
   @override
   void initState(){super.initState();refresh();}
 
-  Future<void> refresh([dynamic professor,String? tipo])async{
+  Future<void> refresh([dynamic professor,String? tipo,String? version])async{
     setState((){busy=true;error=null;});
     try{
-      if(tipo!=null)await widget.request(path,'POST',{'professor_id':professor,'tipo':tipo});
+      if(tipo!=null)await widget.request(path,'POST',{'professor_id':professor,'tipo':tipo,if(version!=null)'atribuido_em':version});
       final result=await widget.request(path,'GET',null);
       if(mounted)setState(()=>data=result);
     }catch(e){
@@ -1426,16 +1426,69 @@ class _LessonAccessState extends State<LessonAccess>{
     }catch(e){if(mounted)setState(()=>error=e.toString());}
   }
 
-  Widget shared(Map<String,dynamic> l)=>Card(key:ValueKey(l['id']),
-    color:l['visto_em']==null?const Color(0xFFFFE3A3):null,
-    child:ExpansionTile(
-    onExpansionChanged:(open){if(open)markSeen(l);},
-    leading:l['visto_em']==null?const Icon(Icons.mark_email_unread_outlined,color:Color(0xff824200)):null,
-    title:Text("${l['licao_titulo']} · ${label(l['tipo'])}"),
-    subtitle:Text("${l['autor']??'A coordenação'} ${l['tipo']=='CONVITE'?'convidou você':'indicou você para substituir'}\n${l['turma']} · ${studyDate(l['data_aula'])} ${l['hora_inicio']??''}"),
-    childrenPadding:const EdgeInsets.all(12),
-    expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
-    children:[
+  bool active(dynamic status)=>['ACEITO','ANTERIOR',null].contains(status);
+
+  Widget status(dynamic value){
+    final (name,color)=switch(value){
+      'PENDENTE'=>('Pendente',const Color(0xff824200)),
+      'ACEITO'=>('Aceito',const Color(0xff176b42)),
+      'RECUSADO'=>('Recusado',const Color(0xffa32020)),
+      'CANCELADO'=>('Cancelado',Colors.blueGrey),
+      _=>('Acesso anterior',const Color(0xff176b42)),
+    };
+    return Text(name,style:TextStyle(fontWeight:FontWeight.bold,color:color));
+  }
+
+  Future<void> respond(Map<String,dynamic> l,bool accept)async{
+    if(busy)return;
+    String reason='';
+    if(!accept){
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Recusar convite?'),
+        content:SingleChildScrollView(child:TextField(maxLength:500,maxLines:3,
+          decoration:const InputDecoration(labelText:'Justificativa opcional',helperText:'Enviada ao titular e a quem convidou.',helperMaxLines:2),
+          onChanged:(v)=>reason=v.trim())),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Voltar')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar recusa')),
+        ]));
+      if(!mounted||confirmed!=true)return;
+    }
+    setState((){busy=true;error=null;});
+    try{
+      await widget.request("/nivel4/professor/compartilhadas/${l['id']}/responder",'PUT',{
+        'situacao':accept?'ACEITO':'RECUSADO','atribuido_em':l['atribuido_em'],
+        if(reason.isNotEmpty)'justificativa':reason,
+      });
+      if(mounted)await refresh();
+    }catch(e){if(mounted)setState((){busy=false;error=e.toString();});}
+  }
+
+  Widget shared(Map<String,dynamic> l){
+    final pending=l['situacao']=='PENDENTE';
+    final highlight=pending||(active(l['situacao'])&&l['visto_em']==null);
+    final hours=[l['hora_inicio'],l['hora_fim']].whereType<String>().map((h)=>h.length>=5?h.substring(0,5):h).join('–');
+    return Card(key:ValueKey(l['id']),
+      color:highlight?const Color(0xFFFFE3A3):null,
+      child:ExpansionTile(
+      onExpansionChanged:(open){if(open&&active(l['situacao']))markSeen(l);},
+      title:Text("${l['licao_titulo']} · ${label(l['tipo'])}"),
+      subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        status(l['situacao']),
+        Text("${l['autor']??'A coordenação'} ${l['tipo']=='CONVITE'?'convidou você':'indicou você para substituir'}\n${l['turma']} · ${studyDate(l['data_aula'])} $hours"),
+      ]),
+      childrenPadding:const EdgeInsets.all(12),
+      expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
+      children:[
+        if(pending)...[
+          Text([l['tipo_aula'],l['local']].whereType<String>().join(' · ')),
+          if(data['pode_responder']==false)const Text('Para responder, entre com sua própria conta.')
+          else Wrap(spacing:8,children:[
+            FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff176b42)),onPressed:()=>respond(l,true),icon:const Icon(Icons.check),label:const Text('Aceitar')),
+            OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:const Color(0xffa32020)),onPressed:()=>respond(l,false),icon:const Icon(Icons.close),label:const Text('Recusar')),
+          ]),
+        ]else if(!active(l['situacao']))const Text('Este convite não dá acesso à aula.')
+        else...[
       for(final k in ['local','objetivo','conteudo_aula','resumo','tarefa'])
         if((l[k]??'').toString().trim().isNotEmpty)SelectableText("${k=='tarefa'?'Tarefa: ':''}${l[k]}\n"),
       for(final k in ['link_live','slides_url'])
@@ -1447,7 +1500,9 @@ class _LessonAccessState extends State<LessonAccess>{
           builder:(_)=>AttendanceForm(request:widget.request,lesson:l));
         if(mounted&&saved==true)await refresh();
       },child:Text(l['professora_confirmou']==true?'Alterar chamada':'Fazer chamada')),
+        ],
     ]));
+  }
 
   @override
   Widget build(BuildContext context){
@@ -1458,15 +1513,20 @@ class _LessonAccessState extends State<LessonAccess>{
         if(busy)const LinearProgressIndicator()
         else if(error!=null)Text(error!)
         else if(widget.lesson==null)...[
-          if(aulas.isEmpty)const Text('Você ainda não recebeu acesso a outras aulas.'),
+          if(aulas.isEmpty)const Text('Você ainda não recebeu convites.'),
           for(final l in aulas)shared(l),
         ]else...[
-          const Text('O convite permite consultar esta aula. O substituto também pode fazer a chamada se tiver permissão. O acesso é imediato e vale até a revogação ou o encerramento da turma.'),
+          const Text('O acesso começa após o aceite. Substitutos com permissão também podem fazer a chamada.'),
           for(final a in acessos)ListTile(title:Text("${a['nome']} · ${label(a['tipo'])}"),
-            trailing:TextButton(onPressed:()=>refresh(a['professor_id'],'REVOGAR'),child:const Text('Revogar'))),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              status(a['situacao']),
+              if(a['justificativa']!=null)Text(a['justificativa'].toString()),
+              if(!['RECUSADO','CANCELADO'].contains(a['situacao']))
+                TextButton(onPressed:()=>refresh(a['professor_id'],'REVOGAR',a['atribuido_em']),child:const Text('Cancelar convite')),
+            ])),
           const Divider(),
           if(professores.isEmpty)const Text('Nenhum outro professor disponível nesta cidade.'),
-          for(final p in professores)ListTile(title:Text("${p['nome']} #${p['id']}"),
+          for(final p in professores)if(!acessos.any((a)=>a['professor_id']==p['id']&&!['RECUSADO','CANCELADO'].contains(a['situacao'])))ListTile(title:Text("${p['nome']} #${p['id']}"),
             trailing:PopupMenuButton<String>(tooltip:'Definir acesso',icon:const Icon(Icons.person_add_alt),
               onSelected:(tipo)=>refresh(p['id'],tipo),itemBuilder:(_)=>const [
                 PopupMenuItem(value:'CONVITE',child:Text('Convidar')),
