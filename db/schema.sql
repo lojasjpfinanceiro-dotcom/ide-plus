@@ -954,3 +954,12 @@ CREATE TABLE IF NOT EXISTS ide_usuario_nivel_auditoria (
  nivel_anterior SMALLINT NOT NULL,nivel_novo SMALLINT NOT NULL,cargo_id BIGINT,
  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS acessos_aula (
+  aula_id bigint REFERENCES aulas_ministradas(id) ON DELETE CASCADE,
+  professor_id bigint REFERENCES usuarios(id) ON DELETE CASCADE,
+  tipo text NOT NULL CHECK(tipo IN ('CONVITE','SUBSTITUICAO')),
+  concedido_por bigint REFERENCES usuarios(id) ON DELETE SET NULL,
+  PRIMARY KEY (aula_id, professor_id)
+);
+CREATE INDEX IF NOT EXISTS acessos_aula_professor ON acessos_aula(professor_id);

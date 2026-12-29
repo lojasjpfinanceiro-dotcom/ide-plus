@@ -242,6 +242,9 @@ class _StudyPageState extends State<StudyPage>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Gestão do discipulado',style:theme.textTheme.headlineSmall),
       const Text('Da conversão ao batismo • ensino e acompanhamento'),
+      if(level==4||teacherRegistered)OutlinedButton.icon(
+        onPressed:()=>showDialog<void>(context:context,builder:(_)=>LessonAccess(request:widget.request)),
+        icon:const Icon(Icons.inbox_outlined),label:const Text('Convites e substituições')),
       Text("${widget.profile['nome']??''} · conta #${widget.profile['id']??'—'} · ${widget.profile['cidade']??''}",style:theme.textTheme.bodySmall),
       const SizedBox(height:16),
       if(section!=0) Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>section=0),icon:const Icon(Icons.arrow_back),label:const Text('Voltar à jornada'))),
@@ -740,6 +743,9 @@ class _ClassDetailState extends State<ClassDetail>{
             trailing:PopupMenuButton<String>(tooltip:'Ações da aula',enabled:!archived,onSelected:(v)async{if(v=='attendance'){await attendance(l);}else if(await studyDelete(context,widget.request,"/nivel4/aulas/${l['id']}${v=='call'?'/chamada':''}",v=='call'?'chamada':'aula agendada')&&mounted){await load();}},itemBuilder:(_)=>[PopupMenuItem(value:'attendance',child:Text(l['professora_confirmou']==true?'Alterar chamada':'Registrar chamada')),if(l['professora_confirmou']==true||(int.tryParse(l['presencas'].toString())??0)>0)const PopupMenuItem(value:'call',child:Text('Excluir chamada')),const PopupMenuItem(value:'delete',child:Text('Excluir aula'))])),
             Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               lessonStep('1. ${lessonSourceLabel(l['fonte_conteudo'])}',l['conteudo_aula']?.toString()??'Consulte o conteúdo e os materiais da lição.',Icons.menu_book_outlined,lessonSourceColor(l['fonte_conteudo'])),
+              if(!archived&&(userId(widget.profile['id'])==userId(widget.row['professor_id'])||userLevel(widget.profile['nivel'])<=3))
+                OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(_)=>LessonAccess(request:widget.request,lesson:l)),
+                  icon:const Icon(Icons.person_add_alt),label:const Text('Convidar ou indicar substituto')),
               if(!archived)OutlinedButton.icon(onPressed:()=>prepareLesson(l),icon:const Icon(Icons.edit_note),label:const Text('Preparar / alterar conteúdo')),
               if(!archived)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:green,foregroundColor:Colors.white),onPressed:()=>attendance(l),icon:const Icon(Icons.fact_check_outlined),label:Text(l['professora_confirmou']==true?'2. Alterar chamada':'2. Fazer chamada')),
               OutlinedButton.icon(onPressed:results,icon:const Icon(Icons.bar_chart),label:const Text('3. Acompanhar frequência')),
@@ -1283,5 +1289,86 @@ class _ClassDiaryState extends State<ClassDiary>{
     if(confirmadas.isEmpty)return '—';
     final presentes=confirmadas.where((a)=>registros["${aluno['id']}:${a['id']}"]==true).length;
     return '${(100*presentes/confirmadas.length).toStringAsFixed(1)}%';
+  }
+}
+
+class LessonAccess extends StatefulWidget {
+  const LessonAccess({super.key,required this.request,this.lesson});
+  final UserRequest request;
+  final Map<String,dynamic>? lesson;
+  @override
+  State<LessonAccess> createState()=>_LessonAccessState();
+}
+
+class _LessonAccessState extends State<LessonAccess>{
+  bool busy=true;
+  String? error;
+  Map<String,dynamic> data={};
+  String get path=>widget.lesson==null?'/nivel4/professor/compartilhadas':"/nivel4/aulas/${widget.lesson!['id']}/acessos";
+
+  @override
+  void initState(){super.initState();refresh();}
+
+  Future<void> refresh([dynamic professor,String? tipo])async{
+    setState((){busy=true;error=null;});
+    try{
+      if(tipo!=null)await widget.request(path,'POST',{'professor_id':professor,'tipo':tipo});
+      final result=await widget.request(path,'GET',null);
+      if(mounted)setState(()=>data=result);
+    }catch(e){
+      if(mounted)setState((){error=e.toString();data={};});
+    }finally{
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
+  String label(dynamic tipo)=>tipo=='CONVITE'?'Convite':'Substituição';
+
+  Widget shared(Map<String,dynamic> l)=>Card(child:ExpansionTile(
+    title:Text("${l['licao_titulo']} · ${label(l['tipo'])}"),
+    subtitle:Text("${l['turma']} · ${studyDate(l['data_aula'])} ${l['hora_inicio']??''}"),
+    childrenPadding:const EdgeInsets.all(12),
+    expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
+    children:[
+      for(final k in ['local','objetivo','conteudo_aula','resumo','tarefa'])
+        if((l[k]??'').toString().trim().isNotEmpty)SelectableText("${k=='tarefa'?'Tarefa: ':''}${l[k]}\n"),
+      for(final k in ['link_live','slides_url'])
+        if(['https','http'].contains(Uri.tryParse('${l[k]}')?.scheme))
+          TextButton.icon(icon:const Icon(Icons.open_in_new),label:Text(k=='link_live'?'Entrar na aula':'Abrir slides'),
+            onPressed:()=>launchUrl(Uri.parse('${l[k]}'),webOnlyWindowName:'_blank')),
+      if(l['tipo']=='SUBSTITUICAO')FilledButton(onPressed:()async{
+        final saved=await showDialog<bool>(context:context,barrierDismissible:false,
+          builder:(_)=>AttendanceForm(request:widget.request,lesson:l));
+        if(mounted&&saved==true)await refresh();
+      },child:Text(l['professora_confirmou']==true?'Alterar chamada':'Fazer chamada')),
+    ]));
+
+  @override
+  Widget build(BuildContext context){
+    final aulas=studyRows(data['aulas']),professores=studyRows(data['professores']),acessos=studyRows(data['acessos']);
+    return AlertDialog(
+      title:Text(widget.lesson==null?'Convites e substituições':"Compartilhar · ${widget.lesson!['licao_titulo']}"),
+      content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(busy)const LinearProgressIndicator()
+        else if(error!=null)Text(error!)
+        else if(widget.lesson==null)...[
+          if(aulas.isEmpty)const Text('Você ainda não recebeu acesso a outras aulas.'),
+          for(final l in aulas)shared(l),
+        ]else...[
+          const Text('O convite permite consultar esta aula. O substituto também pode fazer a chamada se tiver permissão. O acesso é imediato e vale até a revogação ou o encerramento da turma.'),
+          for(final a in acessos)ListTile(title:Text("${a['nome']} · ${label(a['tipo'])}"),
+            trailing:TextButton(onPressed:()=>refresh(a['professor_id'],'REVOGAR'),child:const Text('Revogar'))),
+          const Divider(),
+          if(professores.isEmpty)const Text('Nenhum outro professor disponível nesta cidade.'),
+          for(final p in professores)ListTile(title:Text("${p['nome']} #${p['id']}"),
+            trailing:PopupMenuButton<String>(tooltip:'Definir acesso',icon:const Icon(Icons.person_add_alt),
+              onSelected:(tipo)=>refresh(p['id'],tipo),itemBuilder:(_)=>const [
+                PopupMenuItem(value:'CONVITE',child:Text('Convidar')),
+                PopupMenuItem(value:'SUBSTITUICAO',child:Text('Indicar substituto')),
+              ])),
+        ],
+      ]))),
+      actions:[TextButton(onPressed:busy?null:()=>refresh(),child:const Text('Atualizar')),
+        TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
   }
 }

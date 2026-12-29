@@ -990,9 +990,62 @@ router.get('/turmas/:id/relatorio/desempenho', async (req, res) => {
   res.json({ desempenho: rows });
 });
 
+
+// Uma autorização por aula nunca dá acesso às rotas da turma.
+async function gerenciarAcessos(req){
+  const u=req.usuario, aula=id(req.params.id);
+  const row=(await db.query('SELECT turma_id FROM aulas_ministradas WHERE id=$1',[aula])).rows[0];
+  const t=row&&await carregarTurma(u,row.turma_id);
+  if(!t||!t.cidade_id||['CONCLUIDA','CANCELADA'].includes(t.status)||
+    !(u.nivel<=3&&pode(u,'discipulado.turmas') || u.nivel<=4&&String(t.professor_id)===String(u.id)))
+    throw erro(403,'Somente o titular ou a coordenação pode compartilhar aulas de turmas abertas.');
+  return {aula,t};
+}
+router.get('/aulas/:id/acessos',async(req,res)=>{
+  const {aula,t}=await gerenciarAcessos(req);
+  const professores=(await docentes(req.usuario,t.cidade_id)).filter(p=>
+    ![t.professor_id,t.co_professor_id,req.usuario.id].some(x=>String(x)===String(p.id)));
+  const acessos=(await db.query(`SELECT a.professor_id,a.tipo,u.nome FROM acessos_aula a
+    JOIN usuarios u ON u.id=a.professor_id WHERE a.aula_id=$1 ORDER BY u.nome`,[aula])).rows;
+  res.json({professores,acessos});
+});
+router.post('/aulas/:id/acessos',async(req,res)=>{
+  const {aula,t}=await gerenciarAcessos(req);
+  const professor=id(req.body?.professor_id), tipo=req.body?.tipo;
+  if(tipo==='REVOGAR'){
+    await db.query('DELETE FROM acessos_aula WHERE aula_id=$1 AND professor_id=$2',[aula,professor]);
+  }else{
+    if(!['CONVITE','SUBSTITUICAO'].includes(tipo)||
+      [t.professor_id,t.co_professor_id,req.usuario.id].some(x=>String(x)===String(professor))||
+      !(await docentes(req.usuario,t.cidade_id)).some(p=>String(p.id)===String(professor)))
+      throw erro(400,'Selecione outro professor ativo da mesma cidade e um tipo de acesso.');
+    await db.query(`INSERT INTO acessos_aula(aula_id,professor_id,tipo,concedido_por) VALUES($1,$2,$3,$4)
+      ON CONFLICT(aula_id,professor_id) DO UPDATE SET tipo=EXCLUDED.tipo,concedido_por=EXCLUDED.concedido_por`,
+      [aula,professor,tipo,req.usuario.id]);
+  }
+  res.json({ok:true});
+});
+const acessoAtivo=`FROM acessos_aula a JOIN aulas_ministradas am ON am.id=a.aula_id
+  JOIN turmas t ON t.id=am.turma_id JOIN licoes l ON l.id=am.licao_id
+  JOIN usuarios u ON u.id=a.professor_id
+  WHERE u.id=$1 AND u.ativo AND u.denominacao_id=$2 AND t.denominacao_id=$2 AND u.cidade_id=t.cidade_id
+    AND (u.nivel=4 OR (u.nivel BETWEEN 1 AND 3 AND EXISTS(SELECT 1 FROM professores_cadastro p WHERE p.usuario_id=u.id)))
+    AND t.status NOT IN ('CONCLUIDA','CANCELADA')`;
+router.get('/professor/compartilhadas',async(req,res)=>{
+  const u=req.usuario;
+  const aulas=(await db.query(`SELECT am.id,am.data_aula,am.hora_inicio,am.local,am.link_live,
+    am.conteudo_aula,am.professora_confirmou,t.nome AS turma,l.titulo AS licao_titulo,
+    l.objetivo,l.resumo,l.tarefa,l.slides_url,a.tipo ${acessoAtivo} ORDER BY am.data_aula DESC,am.id DESC`,
+    [u.id,u.denominacao_id])).rows;
+  res.json({aulas});
+});
+async function substituto(u,aula){
+  return (await db.query(`SELECT 1 ${acessoAtivo} AND am.id=$3 AND a.tipo='SUBSTITUICAO'`,
+    [u.id,u.denominacao_id,aula])).rowCount>0;
+}
 router.get('/aulas/:id/presencas', async (req,res) => {
   const aula = (await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[id(req.params.id)])).rows[0];
-  if (!aula || !(await carregarTurma(req.usuario,aula.turma_id))) throw erro(404,'Aula não encontrada.');
+  if (!aula || !(await carregarTurma(req.usuario,aula.turma_id)) && !(await substituto(req.usuario,aula.id))) throw erro(404,'Aula não encontrada.');
   const alunos = (await db.query(`SELECT it.id AS inscricao_id,p.nome,COALESCE(pa.presente,FALSE) AS presente,COALESCE(pa.presenca_automatica,FALSE) AS presenca_automatica,COALESCE(pa.tarefa_concluida,FALSE) AS tarefa_concluida,e.resposta AS entrega_resposta,e.entregue_em
     FROM inscricoes_turma it JOIN pessoas p ON p.id=it.pessoa_id
     LEFT JOIN presenca_aulas pa ON pa.inscricao_id=it.id AND pa.aula_id=$1
@@ -1005,8 +1058,12 @@ router.post('/aulas/:id/chamada', async (req,res) => {
   const u=req.usuario,aulaId=id(req.params.id);
   const aula=(await db.query('SELECT * FROM aulas_ministradas WHERE id=$1',[aulaId])).rows[0];
   const turma=aula&&await carregarTurma(u,aula.turma_id);
-  if(!turma)throw erro(404,'Aula não encontrada.');
-  await exigirDocente(u,turma);
+  if(!aula)throw erro(404,'Aula não encontrada.');
+  if(!(await substituto(u,aulaId))){
+    if(!turma)throw erro(404,'Aula não encontrada.');
+    await exigirDocente(u,turma);
+  }
+
   if (!(await db.query("SELECT 1 FROM aulas_ministradas WHERE id=$1 AND data_aula <= (NOW() AT TIME ZONE 'America/Recife')::date",[aulaId])).rowCount) throw erro(400,'A chamada só pode ser registrada no dia da aula ou depois.');
   if (u.nivel===4 && !pode(u,'acompanhamento.registrar')) throw erro(403,'Você não tem permissão para registrar a chamada.');
   const presencas=req.body.presencas;
