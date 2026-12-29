@@ -787,11 +787,11 @@ class _SessionPageState extends State<SessionPage> {
   }
   Widget? delegatedBanner()=>!delegated?null:SafeArea(child:Material(color:const Color(0xFFFFE0B2),child:Padding(
     padding:const EdgeInsets.fromLTRB(12,8,12,6),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Nível $level · ${actingRole(level)}',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF7A4300))),
+      Text('Função: $profileRole',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF7A4300))),
       Text('${profile?['nome']??''} · conta #${profile?['id']??''} · ${profile?['cidade']??''} · Presidência em atuação',maxLines:2,overflow:TextOverflow.ellipsis),
       Wrap(alignment:WrapAlignment.end,spacing:8,children:[
         OutlinedButton.icon(onPressed:switchingContext?null:chooseLocalManager,icon:const Icon(Icons.switch_account_outlined),label:const Text('Trocar nível')),
-        TextButton.icon(onPressed:switchingContext?null:returnToPresident,icon:const Icon(Icons.home_outlined),label:const Text('Presidente (1)')),
+        TextButton.icon(onPressed:switchingContext?null:returnToPresident,icon:const Icon(Icons.home_outlined),label:const Text('Presidente')),
       ]),
     ]))));
   Future<void> returnToPresident() async {
@@ -927,8 +927,20 @@ class _SessionPageState extends State<SessionPage> {
     );
   }
 
+  String get profileRole {
+    final role=actingRole(level);
+    final cargo=profile?['cargo']?.toString().trim()??'';
+    if(cargo.isEmpty||cargo.toLowerCase()==role.toLowerCase())return role;
+    return '$role · $cargo';
+  }
+
   List<Widget> profileIdentityLines()=>[
     Text('Olá, ${profile?['nome']??''}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18,color:navy)),
+    if(level>=1&&level<=5)
+      Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text(
+        'Função: $profileRole',
+        style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700,color:Color(0xFF244B88)),
+      )),
     if(level>=2&&level<=5)...[
       Text('Pastor Presidente: ${profile?['pastor_presidente_nome']??'Não definido'}',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
       Text('Pastor ou gestor local: ${profile?['pastor_local_nome']??'Não definido'}',style:const TextStyle(fontSize:12,color:Color(0xFF475569))),
