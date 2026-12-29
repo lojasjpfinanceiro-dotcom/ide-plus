@@ -1399,8 +1399,16 @@ class _LessonAccessState extends State<LessonAccess>{
   @override
   void initState(){super.initState();refresh();}
 
+  String? feedback;
+  Future<void> revoke(Map<String,dynamic> entry)async{
+    await refresh(entry['professor_id'],'REVOGAR',entry['atribuido_em']);
+    if(!mounted||error!=null)return;
+    final stillActive=studyRows(data['acessos']).any((a)=>a['professor_id']==entry['professor_id']&&a['situacao']!='CANCELADO');
+    setState(()=>feedback=stillActive?'Confira o convite atual antes de tentar novamente.':"Convite de ${entry['nome']} cancelado. Acesso por convite removido.");
+  }
+
   Future<void> refresh([dynamic professor,String? tipo,String? version])async{
-    setState((){busy=true;error=null;});
+    setState((){busy=true;error=null;feedback=null;});
     try{
       if(tipo!=null)await widget.request(path,'POST',{'professor_id':professor,'tipo':tipo,if(version!=null)'atribuido_em':version});
       final result=await widget.request(path,'GET',null);
@@ -1517,15 +1525,17 @@ class _LessonAccessState extends State<LessonAccess>{
           for(final l in aulas)shared(l),
         ]else...[
           const Text('O acesso começa após o aceite. Substitutos com permissão também podem fazer a chamada.'),
-          for(final a in acessos)ListTile(title:Text("${a['nome']} · ${label(a['tipo'])}"),
+          if(feedback!=null)Text(feedback!,style:const TextStyle(fontWeight:FontWeight.w600)),
+          for(final a in acessos)if(a['situacao']!='CANCELADO')ListTile(title:Text("${a['nome']} · ${label(a['tipo'])}"),
             subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               status(a['situacao']),
               if(a['justificativa']!=null)Text(a['justificativa'].toString()),
               if(!['RECUSADO','CANCELADO'].contains(a['situacao']))
-                TextButton(onPressed:()=>refresh(a['professor_id'],'REVOGAR',a['atribuido_em']),child:const Text('Cancelar convite')),
+                TextButton(onPressed:()=>revoke(a),child:Text(a['situacao']=='PENDENTE'?'Cancelar convite':'Revogar acesso')),
             ])),
           const Divider(),
-          if(professores.isEmpty)const Text('Nenhum outro professor disponível nesta cidade.'),
+          if(professores.isEmpty)const Text('Nenhum outro professor disponível nesta cidade.')
+          else const Text('Professores disponíveis para novo convite',style:TextStyle(fontWeight:FontWeight.bold)),
           for(final p in professores)if(!acessos.any((a)=>a['professor_id']==p['id']&&!['RECUSADO','CANCELADO'].contains(a['situacao'])))ListTile(title:Text("${p['nome']} #${p['id']}"),
             trailing:PopupMenuButton<String>(tooltip:'Definir acesso',icon:const Icon(Icons.person_add_alt),
               onSelected:(tipo)=>refresh(p['id'],tipo),itemBuilder:(_)=>const [

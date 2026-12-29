@@ -1053,7 +1053,7 @@ router.get('/aulas/:id/acessos',async(req,res)=>{
   const professores=(await docentes(req.usuario,t.cidade_id)).filter(p=>
     ![t.professor_id,t.co_professor_id,req.usuario.id].some(x=>String(x)===String(p.id)));
   const acessos=(await db.query(`SELECT a.professor_id,a.tipo,u.nome,a.situacao,a.justificativa,a.atribuido_em::text AS atribuido_em FROM acessos_aula a
-    JOIN usuarios u ON u.id=a.professor_id WHERE a.aula_id=$1 ORDER BY u.nome`,[aula])).rows;
+    JOIN usuarios u ON u.id=a.professor_id WHERE a.aula_id=$1 AND a.situacao<>'CANCELADO' ORDER BY u.nome`,[aula])).rows;
   res.json({professores,acessos});
 });
 router.post('/aulas/:id/acessos',async(req,res)=>{
@@ -1062,7 +1062,8 @@ router.post('/aulas/:id/acessos',async(req,res)=>{
   if(tipo==='REVOGAR'){
     const result=await db.query(`UPDATE acessos_aula SET situacao='CANCELADO',visto_em=NOW()
       WHERE aula_id=$1 AND professor_id=$2 AND situacao IN ('PENDENTE','ACEITO','ANTERIOR')
-      AND atribuido_em::text=$3`,[aula,professor,req.body.atribuido_em]);
+      AND (atribuido_em::text=$3 OR ($3::text IS NULL AND situacao='ANTERIOR'))`,
+      [aula,professor,req.body.atribuido_em??null]);
     if(!result.rowCount)throw erro(409,'O convite mudou. Atualize a lista.');
   }else{
     if(!['CONVITE','SUBSTITUICAO'].includes(tipo)||
@@ -1137,7 +1138,7 @@ router.get('/professor/compartilhadas',async(req,res)=>{
       'conteudo_aula',am.conteudo_aula,'link_live',am.link_live) END AS material,
     a.tipo,a.visto_em,a.atribuido_em::text AS atribuido_em,
     (SELECT nome FROM usuarios WHERE id=a.concedido_por AND denominacao_id=$2) AS autor
-    ${acessoAtivo} ORDER BY (a.situacao='PENDENTE') DESC,a.atribuido_em DESC,am.data_aula DESC,am.id DESC`,
+    ${acessoAtivo} AND a.situacao<>'CANCELADO' ORDER BY (a.situacao='PENDENTE') DESC,a.atribuido_em DESC,am.data_aula DESC,am.id DESC`,
     [u.id,u.denominacao_id])).rows;
   res.json({aulas:aulas.map(({material,...a})=>({...a,...material})),pode_responder:!u.delegacao});
 });
