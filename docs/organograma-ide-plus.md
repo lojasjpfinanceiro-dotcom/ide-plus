@@ -127,3 +127,5 @@ Toda alteração funcional deve atualizar este documento no mesmo commit: módul
 ## Histórico
 
 - 29/12/2026: criação do inventário e diagramas iniciais; auditoria detalhada pendente.
+
+- 29/12/2026: acesso de nível 0 ao organograma versionado via GET /api/fornecedor/organograma, com consulta atualizada e PDF gerado no cliente. Validação em produção pendente.

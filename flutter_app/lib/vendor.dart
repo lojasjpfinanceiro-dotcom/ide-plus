@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'users.dart';
+import 'vendor_organogram.dart';
 import 'study.dart' show isoDate;
 
 double vendorNumber(dynamic v)=>double.tryParse(v.toString().trim().replaceAll(',','.'))??0;
@@ -76,13 +77,14 @@ class _VendorPageState extends State<VendorPage>{
       const Text('Denominações clientes, planos e recebíveis do IDE+.'),
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
-        for(var i=0;i<5;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis','Auditoria','Diagnóstico'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
+        for(var i=0;i<6;i++)ChoiceChip(label:Text(['Clientes','Planos','Recebíveis','Auditoria','Diagnóstico','Organograma'][i]),selected:tab==i,onSelected:busy?null:(_)=>setState((){tab=i;status='TODOS';search.clear();})),
         if(tab<3)FilledButton.icon(onPressed:busy||loading?null:()=>edit(['cliente','plano','cobranca'][tab]),icon:const Icon(Icons.add),label:Text(['Novo cliente','Novo plano','Nova cobrança'][tab])),
         if(tab==2)OutlinedButton.icon(onPressed:busy||loading?null:generate,icon:const Icon(Icons.calendar_month_outlined),label:const Text('Gerar mensalidades')),
       ]),
       const SizedBox(height:12),
       if(tab==3)VendorAudit(request:widget.request),
       if(tab==4)VendorDiagnostics(request:widget.request),
+      if(tab==5)VendorOrganogram(request:widget.request),
       if(tab<3)...[
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:'Buscar',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh)))),
       if(tab==2)...[

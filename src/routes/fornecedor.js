@@ -5,6 +5,12 @@ const db = require('../db');
 const { autenticar, exigirNivel } = require('../auth');
 
 router.use(autenticar, exigirNivel(0));
+router.get('/organograma',async(req,res)=>{
+ const fs=require('node:fs/promises'),path=require('node:path');
+ const documento=await fs.readFile(path.join(__dirname,'../../docs/organograma-ide-plus.md'),'utf8');
+ res.set('Cache-Control','no-store');
+ res.json({documento,versao:process.env.RENDER_GIT_COMMIT||'local',consultado_em:new Date().toISOString()});
+});
 const {erro,id,texto,data}=require('../acompanhamento');
 
 const {transacao}=require('../acompanhamento');
