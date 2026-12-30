@@ -506,6 +506,36 @@ test('Avisos lidos saem do sino por usuário, sem concluir a ação e sem oculta
   }finally{await db.query('DELETE FROM pessoas WHERE id=$1',[novo]);}
 });
 
+test('Dois avisos do mesmo aluno têm leitura independente, persistente e restrita ao destinatário',async()=>{
+  const den=fixture.d,cidade=fixture.city;
+  const alunos=await insert("INSERT INTO usuarios(denominacao_id,cidade_id,nivel,nome,email,senha_hash) VALUES($1,$2,5,'Aluno leitura','leitura@fixture.invalid',$3)",[den,cidade,await bcrypt.hash('senha-fixture',4)]);
+  const pessoa=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,nome,criado_por,usuario_id) VALUES($1,$2,$3,'Aluno leitura',$4,$5)",[den,cidade,fixture.g,fixture.leader,alunos]);
+  const curr=await insert("INSERT INTO curriculos(denominacao_id,cidade_id,nome) VALUES($1,$2,'Curso leitura')",[den,cidade]);
+  try{
+    const modulo=await insert("INSERT INTO modulos(curriculo_id,nome) VALUES($1,'Módulo leitura')",[curr]);
+    const licao=await insert("INSERT INTO licoes(denominacao_id,cidade_id,modulo_id,titulo) VALUES($1,$2,$3,'Lição leitura')",[den,cidade,modulo]);
+    const turma=await insert("INSERT INTO turmas(denominacao_id,cidade_id,congregacao_id,curriculo_id,nome,professor_id) VALUES($1,$2,$3,$4,'Turma leitura',$5)",[den,cidade,fixture.g,curr,fixture.leader]);
+    await insert("INSERT INTO inscricoes_turma(turma_id,pessoa_id,usuario_aluno_id,avaliacao_digital_liberada) VALUES($1,$2,$3,TRUE)",[turma,pessoa,alunos]);
+    await insert("INSERT INTO aulas_ministradas(turma_id,licao_id,modulo_id,data_aula,hora_inicio,hora_fim) VALUES($1,$2,$3,(NOW() AT TIME ZONE 'America/Recife')::date,'08:00','09:00')",[turma,licao,modulo]);
+    const endpoint='/nivel4/aluno/me/avisos';
+    const antes=await api(endpoint,alunos);assert.equal(antes.status,200,JSON.stringify(antes.data));
+    assert.equal(antes.data.nao_lidos,2);
+    const aula=antes.data.avisos.find(a=>a.tipo==='AULA'),avaliacao=antes.data.avisos.find(a=>a.tipo==='AVALIACAO');
+    assert.ok(aula);assert.ok(avaliacao);assert.notEqual(aula.chave,avaliacao.chave);
+    assert.equal((await api(endpoint+'/ler',fixture.external,'PUT',{chave:aula.chave})).status,404);
+    assert.equal((await api(endpoint+'/ler',alunos,'PUT',{chave:aula.chave})).status,200);
+    assert.equal((await api(endpoint+'/ler',alunos,'PUT',{chave:aula.chave})).status,200);
+    const depois=await api(endpoint,alunos);assert.equal(depois.data.nao_lidos,1);
+    assert.ok(depois.data.avisos.find(a=>a.chave===aula.chave).lido_em);
+    assert.equal(depois.data.avisos.find(a=>a.chave===avaliacao.chave).lido_em,null);
+    assert.equal((await db.query('SELECT professora_confirmou FROM aulas_ministradas WHERE turma_id=$1',[turma])).rows[0].professora_confirmou,false);
+  }finally{
+    await db.query('DELETE FROM curriculos WHERE id=$1',[curr]);
+    await db.query('DELETE FROM pessoas WHERE id=$1',[pessoa]);
+    await db.query('DELETE FROM usuarios WHERE id=$1',[alunos]);
+  }
+});
+
 test('Painel gerencial filtra responsáveis e pastores sem ampliar escopo',async()=>{
   const path='/painel/relatorio?inicio=2026-01-01&fim=2026-12-31';
   for(const u of [fixture.president,fixture.pastor,fixture.leader,fixture.external]){
