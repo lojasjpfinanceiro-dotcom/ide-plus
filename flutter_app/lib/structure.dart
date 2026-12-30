@@ -55,6 +55,21 @@ class _StructurePageState extends State<StructurePage>{
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>deciding=false);}
   }
+  Future<void> openDecision(Map<String,dynamic> s)async{
+    final dialog=showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(s['estado']=='APROVADA'?'Congregação autorizada':'Solicitação recusada'),
+      content:Text("${s['nome']} · ${s['cidade']}\n\n${s['motivo']??''}"),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+    if(level==2&&widget.profile['delegacao']==null&&s['ciente_em']==null&&!deciding){
+      setState(()=>deciding=true);
+      try{
+        await widget.request('/estrutura/solicitacoes-congregacoes/${s['id']}','PUT',{'acao':'CIENTE'});
+        if(mounted){await reload();if(mounted)widget.onChanged();}
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+      finally{if(mounted)setState(()=>deciding=false);}
+    }
+    await dialog;
+  }
   Widget solicitacao(Map<String,dynamic> s){
     final estado=s['estado'];
     final pending=estado=='PENDENTE';
@@ -65,7 +80,7 @@ class _StructurePageState extends State<StructurePage>{
       Wrap(spacing:8,children:[
         if(level==1&&pending)...[FilledButton(onPressed:deciding?null:()=>decide(s,'APROVAR'),child:const Text('Autorizar e cadastrar')),OutlinedButton(onPressed:deciding?null:()=>decide(s,'RECUSAR'),child:const Text('Recusar'))],
         if(level==2&&widget.profile['delegacao']==null&&pending)OutlinedButton(onPressed:deciding?null:()=>decide(s,'CANCELAR'),child:const Text('Desistir')),
-        if(level==2&&widget.profile['delegacao']==null&&['APROVADA','RECUSADA'].contains(estado)&&s['ciente_em']==null)TextButton(onPressed:deciding?null:()=>decide(s,'CIENTE'),child:const Text('Estou ciente')),
+        if(level==2&&['APROVADA','RECUSADA'].contains(estado))TextButton(onPressed:deciding?null:()=>openDecision(s),child:Text(s['ciente_em']==null?'Ver decisão':'Consultar decisão')),
       ]),
     ])));
   }

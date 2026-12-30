@@ -39,13 +39,18 @@ class _AvisosDialogState extends State<AvisosDialog>{
     setState(()=>requestBusy=true);
     try{await widget.request('/config/limpeza/solicitacoes/${r['id']}','PUT',{'decisao':decision});await loadRequests();}catch(e){if(mounted)setState(()=>requestError=e.toString());}finally{if(mounted)setState(()=>requestBusy=false);}
   }
+  Future<void> openRefusal(Map<String,dynamic> r)async{
+    final dialog=showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Solicitação de limpeza recusada'),content:Text('${r['cidade']}\n\n${r['motivo']}'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+    if(!widget.delegated&&widget.level==2&&r['ciente_em']==null){await mark(r,'CIENTE');if(mounted)widget.onRead?.call();}
+    await dialog;
+  }
   Widget requestCard(Map<String,dynamic> r)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('Limpeza geral · ${r['cidade']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${r['pastor']} · ${r['situacao']}'),Text(r['motivo'].toString()),
     if(r['contagem'] is Map)ExpansionTile(tilePadding:EdgeInsets.zero,onExpansionChanged:(open){if(open&&!widget.delegated&&widget.level==1&&r['situacao']=='PENDENTE'&&r['visualizado_em']==null)mark(r,'VISUALIZAR');},title:Text(widget.level==1&&r['situacao']=='PENDENTE'&&r['visualizado_em']==null?'Registros previstos · Nova':'Registros previstos'),children:[for(final e in (r['contagem'] as Map).entries)Text('${e.key}: ${e.value}')]),
     if(!widget.delegated&&widget.level==1&&r['situacao']=='PENDENTE')Wrap(spacing:8,children:[OutlinedButton(onPressed:requestBusy?null:()=>decide(r,'RECUSADA'),child:const Text('Recusar')),FilledButton(onPressed:requestBusy?null:()=>decide(r,'AUTORIZADA'),child:const Text('Autorizar'))]),
     if(!widget.delegated&&widget.level==2&&r['situacao']=='AUTORIZADA')FilledButton(onPressed:requestBusy?null:()=>Navigator.pop(context,'LIMPEZA'),child:const Text('Prosseguir com a limpeza')),
     if(!widget.delegated&&widget.level==2&&['PENDENTE','AUTORIZADA'].contains(r['situacao']))TextButton(onPressed:requestBusy?null:()=>mark(r,'DESISTIR'),child:const Text('Desistir da limpeza')),
-    if(!widget.delegated&&widget.level==2&&r['situacao']=='RECUSADA'&&r['ciente_em']==null)TextButton(onPressed:requestBusy?null:()=>mark(r,'CIENTE'),child:const Text('Estou ciente')),
+    if(widget.level==2&&r['situacao']=='RECUSADA')TextButton(onPressed:requestBusy?null:()=>openRefusal(r),child:Text(r['ciente_em']==null?'Ver decisão':'Consultar decisão')),
   ])));
   int count(String key)=>int.tryParse(data?[key]?.toString()??'')??0;
   @override
