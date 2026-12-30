@@ -303,17 +303,21 @@ async function avisosOperacionais(u){
     ) SELECT h.dia, p.*, a.*, c.* FROM hoje h CROSS JOIN pessoas_contagem p CROSS JOIN aulas_contagem a CROSS JOIN campanhas_contagem c`,
     [...e.valores,u.nivel===4||pode(u,'discipulado.turmas')]);
   const dados=rows[0],avisos=[];
+  const informativos=new Set(['campanhas_hoje','aulas_proximas']);
   for(const categoria of ['acoes_hoje','aulas_hoje','campanhas_hoje','atrasados','sem_responsavel','primeiro_contato','aulas_atrasadas','aulas_proximas']){
-    if(dados[categoria]>0)avisos.push({categoria,total:dados[categoria],chave:chaveAviso(['OPERACIONAL',u.denominacao_id,u.cidade_id,categoria,dados['chave_'+categoria]])});
+    if(dados[categoria]>0)avisos.push({categoria,total:dados[categoria],exige_acao:!informativos.has(categoria),chave:chaveAviso(['OPERACIONAL',u.denominacao_id,u.cidade_id,categoria,dados['chave_'+categoria]])});
     delete dados['chave_'+categoria];
   }
-  const list=await leituras(u,'OPERACIONAL',avisos);
-  return {...dados,avisos:list,nao_lidos:list.filter(a=>!a.lido_em).length};
+  // Leituras antigas nunca encerram pendências de trabalho: estas são recalculadas.
+  const list=(await leituras(u,'OPERACIONAL',avisos)).map(a=>a.exige_acao?{...a,lido_em:null}:a);
+  const pendencias=list.filter(a=>a.exige_acao).reduce((n,a)=>n+a.total,0);
+  const nao_lidos=list.filter(a=>!a.exige_acao&&!a.lido_em).length;
+  return {...dados,avisos:list,pendencias,nao_lidos,total_sino:pendencias+nao_lidos};
 }
 router.get('/avisos',async(req,res)=>res.json(await avisosOperacionais(req.usuario)));
 router.put('/avisos/ler',async(req,res)=>{
   const u=req.usuario;
-  await registrarLeitura(u,'OPERACIONAL',req.body.chave,(await avisosOperacionais(u)).avisos);
+  await registrarLeitura(u,'OPERACIONAL',req.body.chave,(await avisosOperacionais(u)).avisos.filter(a=>!a.exige_acao));
   res.json({ok:true});
 });
 router.get('/responsaveis', async(req,res)=>{

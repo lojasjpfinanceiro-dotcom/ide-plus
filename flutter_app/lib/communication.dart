@@ -1,3 +1,4 @@
+import 'read_notices.dart';
 import 'package:flutter/material.dart';
 import 'users.dart';
 import 'study.dart' show studyRows,studyDate;
@@ -11,7 +12,7 @@ class CommunicationInbox extends StatefulWidget{
 }
 class _CommunicationInboxState extends State<CommunicationInbox>{
   List<Map<String,dynamic>> rows=[];
-  bool loading=true,onlyUnread=true;
+  bool loading=true,onlyUnread=true,marking=false;
   int unread=0;
   String? error;
   @override
@@ -21,6 +22,17 @@ class _CommunicationInboxState extends State<CommunicationInbox>{
     try{final r=await widget.request('/nivel4/comunicados','GET',null);if(mounted)setState((){rows=studyRows(r['comunicados']);unread=int.tryParse(r['nao_lidos'].toString())??0;});}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> markDisplayed()async{
+    if(loading||marking)return;
+    final pending=rows.where((r)=>r['lido_em']==null).toList();
+    if(pending.isEmpty||!await confirmReadNotices(context,pending.length)||!mounted)return;
+    setState(()=>marking=true);
+    try{
+      for(final r in pending){await widget.request('/nivel4/comunicados/${r['id']}/ler','PUT',{});}
+      if(mounted){widget.onRead?.call();await load();}
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>marking=false);}
   }
   Future<void> open(Map<String,dynamic> r)async{
     final dialog=showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(r['titulo'].toString()),content:SingleChildScrollView(child:SelectableText(r['mensagem'].toString())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
@@ -38,9 +50,10 @@ class _CommunicationInboxState extends State<CommunicationInbox>{
     if(error!=null)Text(error!),
     if(!loading&&rows.isEmpty&&error==null)const Text('Nenhum comunicado recebido.'),
     if(!loading)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura ($unread)'),subtitle:const Text('Desative para consultar o histórico de comunicados.'),value:onlyUnread,onChanged:(v)=>setState(()=>onlyUnread=v)),
+    if(!loading&&rows.any((r)=>r['lido_em']==null))TextButton.icon(onPressed:marking?null:markDisplayed,icon:const Icon(Icons.done_all),label:const Text('Já li os comunicados exibidos')),
     if(!loading&&onlyUnread&&rows.every((r)=>r['lido_em']!=null))const Text('Nenhum não lido entre os 200 mais recentes.'),
-    for(final r in rows.where((r)=>!onlyUnread||r['lido_em']==null))ListTile(leading:Icon(r['lido_em']==null?Icons.mark_email_unread_outlined:Icons.drafts_outlined),title:Text(r['titulo'].toString()),subtitle:Text("${r['autor']} · ${studyDate(r['criado_em'])}"),onTap:loading?null:()=>open(r)),
-  ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+    for(final r in rows.where((r)=>!onlyUnread||r['lido_em']==null))ListTile(leading:Icon(r['lido_em']==null?Icons.mark_email_unread_outlined:Icons.drafts_outlined),title:Text(r['titulo'].toString()),subtitle:Text("${r['autor']} · ${studyDate(r['criado_em'])}"),onTap:loading||marking?null:()=>open(r)),
+  ]))),actions:[TextButton(onPressed:loading||marking?null:load,child:const Text('Atualizar')),TextButton(onPressed:marking?null:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
 class CommunicationCompose extends StatefulWidget{
   const CommunicationCompose({super.key,required this.request,required this.type,required this.destination,required this.name});

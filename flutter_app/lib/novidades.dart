@@ -1,3 +1,4 @@
+import 'read_notices.dart';
 import 'package:flutter/material.dart';
 
 List<Map<String,dynamic>> parseNews(dynamic raw)=>raw is List
@@ -45,6 +46,18 @@ class _NewsCenterState extends State<NewsCenter>{
     }catch(_){if(mounted)setState(()=>error='Não foi possível confirmar. Atualize e tente novamente.');}
     finally{if(mounted)setState(()=>saving=null);}
   }
+  Future<void> markDisplayed()async{
+    if(loading||saving!=null)return;
+    final pending=rows.where((r)=>r['ciente_em']==null).toList();
+    if(pending.isEmpty||!await confirmReadNotices(context,pending.length)||!mounted)return;
+    setState(()=>saving='todos');
+    try{
+      for(final r in pending){await widget.acknowledge(r['id'].toString());}
+      final data=await widget.read();
+      if(mounted){setState(()=>rows=data);widget.onChanged(data);}
+    }catch(_){if(mounted)setState(()=>error='Não foi possível confirmar todas as leituras. Atualize e tente novamente.');}
+    finally{if(mounted)setState(()=>saving=null);}
+  }
   bool hasRoute(Map<String,dynamic> row)=>['usuarios','gestor-local','configuracoes','cadastros-auxiliares'].contains(row['rota']);
   Future<void> open(Map<String,dynamic> row)async{
     final dialog=showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
@@ -71,6 +84,7 @@ class _NewsCenterState extends State<NewsCenter>{
       title:const Text('Novidades do sistema'),
       content:SizedBox(width:520,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura ($pending)'),subtitle:const Text('Desative para consultar as novidades já lidas.'),value:onlyUnread,onChanged:loading||saving!=null?null:(v)=>setState(()=>onlyUnread=v)),
+        if(pending>0)TextButton.icon(onPressed:loading||saving!=null?null:markDisplayed,icon:const Icon(Icons.done_all),label:const Text('Já li as novidades exibidas')),
         const SizedBox(height:8),
         if(loading)const LinearProgressIndicator(),
         if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),

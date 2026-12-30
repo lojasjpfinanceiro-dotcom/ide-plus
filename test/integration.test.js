@@ -484,26 +484,45 @@ test('Avisos apresentam contadores atuais e respeitam escopo',async()=>{
 });
 
 
-test('Avisos lidos saem do sino por usuário, sem concluir a ação e sem ocultar novos registros',async()=>{
+test('Sino conserva pendências reais até resolver e respeita leituras antigas de informações',async()=>{
   const hoje=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
-  await db.query('UPDATE pessoas SET proxima_acao_data=$2 WHERE id=$1',[fixture.own,hoje]);
-  const before=await api('/acompanhamento/avisos',fixture.pastor);assert.equal(before.status,200);
-  const row=before.data.avisos.find(a=>a.categoria==='acoes_hoje');assert.ok(row);assert.equal(row.lido_em,null);
-  assert.equal((await api('/acompanhamento/avisos/ler',fixture.external,'PUT',{chave:row.chave})).status,404);
-  assert.equal((await api('/acompanhamento/avisos/ler',fixture.pastor,'PUT',{chave:row.chave})).status,200);
-  const after=await api('/acompanhamento/avisos',fixture.pastor);
-  assert.equal(after.data.nao_lidos,before.data.nao_lidos-1);
-  assert.equal(after.data.acoes_hoje,before.data.acoes_hoje);
-  assert.ok(after.data.avisos.find(a=>a.chave===row.chave).lido_em);
-  const other=await api('/acompanhamento/avisos',fixture.coordinator);
-  assert.equal(other.data.avisos.find(a=>a.categoria==='acoes_hoje').lido_em,null);
-  const novo=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,criado_por,nome,data_conversao,proxima_acao_data) VALUES($1,$2,$3,$4,'Novo aviso teste',$5,$5)",[fixture.d,fixture.city,fixture.g,fixture.pastor,hoje]);
+  const path='/acompanhamento/avisos';
+  const pessoa=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,criado_por,nome,data_conversao,proxima_acao_data) VALUES($1,$2,$3,$4,'Pendência teste',$5,$5)",[fixture.d,fixture.city,fixture.g,fixture.pastor,hoje]);
+  const campanha=await insert("INSERT INTO campanhas(denominacao_id,cidade_id,nome,inicio,fim,status,criado_por) VALUES($1,$2,'Aviso campanha',$3,$3,'PLANEJADA',$4)",[fixture.d,fixture.city,hoje,fixture.pastor]);
   try{
-    const atualizado=await api('/acompanhamento/avisos',fixture.pastor);
-    const novoAviso=atualizado.data.avisos.find(a=>a.categoria==='acoes_hoje');
-    assert.notEqual(novoAviso.chave,row.chave);assert.equal(novoAviso.lido_em,null);
-    assert.equal(atualizado.data.acoes_hoje,before.data.acoes_hoje+1);
-  }finally{await db.query('DELETE FROM pessoas WHERE id=$1',[novo]);}
+    const before=await api(path,fixture.pastor);assert.equal(before.status,200);
+    const work=before.data.avisos.find(a=>a.categoria==='sem_responsavel');
+    const info=before.data.avisos.find(a=>a.categoria==='campanhas_hoje');
+    assert.ok(work.exige_acao);assert.equal(info.exige_acao,false);
+    assert.equal(before.data.total_sino,before.data.pendencias+before.data.nao_lidos);
+    // Simula recibos persistidos pela versão anterior, antes da correção.
+    await db.query("INSERT INTO ide_avisos_leituras(usuario_id,origem,chave) VALUES($1,'OPERACIONAL',$2),($1,'OPERACIONAL',$3) ON CONFLICT DO NOTHING",[fixture.pastor,work.chave,info.chave]);
+    const legacy=await api(path,fixture.pastor);
+    assert.equal(legacy.data.pendencias,before.data.pendencias);
+    assert.equal(legacy.data.nao_lidos,before.data.nao_lidos-1);
+    assert.equal(legacy.data.avisos.find(a=>a.categoria==='sem_responsavel').lido_em,null);
+    assert.ok(legacy.data.avisos.find(a=>a.categoria==='campanhas_hoje').lido_em);
+    assert.equal((await api(path+'/ler',fixture.pastor,'PUT',{chave:work.chave})).status,404);
+    assert.equal((await api(path+'/ler',fixture.external,'PUT',{chave:info.chave})).status,404);
+    assert.equal((await api(path+'/ler',fixture.pastor,'PUT',{chave:info.chave})).status,200);
+    const other=await api(path,fixture.coordinator);
+    assert.equal(other.data.avisos.find(a=>a.categoria==='campanhas_hoje').lido_em,null);
+    const resolved=await api('/acompanhamento/pessoas/'+pessoa+'/responsavel',fixture.pastor,'PUT',{responsavel_id:fixture.leader});
+    assert.equal(resolved.status,200,JSON.stringify(resolved.data));
+    const after=await api(path,fixture.pastor);
+    assert.equal(after.data.sem_responsavel,before.data.sem_responsavel-1);
+    assert.equal(after.data.pendencias,before.data.pendencias-1);
+    assert.equal(after.data.total_sino,legacy.data.total_sino-1);
+    const nova=await insert("INSERT INTO campanhas(denominacao_id,cidade_id,nome,inicio,fim,status,criado_por) VALUES($1,$2,'Novo informativo',$3,$3,'PLANEJADA',$4)",[fixture.d,fixture.city,hoje,fixture.pastor]);
+    try{
+      const updated=await api(path,fixture.pastor);
+      const novo=updated.data.avisos.find(a=>a.categoria==='campanhas_hoje');
+      assert.notEqual(novo.chave,info.chave);assert.equal(novo.lido_em,null);
+    }finally{await db.query('DELETE FROM campanhas WHERE id=$1',[nova]);}
+  }finally{
+    await db.query('DELETE FROM pessoas WHERE id=$1',[pessoa]);
+    await db.query('DELETE FROM campanhas WHERE id=$1',[campanha]);
+  }
 });
 
 test('Dois avisos do mesmo aluno têm leitura independente, persistente e restrita ao destinatário',async()=>{

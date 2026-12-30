@@ -322,6 +322,16 @@ class _SessionPageState extends State<SessionPage> {
   bool inboxUnavailable=false;
   GlobalKey<StudentAreaState> studentKey=GlobalKey<StudentAreaState>();
 
+  Future<Map<String,dynamic>> requestAndRefresh(String path,String method,Map<String,dynamic>? body)async{
+    final session=api.token;
+    final result=await api.request(path,method:method,body:body);
+    if(mounted&&api.token==session&&method!='GET'){
+      unawaited(refreshInbox());
+      unawaited(refreshApprovals());
+    }
+    return result;
+  }
+
   Future<void> refreshInbox()async{
     if(!mounted||profile==null||forcePassword||level<1||level>5||restrictedOffline)return;
     final version=++inboxVersion;
@@ -344,7 +354,7 @@ class _SessionPageState extends State<SessionPage> {
         messageCount=number(inbox['nao_lidos']);
       }
       if(notices!=null){
-        noticeCount=notices.containsKey('nao_lidos')?number(notices['nao_lidos']):
+        noticeCount=notices.containsKey('total_sino')?number(notices['total_sino']):notices.containsKey('nao_lidos')?number(notices['nao_lidos']):
           (student?studyRows(notices['avisos']).where((r)=>r['lido_em']==null).length:
           ['acoes_hoje','aulas_hoje','campanhas_hoje','atrasados','sem_responsavel','primeiro_contato','aulas_atrasadas','aulas_proximas']
             .where((key)=>number(notices[key])>0).length);
@@ -973,13 +983,13 @@ class _SessionPageState extends State<SessionPage> {
       body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (desktop) ...[SizedBox(width: 245, child: Material(color: Colors.white, child: navigation(desktop: true))), const VerticalDivider(width: 1)],
         Expanded(child: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(desktop ? 20 : 12), child: Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : studyMode ? StudyPage(invites:invitationCount,onInboxClosed:refreshInbox,read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body), onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body)) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: (path, method, body) => api.request(path, method: method, body: body),onPastoral:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=false;avisosNavigation++;}),onNewPerson:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=true;avisosNavigation++;}),onEditPerson:editPersonFromDirectory) : peopleMode ? PeoplePage(key:ValueKey('people-$avisosNavigation'),initialStatus:initialPeopleStatus,quickCreate:quickPerson,
-          read: api.readList, profile: profile!, canCreate: canCreatePeople,offline:offlinePeople,request:(path,method,body)=>api.request(path,method:method,body:body),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: agendaMode ? AgendaPage(key:ValueKey('agenda-$avisosNavigation'),todayOnly:initialAgendaToday,initialType:initialAgendaType,read: api.readList, profile: profile!, request: requestAndRefresh, upload: api.uploadMaterial, resolve: api.resolveMaterial) : vendorMode ? VendorPage(read: api.readList, request: requestAndRefresh, onChanged: () { loadSummary(); }) : followMode ? FollowUpPage(key:ValueKey('follow-$avisosNavigation'),initialFilter:initialFollowFilter,read: api.readList, profile: profile!, request: requestAndRefresh, onChanged: () { loadSummary(); }) : profileMode ? ProfilePage(profile: profile!, request: requestAndRefresh, onSaved: loadProfile) : settingsMode ? SettingsPage(key:ValueKey(auxiliaryMode?'auxiliares':'administracao'),auxiliary:auxiliaryMode,read: api.readList, profile: profile!, request: requestAndRefresh,onReset:loadProfile,updates:approvalUpdates) : reportsMode ? ReportsPage(read: api.readList, profile: profile!, request: requestAndRefresh) : campaignsMode ? CampaignsPage(read: api.readList, profile: profile!, request: requestAndRefresh) : studyMode ? StudyPage(invites:invitationCount,onInboxClosed:refreshInbox,read: api.readList, profile: profile!, request: requestAndRefresh, upload: api.uploadMaterial, resolve: api.resolveMaterial) : structureMode ? StructurePage(read: api.readList, profile: profile!, request: requestAndRefresh, onChanged: () { loadProfile(); }) : rolesMode ? RolesPage(read: api.readList, profile: profile!, request: requestAndRefresh) : usersMode ? UsersPage(read: api.readList, profile: profile!, request: requestAndRefresh,onPastoral:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=false;avisosNavigation++;}),onNewPerson:()=>setState((){resetContextViews();peopleMode=true;initialPeopleStatus='';quickPerson=true;avisosNavigation++;}),onEditPerson:editPersonFromDirectory) : peopleMode ? PeoplePage(key:ValueKey('people-$avisosNavigation'),initialStatus:initialPeopleStatus,quickCreate:quickPerson,
+          read: api.readList, profile: profile!, canCreate: canCreatePeople,offline:offlinePeople,request:requestAndRefresh,
           readDetail: (path) => api.request(path),
-          action: (id, kind, data) async { await api.request(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind', method: kind == 'plano' ? 'PUT' : 'POST', body: data); },
+          action: (id, kind, data) async { await requestAndRefresh(kind == 'status' ? '/pessoas/$id/status' : '/acompanhamento/pessoas/$id/$kind',kind == 'plano' ? 'PUT' : 'POST',data); },
           canEdit: level == 1 || (profile?['permissoes'] is List && (profile!['permissoes'] as List).contains('pessoas.editar')),
-          edit: (id, data) async { await api.request('/pessoas/$id', method: 'PUT', body: data); },
-          save: (data) async { await api.request('/pessoas', method: 'POST', body: data); },
+          edit: (id, data) async { await requestAndRefresh('/pessoas/$id','PUT',data); },
+          save: (data) async { await requestAndRefresh('/pessoas','POST',data); },
           onChanged: () { loadSummary(); },
         ) : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [

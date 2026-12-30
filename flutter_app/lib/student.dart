@@ -1,3 +1,4 @@
+import 'read_notices.dart';
 import 'course_progress.dart' show CourseGrid;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -243,7 +244,7 @@ class StudentNotices extends StatefulWidget{
 }
 class _StudentNoticesState extends State<StudentNotices>{
   List<Map<String,dynamic>> rows=[];
-  bool loading=true,onlyUnread=true;
+  bool loading=true,onlyUnread=true,marking=false;
   String? error;
   @override
   void initState(){super.initState();load();}
@@ -252,6 +253,17 @@ class _StudentNoticesState extends State<StudentNotices>{
     try{final r=await widget.request('/nivel4/aluno/me/avisos','GET',null);if(mounted)setState(()=>rows=studyRows(r['avisos']));}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> markDisplayed()async{
+    if(loading||marking)return;
+    final pending=rows.where((r)=>r['lido_em']==null&&r['chave']!=null).toList();
+    if(pending.isEmpty||!await confirmReadNotices(context,pending.length)||!mounted)return;
+    setState(()=>marking=true);
+    try{
+      for(final r in pending){await widget.request('/nivel4/aluno/me/avisos/ler','PUT',{'chave':r['chave']});}
+      if(mounted){widget.onRead?.call();await load();}
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>marking=false);}
   }
   Future<void> open(Map<String,dynamic> r)async{
     final dialog=showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -275,10 +287,11 @@ class _StudentNoticesState extends State<StudentNotices>{
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura (${rows.where((r)=>r['lido_em']==null).length})'),subtitle:const Text('Desative para consultar avisos já lidos.'),value:onlyUnread,onChanged:(v)=>setState(()=>onlyUnread=v)),
+    if(!loading&&rows.any((r)=>r['lido_em']==null&&r['chave']!=null))TextButton.icon(onPressed:marking?null:markDisplayed,icon:const Icon(Icons.done_all),label:const Text('Já li os avisos exibidos')),
     if(!loading&&error==null&&rows.where((r)=>!onlyUnread||r['lido_em']==null).isEmpty)Text(onlyUnread?'Nenhum aviso pendente de leitura.':'Nenhum aviso disponível.'),
     for(final r in rows.where((r)=>!onlyUnread||r['lido_em']==null))Card(child:ListTile(leading:Icon(icon(r['tipo'].toString())),title:Text(r['titulo']?.toString()??'Aviso'),subtitle:Text([r['turma'],r['data'],r['detalhe'],if(r['lido_em']!=null)'Lido'].where((x)=>x!=null).join(' · ')),
-      onTap:loading?null:()=>open(r),trailing:Icon(r['lido_em']==null?Icons.chevron_right:Icons.check_circle_outline))),
-  ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
+      onTap:loading||marking?null:()=>open(r),trailing:Icon(r['lido_em']==null?Icons.chevron_right:Icons.check_circle_outline))),
+  ]))),actions:[TextButton(onPressed:loading||marking?null:load,child:const Text('Atualizar')),TextButton(onPressed:marking?null:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
 
 class LessonDelivery extends StatefulWidget {

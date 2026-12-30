@@ -68,10 +68,24 @@ class _AvisosDialogState extends State<AvisosDialog>{
     }
     return null;
   }
+  bool requiresAction(String key)=>notice(key)?['exige_acao']!=false;
+  Future<void> markInformational()async{
+    if(reading)return;
+    final rows=(data?['avisos'] as List? ?? []).whereType<Map>().where((r)=>r['exige_acao']==false&&r['lido_em']==null&&r['chave']!=null).toList();
+    if(rows.isEmpty)return;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Marcar avisos informativos como lidos?'),content:Text('Confirme se já leu os ${rows.length} avisos informativos exibidos. Nenhuma pendência de trabalho será encerrada.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirmar'))]));
+    if(!mounted||ok!=true)return;
+    setState(()=>reading=true);
+    try{
+      for(final r in rows){await widget.request('/acompanhamento/avisos/ler','PUT',{'chave':r['chave']});}
+      if(mounted){widget.onRead?.call();await load();}
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+    finally{if(mounted)setState(()=>reading=false);}
+  }
   Future<void> openNotice(String key,String target)async{
     if(reading)return;
     final item=notice(key);
-    if(item!=null&&item['lido_em']==null&&item['chave']!=null){
+    if(!requiresAction(key)&&item!=null&&item['lido_em']==null&&item['chave']!=null){
       setState(()=>reading=true);
       try{
         await widget.request('/acompanhamento/avisos/ler','PUT',{'chave':item['chave']});
@@ -85,13 +99,14 @@ class _AvisosDialogState extends State<AvisosDialog>{
   }
   Widget aviso(String key,String title,String description,String target,IconData icon,{bool urgent=false}){
     final n=count(key);
-    final read=notice(key)?['lido_em']!=null;
+    final action=requiresAction(key);
+    final read=!action&&notice(key)?['lido_em']!=null;
     if(n==0||(onlyUnread&&read))return const SizedBox.shrink();
     return Card(child:ListTile(
       contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
       leading:Icon(icon,color:urgent&&n>0?Theme.of(context).colorScheme.error:null),
       title:Text(title),
-      subtitle:Text(read?'$description · Lido':description),
+      subtitle:Text(action?'$description · A resolver':read?'$description · Lido':'$description · Informativo'),
       trailing:read?const Icon(Icons.check_circle_outline,color:Colors.green):Text(n.toString(),style:Theme.of(context).textTheme.titleLarge),
       onTap:loading||reading||error!=null?null:()=>openNotice(key,target),
     ));
@@ -100,15 +115,17 @@ class _AvisosDialogState extends State<AvisosDialog>{
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     if(widget.inbox!=null)widget.inbox!,
     if(widget.level!=5)...[
-    const Text('Solicitações que exigem decisão continuam pendentes. Avisos de acompanhamento saem da leitura pendente quando abertos; a atividade continua no seu módulo.'),
+    const Text('Pendências reais permanecem até serem resolvidas. Avisos informativos saem do sino após a leitura.'),
     if(canReview)...[const SizedBox(height:10),if(widget.delegated)const Text('Autorizações reais disponíveis para consulta; a limpeza de dados continua protegida.'),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],Row(children:[ChoiceChip(label:const Text('Pendentes'),selected:!history,onSelected:(_)=>setState(()=>history=false)),const SizedBox(width:8),ChoiceChip(label:const Text('Histórico'),selected:history,onSelected:(_)=>setState(()=>history=true))]),if(!requestLoading&&requestError==null&&!requests.any((r)=>pending(r)!=history))Text(history?'Nenhum histórico.':'Nenhuma pendência de limpeza.'),for(final r in requests.where((r)=>pending(r)!=history))requestCard(r)],
     if(canReview)Card(child:ListTile(leading:const Icon(Icons.church_outlined),title:const Text('Autorizações de congregações'),subtitle:const Text('Consultar solicitações, decisões e histórico'),onTap:()=>Navigator.pop(context,'CONGREGACOES'))),
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading&&error==null&&data!=null)...[
       const SizedBox(height:12),
-      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Somente avisos não lidos'),subtitle:const Text('Desative para consultar os avisos operacionais atuais já lidos.'),value:onlyUnread,onChanged:reading?null:(v)=>setState(()=>onlyUnread=v)),
-      if(onlyUnread&&data?['nao_lidos']==0)const Text('Nenhum aviso operacional pendente de leitura.'),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Pendências e não lidos'),subtitle:const Text('Desative para incluir os informativos já lidos.'),value:onlyUnread,onChanged:reading?null:(v)=>setState(()=>onlyUnread=v)),
+      if(count('pendencias')==0&&count('nao_lidos')==0)const Text('Nenhuma pendência ou informação não lida.'),
+      if(count('nao_lidos')>0)TextButton.icon(onPressed:reading?null:markInformational,icon:const Icon(Icons.done_all),label:const Text('Já li os informativos exibidos')),
+      Text('Pendências de trabalho: ${count('pendencias')}',style:Theme.of(context).textTheme.titleMedium),
       Text('Hoje',style:Theme.of(context).textTheme.titleMedium),
       aviso('acoes_hoje','Acompanhamentos de hoje','Contatos, visitas e ações previstas para hoje.','HOJE',Icons.today_outlined),
       aviso('aulas_hoje','Aulas de hoje','Aulas programadas que ainda não foram confirmadas.','AGENDA_HOJE_AULA',Icons.menu_book_outlined),

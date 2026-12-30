@@ -43,7 +43,7 @@
             "Convites",
             "Avisos e push",
             "Comunicados",
-            "Leitura individual e histórico do sino"
+            "Pendências reais e leitura individual"
           ]
         },
         {
@@ -71,10 +71,10 @@
         {
           "titulo": "Avisos e pendências",
           "passos": [
-            "Receber aviso",
-            "Abrir e registrar leitura",
-            "Retirar do sino",
-            "Consultar lidos ou decidir solicitações"
+            "Receber aviso ou pendência",
+            "Informação: ler ou confirmar leitura antiga",
+            "Tarefa: resolver no módulo de origem",
+            "Recalcular sino e consultar histórico"
           ]
         }
       ]
