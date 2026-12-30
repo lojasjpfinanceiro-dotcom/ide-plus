@@ -5,6 +5,12 @@ const { erro, id, texto, data, escopoPessoa, pessoa, podeAcompanhar, usuarioDaCi
 router.use(autenticar, exigirNivel(1,2,3,4));
 const {situacaoBatismo}=require('../batismo');
 const TIPOS = ['CONTATO','VISITA','AULA','OBSERVACAO'];
+// O nível é da pessoa acompanhada, independentemente do nível do responsável.
+const PUBLICO_ACOMPANHAMENTO = `p.status IN ('CONVERTIDO','DISCIPULADO')
+  AND (p.usuario_id IS NULL OR EXISTS (
+    SELECT 1 FROM usuarios aluno
+    WHERE aluno.id = p.usuario_id AND aluno.denominacao_id = p.denominacao_id AND aluno.nivel = 5
+  ))`;
 const CONTATO = `GREATEST(
   (SELECT MAX(a.data) FROM pessoa_acompanhamentos a WHERE a.pessoa_id = p.id AND a.tipo IN ('CONTATO','VISITA','AULA')),
   (SELECT MAX(v.data) FROM visitas v WHERE v.pessoa_id = p.id),
@@ -22,7 +28,7 @@ router.get('/', async (req,res) => {
       p.data_conversao,u.nome AS responsavel_nome,COALESCE(u.ativo,FALSE) AS responsavel_ativo,g.nome AS congregacao,c.nome AS cidade,
       c.prazo_contato_dias,${CONTATO} AS ultimo_contato
     FROM pessoas p JOIN cidades c ON c.id = p.cidade_id LEFT JOIN usuarios u ON u.id = p.responsavel_id
-      LEFT JOIN congregacoes g ON g.id = p.congregacao_id WHERE ${e.sql}
+      LEFT JOIN congregacoes g ON g.id = p.congregacao_id WHERE ${e.sql} AND ${PUBLICO_ACOMPANHAMENTO}
       AND ($6::bigint IS NULL OR p.cidade_id=$6) AND ($7::bigint IS NULL OR p.congregacao_id=$7)
       AND ($8::bigint IS NULL OR p.responsavel_id=$8)
     ), marcadas AS (
@@ -265,7 +271,7 @@ router.get('/avisos',async(req,res)=>{
       SELECT p.id,p.responsavel_id,p.proxima_acao_data,p.data_conversao,c.prazo_contato_dias,
         COALESCE(r.ativo,FALSE) AS responsavel_ativo,${CONTATO} AS ultimo_contato
       FROM pessoas p JOIN cidades c ON c.id=p.cidade_id LEFT JOIN usuarios r ON r.id=p.responsavel_id
-      WHERE ${e.sql} AND p.status NOT IN ('BATIZADO','AFASTADO')
+      WHERE ${e.sql} AND ${PUBLICO_ACOMPANHAMENTO}
     ), pessoas_contagem AS (
       SELECT COUNT(*) FILTER(WHERE p.proxima_acao_data=h.dia)::int AS acoes_hoje,
         COUNT(*) FILTER(WHERE p.proxima_acao_data<h.dia OR (p.ultimo_contato IS NULL AND h.dia>p.data_conversao+p.prazo_contato_dias))::int AS atrasados,
@@ -293,7 +299,8 @@ router.get('/responsaveis', async(req,res)=>{
   const e=escopoPessoa(req.usuario);
   const cidade=id(req.query.cidade_id,'Cidade',true),cong=id(req.query.congregacao_id,'Congregação',true);
   const {rows}=await db.query(`SELECT DISTINCT u.id,u.nome FROM pessoas p JOIN usuarios u ON u.id=p.responsavel_id
-    WHERE ${e.sql} AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)
+    WHERE ${e.sql} AND ${PUBLICO_ACOMPANHAMENTO}
+      AND ($4::bigint IS NULL OR p.cidade_id=$4) AND ($5::bigint IS NULL OR p.congregacao_id=$5)
     ORDER BY u.nome,u.id`,[...e.valores,cidade,cong]);
   res.json({responsaveis:rows});
 });
