@@ -7,6 +7,7 @@ const db = require('../db');
 const { autenticar, pode, exigirNivel } = require('../auth');
 const { erro, id, transacao, data, texto } = require('../acompanhamento');
 const {pessoaDaConta,contaDaPessoa}=require('../pessoa_identidade');
+const {chaveAviso,leituras,registrarLeitura}=require('../avisos_leitura');
 
 const SEGREDO = () => process.env.JWT_SECRET || 'dev-inseguro';
 
@@ -229,8 +230,7 @@ router.get('/aluno/me',async(req,res)=>{
 });
 
 // Avisos pessoais derivados dos registros atuais, sem duplicar dados.
-router.get('/aluno/me/avisos',async(req,res)=>{
-  const u=req.usuario;
+async function avisosAluno(u){
   const params=[u.id,u.denominacao_id,u.nivel===1?null:u.cidade_id];
   const {rows}=await db.query(`WITH matriculas AS (
     SELECT i.*,t.nome AS turma,t.status AS turma_status,cu.tentativas_prova AS tentativas_prova_max
@@ -240,25 +240,33 @@ router.get('/aluno/me/avisos',async(req,res)=>{
       AND p.cidade_id=t.cidade_id AND ($3::bigint IS NULL OR t.cidade_id=$3)
   ), avisos AS (
     SELECT i.id AS matricula_id,'AULA'::text AS tipo,concat(l.titulo, CASE WHEN a.parte>1 THEN concat(' · Parte ',a.parte,' — ',a.subtitulo) END) AS titulo,i.turma,a.data_aula::text AS data,
-      CASE WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'Aula hoje' ELSE 'Próxima aula' END AS detalhe
+      CASE WHEN a.data_aula=(NOW() AT TIME ZONE 'America/Recife')::date THEN 'Aula hoje' ELSE 'Próxima aula' END AS detalhe,
+      concat_ws(':',a.id,a.data_aula,a.hora_inicio,a.hora_fim,a.tipo_aula) AS evento
     FROM matriculas i JOIN aulas_ministradas a ON a.turma_id=i.turma_id JOIN licoes l ON l.id=a.licao_id
     WHERE i.status IN ('INSCRITO','ATIVO') AND i.turma_status IN ('ATIVA','PLANEJAMENTO')
       AND NOT a.professora_confirmou AND a.data_aula BETWEEN (NOW() AT TIME ZONE 'America/Recife')::date AND (NOW() AT TIME ZONE 'America/Recife')::date+7
     UNION ALL
-    SELECT i.id,'AVALIACAO','Avaliação liberada',i.turma,NULL::text,'Confira os requisitos para iniciar a prova.'
+    SELECT i.id,'AVALIACAO','Avaliação liberada',i.turma,NULL::text,'Confira os requisitos para iniciar a prova.',concat_ws(':',i.id,i.tentativas_prova)
     FROM matriculas i WHERE i.status IN ('INSCRITO','ATIVO') AND i.turma_status IN ('ATIVA','PLANEJAMENTO')
       AND i.avaliacao_digital_liberada AND NOT i.prova_concluida AND i.tentativas_prova<i.tentativas_prova_max
     UNION ALL
     SELECT i.id,'RESULTADO','Resultado da avaliação',i.turma,r.respondida_em::date::text,
-      'Nota: '||r.percentual::text||'% · '||CASE WHEN r.aprovado THEN 'Aprovado' ELSE 'Não aprovado' END
-    FROM matriculas i JOIN LATERAL (SELECT rp.percentual,rp.aprovado,rp.respondida_em
+      'Nota: '||r.percentual::text||'% · '||CASE WHEN r.aprovado THEN 'Aprovado' ELSE 'Não aprovado' END,r.id::text
+    FROM matriculas i JOIN LATERAL (SELECT rp.id,rp.percentual,rp.aprovado,rp.respondida_em
       FROM respostas_prova rp JOIN provas pr ON pr.id=rp.prova_id WHERE rp.inscricao_id=i.id AND pr.turma_id=i.turma_id
       ORDER BY rp.respondida_em DESC,rp.id DESC LIMIT 1) r ON TRUE
     UNION ALL
-    SELECT i.id,'CERTIFICADO','Certificado disponível',i.turma,d.data_emissao::text,'Seu certificado já foi emitido.'
-    FROM matriculas i JOIN LATERAL (SELECT data_emissao FROM diplomas WHERE inscricao_id=i.id AND pessoa_id=i.pessoa_id AND turma_id=i.turma_id AND dados_emissao IS NOT NULL ORDER BY id LIMIT 1) d ON TRUE
+    SELECT i.id,'CERTIFICADO','Certificado disponível',i.turma,d.data_emissao::text,'Seu certificado já foi emitido.',d.id::text
+    FROM matriculas i JOIN LATERAL (SELECT id,data_emissao FROM diplomas WHERE inscricao_id=i.id AND pessoa_id=i.pessoa_id AND turma_id=i.turma_id AND dados_emissao IS NOT NULL ORDER BY id LIMIT 1) d ON TRUE
   ) SELECT * FROM avisos ORDER BY CASE tipo WHEN 'AULA' THEN 0 WHEN 'AVALIACAO' THEN 1 WHEN 'RESULTADO' THEN 2 ELSE 3 END,data NULLS LAST,matricula_id LIMIT 200`,params);
-  res.json({avisos:rows});
+  const list=await leituras(u,'ALUNO',rows.map(({evento,...a})=>({...a,chave:chaveAviso(['ALUNO',a.matricula_id,a.tipo,evento,a.titulo,a.data,a.detalhe])})));
+  return {avisos:list,nao_lidos:list.filter(a=>!a.lido_em).length};
+}
+router.get('/aluno/me/avisos',async(req,res)=>res.json(await avisosAluno(req.usuario)));
+router.put('/aluno/me/avisos/ler',async(req,res)=>{
+  const u=req.usuario;
+  await registrarLeitura(u,'ALUNO',req.body.chave,(await avisosAluno(u)).avisos);
+  res.json({ok:true});
 });
 
 // Convite exclusivo de aluno, limitado à turma sob responsabilidade do usuário.

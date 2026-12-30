@@ -4,6 +4,7 @@ const { autenticar, exigirNivel, pode } = require('../auth');
 const { erro, id, texto, data, escopoPessoa, pessoa, podeAcompanhar, usuarioDaCidade, transacao } = require('../acompanhamento');
 router.use(autenticar, exigirNivel(1,2,3,4));
 const {situacaoBatismo}=require('../batismo');
+const {chaveAviso,leituras,registrarLeitura}=require('../avisos_leitura');
 const TIPOS = ['CONTATO','VISITA','AULA','OBSERVACAO'];
 // O nível é da pessoa acompanhada, independentemente do nível do responsável.
 const PUBLICO_ACOMPANHAMENTO = `p.status IN ('CONVERTIDO','DISCIPULADO')
@@ -264,8 +265,8 @@ router.put('/tarefas/:id/status',async(req,res)=>{
 });
 
 // Avisos operacionais: contadores atuais, sem armazenar cópias de dados pessoais.
-router.get('/avisos',async(req,res)=>{
-  const u=req.usuario,e=escopoPessoa(u);
+async function avisosOperacionais(u){
+  const e=escopoPessoa(u);
   const {rows}=await db.query(`WITH hoje AS (SELECT (NOW() AT TIME ZONE 'America/Recife')::date AS dia),
     pessoas_base AS (
       SELECT p.id,p.responsavel_id,p.proxima_acao_data,p.data_conversao,c.prazo_contato_dias,
@@ -274,26 +275,46 @@ router.get('/avisos',async(req,res)=>{
       WHERE ${e.sql} AND ${PUBLICO_ACOMPANHAMENTO}
     ), pessoas_contagem AS (
       SELECT COUNT(*) FILTER(WHERE p.proxima_acao_data=h.dia)::int AS acoes_hoje,
+        md5(string_agg(p.id||':'||p.proxima_acao_data,',' ORDER BY p.id) FILTER(WHERE p.proxima_acao_data=h.dia)) AS chave_acoes_hoje,
         COUNT(*) FILTER(WHERE p.proxima_acao_data<h.dia OR (p.ultimo_contato IS NULL AND h.dia>p.data_conversao+p.prazo_contato_dias))::int AS atrasados,
+        md5(string_agg(concat_ws(':',p.id,p.proxima_acao_data,p.data_conversao,p.prazo_contato_dias),',' ORDER BY p.id) FILTER(WHERE p.proxima_acao_data<h.dia OR (p.ultimo_contato IS NULL AND h.dia>p.data_conversao+p.prazo_contato_dias))) AS chave_atrasados,
         COUNT(*) FILTER(WHERE NOT p.responsavel_ativo)::int AS sem_responsavel,
-        COUNT(*) FILTER(WHERE p.ultimo_contato IS NULL)::int AS primeiro_contato
+        md5(string_agg(concat_ws(':',p.id,p.responsavel_id),',' ORDER BY p.id) FILTER(WHERE NOT p.responsavel_ativo)) AS chave_sem_responsavel,
+        COUNT(*) FILTER(WHERE p.ultimo_contato IS NULL)::int AS primeiro_contato,
+        md5(string_agg(p.id::text,',' ORDER BY p.id) FILTER(WHERE p.ultimo_contato IS NULL)) AS chave_primeiro_contato
       FROM pessoas_base p CROSS JOIN hoje h
     ), aulas_contagem AS (
       SELECT COUNT(*) FILTER(WHERE a.data_aula=h.dia)::int AS aulas_hoje,
+        md5(string_agg(concat_ws(':',a.id,a.data_aula,a.hora_inicio,a.hora_fim,a.tipo_aula),',' ORDER BY a.id) FILTER(WHERE a.data_aula=h.dia)) AS chave_aulas_hoje,
         COUNT(*) FILTER(WHERE a.data_aula<h.dia)::int AS aulas_atrasadas,
-        COUNT(*) FILTER(WHERE a.data_aula>h.dia AND a.data_aula<=h.dia+7)::int AS aulas_proximas
+        md5(string_agg(concat_ws(':',a.id,a.data_aula,a.hora_inicio,a.hora_fim,a.tipo_aula),',' ORDER BY a.id) FILTER(WHERE a.data_aula<h.dia)) AS chave_aulas_atrasadas,
+        COUNT(*) FILTER(WHERE a.data_aula>h.dia AND a.data_aula<=h.dia+7)::int AS aulas_proximas,
+        md5(string_agg(concat_ws(':',a.id,a.data_aula,a.hora_inicio,a.hora_fim,a.tipo_aula),',' ORDER BY a.id) FILTER(WHERE a.data_aula>h.dia AND a.data_aula<=h.dia+7)) AS chave_aulas_proximas
       FROM aulas_ministradas a JOIN turmas t ON t.id=a.turma_id CROSS JOIN hoje h
       WHERE t.denominacao_id=$1 AND ($2::bigint IS NULL OR t.cidade_id=$2)
         AND ($3::bigint IS NULL OR t.professor_id=$3 OR t.co_professor_id=$3)
         AND $4::boolean AND t.status IN ('ATIVA','PLANEJAMENTO') AND NOT a.professora_confirmou
     ), campanhas_contagem AS (
-      SELECT COUNT(*)::int AS campanhas_hoje FROM campanhas c CROSS JOIN hoje h
+      SELECT COUNT(*)::int AS campanhas_hoje,
+        md5(string_agg(concat_ws(':',c.id,c.inicio,c.fim,c.status),',' ORDER BY c.id)) AS chave_campanhas_hoje FROM campanhas c CROSS JOIN hoje h
       WHERE c.denominacao_id=$1 AND ($2::bigint IS NULL OR c.cidade_id=$2)
         AND ($3::bigint IS NULL OR c.criado_por=$3 OR c.responsavel_id=$3 OR EXISTS(SELECT 1 FROM campanha_colaboradores cc WHERE cc.campanha_id=c.id AND cc.usuario_id=$3))
         AND c.status IN ('PLANEJADA','EM_ANDAMENTO') AND c.inicio<=h.dia AND GREATEST(c.inicio,COALESCE(c.fim,c.inicio))>=h.dia
     ) SELECT h.dia, p.*, a.*, c.* FROM hoje h CROSS JOIN pessoas_contagem p CROSS JOIN aulas_contagem a CROSS JOIN campanhas_contagem c`,
     [...e.valores,u.nivel===4||pode(u,'discipulado.turmas')]);
-  res.json(rows[0]);
+  const dados=rows[0],avisos=[];
+  for(const categoria of ['acoes_hoje','aulas_hoje','campanhas_hoje','atrasados','sem_responsavel','primeiro_contato','aulas_atrasadas','aulas_proximas']){
+    if(dados[categoria]>0)avisos.push({categoria,total:dados[categoria],chave:chaveAviso(['OPERACIONAL',u.denominacao_id,u.cidade_id,categoria,dados['chave_'+categoria]])});
+    delete dados['chave_'+categoria];
+  }
+  const list=await leituras(u,'OPERACIONAL',avisos);
+  return {...dados,avisos:list,nao_lidos:list.filter(a=>!a.lido_em).length};
+}
+router.get('/avisos',async(req,res)=>res.json(await avisosOperacionais(req.usuario)));
+router.put('/avisos/ler',async(req,res)=>{
+  const u=req.usuario;
+  await registrarLeitura(u,'OPERACIONAL',req.body.chave,(await avisosOperacionais(u)).avisos);
+  res.json({ok:true});
 });
 router.get('/responsaveis', async(req,res)=>{
   const e=escopoPessoa(req.usuario);

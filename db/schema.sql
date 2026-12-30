@@ -1002,3 +1002,12 @@ LANGUAGE sql STABLE AS $$
    ) h ON true WHERE m.curriculo_id=t.curriculo_id AND l.ativo AND l.denominacao_id=t.denominacao_id
  )) FROM inscricoes_turma i JOIN turmas t ON t.id=i.turma_id WHERE i.id=matricula
 $$;
+
+-- Leitura individual de avisos calculados. Não altera tarefas, aulas nem solicitações.
+CREATE TABLE IF NOT EXISTS ide_avisos_leituras (
+  usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  origem TEXT NOT NULL CHECK (origem IN ('OPERACIONAL','ALUNO')),
+  chave TEXT NOT NULL CHECK (chave ~ '^[0-9a-f]{64}$'),
+  lido_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(usuario_id,origem,chave)
+);

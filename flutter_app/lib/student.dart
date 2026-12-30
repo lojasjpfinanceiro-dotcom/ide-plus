@@ -44,7 +44,7 @@ class StudentAreaState extends State<StudentArea>{
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
   Future<void> inbox()async{
-    await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request));
+    await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:widget.request,onRead:widget.onInboxClosed));
     if(mounted){await refreshUnread();widget.onInboxClosed?.call();}
   }
   Future<void> open(Uri url)async{
@@ -78,8 +78,10 @@ class StudentAreaState extends State<StudentArea>{
     finally{if(mounted)setState(()=>joining.remove(key));}
   }
   Future<void> notices()async{
-    final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request));
-    if(!mounted||selected==null)return;
+    final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>StudentNotices(request:widget.request,onRead:widget.onInboxClosed));
+    if(!mounted)return;
+    widget.onInboxClosed?.call();
+    if(selected==null)return;
     final row=studyRows(data['matriculas']).where((r)=>r['id'].toString()==selected['matricula_id'].toString()).firstOrNull;
     if(row==null){await load();return;}
     if(selected['tipo']=='CERTIFICADO'){await certificate(row);}
@@ -233,14 +235,15 @@ class _StudentDigitalExamState extends State<StudentDigitalExam>{
 }
 
 class StudentNotices extends StatefulWidget{
-  const StudentNotices({super.key,required this.request});
+  const StudentNotices({super.key,required this.request,this.onRead});
   final UserRequest request;
+  final VoidCallback? onRead;
   @override
   State<StudentNotices> createState()=>_StudentNoticesState();
 }
 class _StudentNoticesState extends State<StudentNotices>{
   List<Map<String,dynamic>> rows=[];
-  bool loading=true;
+  bool loading=true,onlyUnread=true;
   String? error;
   @override
   void initState(){super.initState();load();}
@@ -250,15 +253,31 @@ class _StudentNoticesState extends State<StudentNotices>{
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>loading=false);}
   }
+  Future<void> open(Map<String,dynamic> r)async{
+    final dialog=showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(r['titulo']?.toString()??'Aviso'),
+      content:Text([r['turma'],r['data'],r['detalhe']].where((x)=>x!=null).join('\n\n')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Fechar')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(r['tipo']=='AULA'?'Minhas aulas':'Abrir'))]));
+    if(r['lido_em']==null&&r['chave']!=null){
+      try{
+        await widget.request('/nivel4/aluno/me/avisos/ler','PUT',{'chave':r['chave']});
+        if(mounted){widget.onRead?.call();await load();}
+      }catch(e){if(mounted)setState(()=>error=e.toString());}
+    }
+    final selected=await dialog;
+    if(mounted&&selected==true)Navigator.pop(context,r);
+  }
   IconData icon(String type)=>switch(type){'AULA'=>Icons.event_outlined,'AVALIACAO'=>Icons.quiz_outlined,'RESULTADO'=>Icons.fact_check_outlined,_=>Icons.workspace_premium_outlined};
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Meus avisos'),content:SizedBox(width:500,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Text('Avisos atuais de suas matrículas. A avaliação liberada ainda depende dos requisitos de frequência e lições.'),
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
-    if(!loading&&error==null&&rows.isEmpty)const Text('Nenhum aviso disponível.'),
-    for(final r in rows)Card(child:ListTile(leading:Icon(icon(r['tipo'].toString())),title:Text(r['titulo']?.toString()??'Aviso'),subtitle:Text([r['turma'],r['data'],r['detalhe']].where((x)=>x!=null).join(' · ')),
-      onTap:r['tipo']=='AULA'?null:()=>Navigator.pop(context,r),trailing:r['tipo']=='AULA'?null:const Icon(Icons.chevron_right))),
+    if(!loading)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura (${rows.where((r)=>r['lido_em']==null).length})'),subtitle:const Text('Desative para consultar avisos já lidos.'),value:onlyUnread,onChanged:(v)=>setState(()=>onlyUnread=v)),
+    if(!loading&&error==null&&rows.where((r)=>!onlyUnread||r['lido_em']==null).isEmpty)Text(onlyUnread?'Nenhum aviso pendente de leitura.':'Nenhum aviso disponível.'),
+    for(final r in rows.where((r)=>!onlyUnread||r['lido_em']==null))Card(child:ListTile(leading:Icon(icon(r['tipo'].toString())),title:Text(r['titulo']?.toString()??'Aviso'),subtitle:Text([r['turma'],r['data'],r['detalhe'],if(r['lido_em']!=null)'Lido'].where((x)=>x!=null).join(' · ')),
+      onTap:loading?null:()=>open(r),trailing:Icon(r['lido_em']==null?Icons.chevron_right:Icons.check_circle_outline))),
   ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);
 }
 

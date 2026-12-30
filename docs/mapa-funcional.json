@@ -42,7 +42,8 @@
           "itens": [
             "Convites",
             "Avisos e push",
-            "Comunicados"
+            "Comunicados",
+            "Leitura individual e histórico do sino"
           ]
         },
         {
@@ -65,6 +66,15 @@
             "Aulas e avaliação",
             "Conclusão",
             "Batismo autorizado"
+          ]
+        },
+        {
+          "titulo": "Avisos e pendências",
+          "passos": [
+            "Receber aviso",
+            "Abrir e registrar leitura",
+            "Retirar do sino",
+            "Consultar lidos ou decidir solicitações"
           ]
         }
       ]

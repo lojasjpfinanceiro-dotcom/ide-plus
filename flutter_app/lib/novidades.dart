@@ -16,7 +16,7 @@ class NewsCenter extends StatefulWidget {
 
 class _NewsCenterState extends State<NewsCenter>{
   late List<Map<String,dynamic>> rows;
-  bool loading=false;
+  bool loading=false,onlyUnread=true;
   String? saving,error;
   @override
   void initState(){super.initState();rows=List.of(widget.initial);refresh();}
@@ -45,40 +45,45 @@ class _NewsCenterState extends State<NewsCenter>{
     }catch(_){if(mounted)setState(()=>error='Não foi possível confirmar. Atualize e tente novamente.');}
     finally{if(mounted)setState(()=>saving=null);}
   }
+  bool hasRoute(Map<String,dynamic> row)=>['usuarios','gestor-local','configuracoes','cadastros-auxiliares'].contains(row['rota']);
+  Future<void> open(Map<String,dynamic> row)async{
+    final dialog=showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(row['titulo'].toString()),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('${row['modulo']} · ${row['data']}'),
+        const SizedBox(height:12),Text(row['descricao'].toString()),
+        const SizedBox(height:12),Text('Como usar: ${row['como_usar']}'),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Entendi')),
+        if(hasRoute(row))FilledButton(onPressed:()=>Navigator.pop(ctx,row['rota'].toString()),child:const Text('Conhecer agora'))]));
+    if(row['ciente_em']==null)await confirm(row);
+    final route=await dialog;
+    if(mounted&&route!=null)Navigator.pop(context,route);
+  }
   @override
   Widget build(BuildContext context){
     final pending=rows.where((n)=>n['ciente_em']==null).length;
-    final sorted=List<Map<String,dynamic>>.of(rows)..sort((a,b){
+    final sorted=rows.where((n)=>!onlyUnread||n['ciente_em']==null).toList()..sort((a,b){
       final status=(a['ciente_em']==null?0:1).compareTo(b['ciente_em']==null?0:1);
       return status!=0?status:b['data'].toString().compareTo(a['data'].toString());
     });
     return AlertDialog(
       title:const Text('Novidades do sistema'),
       content:SizedBox(width:520,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text(pending==0?'Você está em dia com as novidades.':'$pending novidade(s) aguardando sua confirmação.'),
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura ($pending)'),subtitle:const Text('Desative para consultar as novidades já lidas.'),value:onlyUnread,onChanged:loading||saving!=null?null:(v)=>setState(()=>onlyUnread=v)),
         const SizedBox(height:8),
         if(loading)const LinearProgressIndicator(),
         if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         Flexible(child:ListView(shrinkWrap:true,children:[
-          for(final n in sorted) Card(
+          for(final n in sorted)Card(
             color:n['ciente_em']==null?const Color(0xFFFFF1C2):null,
-            child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[Icon(n['ciente_em']==null?Icons.auto_awesome:Icons.check_circle_outline,color:n['ciente_em']==null?const Color(0xFF8A5700):Colors.green),const SizedBox(width:8),Expanded(child:Text(n['ciente_em']==null?'NOVIDADE':'CONHECIDA',style:const TextStyle(fontWeight:FontWeight.bold)))]),
-              const SizedBox(height:6),
-              Text(n['titulo'].toString(),style:Theme.of(context).textTheme.titleMedium),
-              Text('${n['modulo']} · ${n['data']}',style:Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height:8),
-              Text(n['descricao'].toString()),
-              const SizedBox(height:8),
-              Text('Como usar: ${n['como_usar']}'),
-              const SizedBox(height:8),
-              Wrap(spacing:8,runSpacing:4,children:[
-                if(n['rota']=='usuarios'||n['rota']=='gestor-local'||n['rota']=='configuracoes'||n['rota']=='cadastros-auxiliares')OutlinedButton(onPressed:loading||saving!=null?null:()=>Navigator.pop(context,n['rota'].toString()),child:const Text('Conhecer agora')),
-                if(n['ciente_em']==null)FilledButton(onPressed:loading||saving!=null?null:()=>confirm(n),child:Text(saving==n['id']?'Confirmando…':'Entendi'))
-              ])
-            ]))
+            child:ListTile(
+              leading:Icon(n['ciente_em']==null?Icons.auto_awesome:Icons.check_circle_outline,color:n['ciente_em']==null?const Color(0xFF8A5700):Colors.green),
+              title:Text(n['titulo'].toString()),subtitle:Text('${n['modulo']} · ${n['data']}${n['ciente_em']==null?'':' · Lida'}'),
+              trailing:const Icon(Icons.chevron_right),onTap:loading||saving!=null?null:()=>open(n),
+            ),
           ),
-          if(sorted.isEmpty&&!loading)const Padding(padding:EdgeInsets.all(12),child:Text('Nenhuma novidade disponível.'))
+          if(sorted.isEmpty&&!loading)Padding(padding:const EdgeInsets.all(12),child:Text(onlyUnread?'Você está em dia com as novidades.':'Nenhuma novidade disponível.'))
         ]))
       ])),
       actions:[TextButton(onPressed:loading||saving!=null?null:refresh,child:const Text('Atualizar')),TextButton(onPressed:saving!=null?null:()=>Navigator.pop(context),child:const Text('Fechar'))]

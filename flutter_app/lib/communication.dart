@@ -3,14 +3,15 @@ import 'users.dart';
 import 'study.dart' show studyRows,studyDate;
 
 class CommunicationInbox extends StatefulWidget{
-  const CommunicationInbox({super.key,required this.request});
+  const CommunicationInbox({super.key,required this.request,this.onRead});
   final UserRequest request;
+  final VoidCallback? onRead;
   @override
   State<CommunicationInbox> createState()=>_CommunicationInboxState();
 }
 class _CommunicationInboxState extends State<CommunicationInbox>{
   List<Map<String,dynamic>> rows=[];
-  bool loading=true,onlyUnread=false;
+  bool loading=true,onlyUnread=true;
   int unread=0;
   String? error;
   @override
@@ -22,17 +23,21 @@ class _CommunicationInboxState extends State<CommunicationInbox>{
     finally{if(mounted)setState(()=>loading=false);}
   }
   Future<void> open(Map<String,dynamic> r)async{
-    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(r['titulo'].toString()),content:SingleChildScrollView(child:SelectableText(r['mensagem'].toString())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
-    if(!mounted||r['lido_em']!=null)return;
-    try{await widget.request('/nivel4/comunicados/${r['id']}/ler','PUT',{});if(mounted)await load();}
-    catch(e){if(mounted)setState(()=>error=e.toString());}
+    final dialog=showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text(r['titulo'].toString()),content:SingleChildScrollView(child:SelectableText(r['mensagem'].toString())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fechar'))]));
+    if(r['lido_em']==null){
+      try{
+        await widget.request('/nivel4/comunicados/${r['id']}/ler','PUT',{});
+        if(mounted){widget.onRead?.call();await load();}
+      }catch(e){if(mounted)setState(()=>error=e.toString());}
+    }
+    await dialog;
   }
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Comunicados'),content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
     if(loading)const LinearProgressIndicator(),
     if(error!=null)Text(error!),
     if(!loading&&rows.isEmpty&&error==null)const Text('Nenhum comunicado recebido.'),
-    if(!loading)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Somente não lidos ($unread)'),value:onlyUnread,onChanged:(v)=>setState(()=>onlyUnread=v)),
+    if(!loading)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Pendentes de leitura ($unread)'),subtitle:const Text('Desative para consultar o histórico de comunicados.'),value:onlyUnread,onChanged:(v)=>setState(()=>onlyUnread=v)),
     if(!loading&&onlyUnread&&rows.every((r)=>r['lido_em']!=null))const Text('Nenhum não lido entre os 200 mais recentes.'),
     for(final r in rows.where((r)=>!onlyUnread||r['lido_em']==null))ListTile(leading:Icon(r['lido_em']==null?Icons.mark_email_unread_outlined:Icons.drafts_outlined),title:Text(r['titulo'].toString()),subtitle:Text("${r['autor']} · ${studyDate(r['criado_em'])}"),onTap:loading?null:()=>open(r)),
   ]))),actions:[TextButton(onPressed:loading?null:load,child:const Text('Atualizar')),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Fechar'))]);

@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'users.dart';
 
 class AvisosDialog extends StatefulWidget {
-  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false,this.updates,this.inbox});
+  const AvisosDialog({super.key,required this.request,this.level=0,this.delegated=false,this.updates,this.inbox,this.onRead});
   final Widget? inbox;
+  final VoidCallback? onRead;
   final ValueNotifier<List<Map<String,dynamic>>>? updates;
   final int level;
   final bool delegated;
@@ -14,7 +15,7 @@ class AvisosDialog extends StatefulWidget {
 class _AvisosDialogState extends State<AvisosDialog>{
   Map<String,dynamic>? data;
   String? error;
-  bool loading=true;
+  bool loading=true,onlyUnread=true,reading=false;
   List<Map<String,dynamic>> requests=[];
   String? requestError;
   bool requestBusy=false,requestLoading=false,history=false;
@@ -58,28 +59,56 @@ class _AvisosDialogState extends State<AvisosDialog>{
     catch(e){if(mounted){setState(()=>error=e.toString());}}
     finally{if(mounted){setState(()=>loading=false);}}
   }
+  Map<String,dynamic>? notice(String key){
+    final rows=data?['avisos'];
+    if(rows is List){
+      for(final row in rows.whereType<Map>()){
+        if(row['categoria']==key)return Map<String,dynamic>.from(row);
+      }
+    }
+    return null;
+  }
+  Future<void> openNotice(String key,String target)async{
+    if(reading)return;
+    final item=notice(key);
+    if(item!=null&&item['lido_em']==null&&item['chave']!=null){
+      setState(()=>reading=true);
+      try{
+        await widget.request('/acompanhamento/avisos/ler','PUT',{'chave':item['chave']});
+        if(mounted)widget.onRead?.call();
+      }catch(e){
+        if(mounted){setState(()=>error=e.toString());}
+        return;
+      }finally{if(mounted)setState(()=>reading=false);}
+    }
+    if(mounted)Navigator.pop(context,target);
+  }
   Widget aviso(String key,String title,String description,String target,IconData icon,{bool urgent=false}){
     final n=count(key);
+    final read=notice(key)?['lido_em']!=null;
+    if(n==0||(onlyUnread&&read))return const SizedBox.shrink();
     return Card(child:ListTile(
       contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
       leading:Icon(icon,color:urgent&&n>0?Theme.of(context).colorScheme.error:null),
       title:Text(title),
-      subtitle:Text(description),
-      trailing:Text(n.toString(),style:Theme.of(context).textTheme.titleLarge),
-      onTap:loading||error!=null?null:()=>Navigator.pop(context,target),
+      subtitle:Text(read?'$description · Lido':description),
+      trailing:read?const Icon(Icons.check_circle_outline,color:Colors.green):Text(n.toString(),style:Theme.of(context).textTheme.titleLarge),
+      onTap:loading||reading||error!=null?null:()=>openNotice(key,target),
     ));
   }
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Central de avisos'),content:SizedBox(width:530,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     if(widget.inbox!=null)widget.inbox!,
     if(widget.level!=5)...[
-    const Text('Pendências e compromissos calculados com os registros atuais da sua área de acesso.'),
+    const Text('Solicitações que exigem decisão continuam pendentes. Avisos de acompanhamento saem da leitura pendente quando abertos; a atividade continua no seu módulo.'),
     if(canReview)...[const SizedBox(height:10),if(widget.delegated)const Text('Autorizações reais disponíveis para consulta; a limpeza de dados continua protegida.'),Text('Autorizações de limpeza',style:Theme.of(context).textTheme.titleMedium),if(requestLoading)const LinearProgressIndicator(),if(requestError!=null)...[Text(requestError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:loadRequests,child:const Text('Recarregar autorizações'))],Row(children:[ChoiceChip(label:const Text('Pendentes'),selected:!history,onSelected:(_)=>setState(()=>history=false)),const SizedBox(width:8),ChoiceChip(label:const Text('Histórico'),selected:history,onSelected:(_)=>setState(()=>history=true))]),if(!requestLoading&&requestError==null&&!requests.any((r)=>pending(r)!=history))Text(history?'Nenhum histórico.':'Nenhuma pendência de limpeza.'),for(final r in requests.where((r)=>pending(r)!=history))requestCard(r)],
     if(canReview)Card(child:ListTile(leading:const Icon(Icons.church_outlined),title:const Text('Autorizações de congregações'),subtitle:const Text('Consultar solicitações, decisões e histórico'),onTap:()=>Navigator.pop(context,'CONGREGACOES'))),
     if(loading)const LinearProgressIndicator(),
     if(error!=null)...[Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),TextButton(onPressed:load,child:const Text('Tentar novamente'))],
     if(!loading&&error==null&&data!=null)...[
       const SizedBox(height:12),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Somente avisos não lidos'),subtitle:const Text('Desative para consultar os avisos operacionais atuais já lidos.'),value:onlyUnread,onChanged:reading?null:(v)=>setState(()=>onlyUnread=v)),
+      if(onlyUnread&&data?['nao_lidos']==0)const Text('Nenhum aviso operacional pendente de leitura.'),
       Text('Hoje',style:Theme.of(context).textTheme.titleMedium),
       aviso('acoes_hoje','Acompanhamentos de hoje','Contatos, visitas e ações previstas para hoje.','HOJE',Icons.today_outlined),
       aviso('aulas_hoje','Aulas de hoje','Aulas programadas que ainda não foram confirmadas.','AGENDA_HOJE_AULA',Icons.menu_book_outlined),

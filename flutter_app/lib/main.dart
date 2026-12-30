@@ -344,9 +344,10 @@ class _SessionPageState extends State<SessionPage> {
         messageCount=number(inbox['nao_lidos']);
       }
       if(notices!=null){
-        noticeCount=student?studyRows(notices['avisos']).length:
+        noticeCount=notices.containsKey('nao_lidos')?number(notices['nao_lidos']):
+          (student?studyRows(notices['avisos']).where((r)=>r['lido_em']==null).length:
           ['acoes_hoje','aulas_hoje','campanhas_hoje','atrasados','sem_responsavel','primeiro_contato','aulas_atrasadas','aulas_proximas']
-            .where((key)=>number(notices[key])>0).length;
+            .where((key)=>number(notices[key])>0).length);
       }
     });
     inboxChanges.value++;
@@ -356,10 +357,10 @@ class _SessionPageState extends State<SessionPage> {
   }
 
   Widget bell(){
-    final total=messageCount+invitationCount+approvalCount+unreadNews;
+    final total=messageCount+invitationCount+approvalCount+unreadNews+noticeCount;
     return IconButton(tooltip:'Central de avisos',onPressed:openAvisos,
-      icon:Badge(isLabelVisible:total>0||noticeCount>0,label:total==0?null:Text(total>99?'99+':'$total'),
-        child:Icon(total>0||noticeCount>0?Icons.notifications_active:Icons.notifications_none)));
+      icon:Badge(isLabelVisible:total>0,label:total==0?null:Text(total>99?'99+':'$total'),
+        child:Icon(total>0?Icons.notifications_active:Icons.notifications_none)));
   }
 
   Future<void> openInvitations()async{
@@ -754,13 +755,13 @@ class _SessionPageState extends State<SessionPage> {
     if(profile==null||level<1||level>5)return;
     final session=api.token;
     unawaited(refreshInbox());
-    final target=await showDialog<String>(context:context,builder:(ctx)=>AvisosDialog(inbox:ValueListenableBuilder<int>(valueListenable:inboxChanges,builder:(_,value,child)=>inboxLinks(ctx)),level:level,delegated:delegated,updates:approvalUpdates,request:(path,method,body)=>api.request(path,method:method,body:body)));
+    final target=await showDialog<String>(context:context,builder:(ctx)=>AvisosDialog(inbox:ValueListenableBuilder<int>(valueListenable:inboxChanges,builder:(_,value,child)=>inboxLinks(ctx)),level:level,delegated:delegated,updates:approvalUpdates,onRead:refreshInbox,request:(path,method,body)=>api.request(path,method:method,body:body)));
     if(!mounted||api.token!=session||profile==null)return;
     unawaited(refreshApprovals());
     if(target=='CONVITES'){await openInvitations();return;}
     if(target=='NOVIDADES'){await openNews();return;}
     if(target=='MENSAGENS'){
-      await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(request:(path,method,body)=>api.request(path,method:method,body:body)));
+      await showDialog<void>(context:context,builder:(_)=>CommunicationInbox(onRead:refreshInbox,request:(path,method,body)=>api.request(path,method:method,body:body)));
       if(mounted&&session==api.token){
         await studentKey.currentState?.refreshUnread();
         await refreshInbox();
@@ -770,7 +771,7 @@ class _SessionPageState extends State<SessionPage> {
     if(level==5){
       if(target=='ALUNO'){
         if(profileMode){openHome();await WidgetsBinding.instance.endOfFrame;}
-        if(mounted&&session==api.token)await studentKey.currentState?.notices();
+        if(mounted&&session==api.token){await studentKey.currentState?.notices();await refreshInbox();}
       }
       return;
     }

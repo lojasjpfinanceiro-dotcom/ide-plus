@@ -260,7 +260,7 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   assert.equal((await apiToken('/auth/me',localMode.token)).status,403);
   const teacherMode=await selectAs(teacher,coordinatorMode.id);assert.equal(teacherMode.level,4);
   assert.equal((await apiToken('/auth/niveis/usuarios',teacherMode.token)).status,403);
-  const schedule=await apiToken(tp+'/aulas',teacherMode.token,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today,tipo_aula:'HIBRIDA',link_live:'https://meet.google.com/teste',fonte_conteudo:'TEXTO',conteudo_aula:'Texto original do professor'});
+  const schedule=await apiToken(tp+'/aulas',teacherMode.token,'POST',{licao_id:lid.data.id,modulo_id:m.data.id,data_aula:today,hora_inicio:'00:00',hora_fim:'23:59',local:'Sala teste',tipo_aula:'HIBRIDA',link_live:'https://meet.google.com/teste',fonte_conteudo:'TEXTO',conteudo_aula:'Texto original do professor'});
   assert.equal(schedule.status,201,JSON.stringify(schedule.data));
   await equalData(teacher,teacherMode,pastoralPaths);
   const actualTeacher=await apiToken(tp+'/aulas',teacherMode.token);
@@ -313,7 +313,11 @@ test('Discipulado completo: currículo, matrícula, aulas, chamada, prova, concl
   const locked=await api(digital,aluno);assert.equal(locked.status,200);assert.equal(locked.data.pode_aplicar,false);assert.equal(locked.data.perguntas.length,0);
   assert.equal((await api(digital,other)).status,404);
   assert.equal((await api(ep+'/avaliacao-digital',teacher,'PUT',{liberada:true})).status,200);
-  const notices=await api('/nivel4/aluno/me/avisos',aluno);assert.equal(notices.status,200,JSON.stringify(notices.data));assert.ok(notices.data.avisos.some(a=>a.tipo==='AVALIACAO'));
+  const notices=await api('/nivel4/aluno/me/avisos',aluno);assert.equal(notices.status,200,JSON.stringify(notices.data));const avaliacaoAviso=notices.data.avisos.find(a=>a.tipo==='AVALIACAO');assert.ok(avaliacaoAviso);assert.equal(avaliacaoAviso.lido_em,null);
+  assert.equal((await api('/nivel4/aluno/me/avisos/ler',other,'PUT',{chave:avaliacaoAviso.chave})).status,404);
+  assert.equal((await api('/nivel4/aluno/me/avisos/ler',aluno,'PUT',{chave:avaliacaoAviso.chave})).status,200);
+  const lidos=await api('/nivel4/aluno/me/avisos',aluno);assert.equal(lidos.data.nao_lidos,notices.data.nao_lidos-1);assert.ok(lidos.data.avisos.find(a=>a.chave===avaliacaoAviso.chave).lido_em);
+  assert.equal((await api('/nivel4/aluno/me/avisos/ler',aluno,'PUT',{chave:avaliacaoAviso.chave})).status,200);
   const unlocked=await api(digital,aluno);assert.equal(unlocked.status,200);assert.equal(unlocked.data.pode_aplicar,true);assert.ok(unlocked.data.perguntas.every(q=>!('correta' in q)));
   const right=await api(digital,aluno,'POST',{versao:unlocked.data.versao,respostas:[0,1]});
   assert.equal((await api(digital,aluno,'POST',{versao:unlocked.data.versao,respostas:[0,1]})).status,409);
@@ -479,6 +483,28 @@ test('Avisos apresentam contadores atuais e respeitam escopo',async()=>{
   assert.equal(other.data.acoes_hoje,0);
 });
 
+
+test('Avisos lidos saem do sino por usuário, sem concluir a ação e sem ocultar novos registros',async()=>{
+  const hoje=(await db.query("SELECT to_char((NOW() AT TIME ZONE 'America/Recife')::date,'YYYY-MM-DD') AS dia")).rows[0].dia;
+  await db.query('UPDATE pessoas SET proxima_acao_data=$2 WHERE id=$1',[fixture.own,hoje]);
+  const before=await api('/acompanhamento/avisos',fixture.pastor);assert.equal(before.status,200);
+  const row=before.data.avisos.find(a=>a.categoria==='acoes_hoje');assert.ok(row);assert.equal(row.lido_em,null);
+  assert.equal((await api('/acompanhamento/avisos/ler',fixture.external,'PUT',{chave:row.chave})).status,404);
+  assert.equal((await api('/acompanhamento/avisos/ler',fixture.pastor,'PUT',{chave:row.chave})).status,200);
+  const after=await api('/acompanhamento/avisos',fixture.pastor);
+  assert.equal(after.data.nao_lidos,before.data.nao_lidos-1);
+  assert.equal(after.data.acoes_hoje,before.data.acoes_hoje);
+  assert.ok(after.data.avisos.find(a=>a.chave===row.chave).lido_em);
+  const other=await api('/acompanhamento/avisos',fixture.coordinator);
+  assert.equal(other.data.avisos.find(a=>a.categoria==='acoes_hoje').lido_em,null);
+  const novo=await insert("INSERT INTO pessoas(denominacao_id,cidade_id,congregacao_id,criado_por,nome,data_conversao,proxima_acao_data) VALUES($1,$2,$3,$4,'Novo aviso teste',$5,$5)",[fixture.d,fixture.city,fixture.g,fixture.pastor,hoje]);
+  try{
+    const atualizado=await api('/acompanhamento/avisos',fixture.pastor);
+    const novoAviso=atualizado.data.avisos.find(a=>a.categoria==='acoes_hoje');
+    assert.notEqual(novoAviso.chave,row.chave);assert.equal(novoAviso.lido_em,null);
+    assert.equal(atualizado.data.acoes_hoje,before.data.acoes_hoje+1);
+  }finally{await db.query('DELETE FROM pessoas WHERE id=$1',[novo]);}
+});
 
 test('Painel gerencial filtra responsáveis e pastores sem ampliar escopo',async()=>{
   const path='/painel/relatorio?inicio=2026-01-01&fim=2026-12-31';
